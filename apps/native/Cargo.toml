@@ -14,7 +14,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 rusqlite = { version = "0.41", features = ["bundled", "backup", "fallible_uint"] }
 time = "0.3.55"
 uuid = { version = "1", features = ["v4"] }
-sha2 = "0.10"
+sha2 = "0.11"
 tempfile = "3"
 windows-sys = { version = "0.61", features = [
     "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security_Authorization",
