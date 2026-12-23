@@ -3,8 +3,16 @@ import { test } from 'node:test';
 import { simulate } from '../apps/server/workflow.ts';
 import { presets, type Role, type RunSettings } from '../packages/contracts/index.ts';
 import { scenario } from '../apps/server/scenario.ts';
-import { projectFlow, graphFrame, graphSize } from '../apps/web/src/graphLayout.ts';
+import {
+  projectFlow,
+  graphFrame,
+  graphSize,
+  routeName,
+  timelineLength,
+  deliveryHistory,
+} from '../apps/web/src/graphLayout.ts';
 import type { Mode, Run } from '../packages/contracts/index.ts';
+import type { GitHubRun } from '../apps/web/src/GitHubRun.tsx';
 
 function fixture(round = 1, mode: Mode = 'development'): Run {
   const title = '주문 목록 복원';
@@ -258,9 +266,14 @@ test('자동 배정·실행·동료 답변 대기를 구분하고 통합 검사�
   assert.equal(start('W1', 'design').team?.running, 2);
   finish('W1');
   finish('D', 'waiting');
-  emit({ kind: 'task.assigned', add: [node('H1', 'design', ['D'])] });
+  emit({
+    kind: 'task.assigned',
+    add: [node('H1', 'design', ['D'])],
+    message: { from: 'D', to: 'H1', kind: 'question', text: '기준은 무엇인가요?' },
+  });
   const answering = start('H1', 'design');
   assert.equal(answering.team?.waiting, 1);
+  assert.match(answering.nodes.find((n) => n.id === 'D')?.waitReason ?? '', /1차 design/);
   assert.equal(answering.team?.workers[1].task?.id, 'H1');
   assert.equal(answering.team?.running, 1);
   finish('H1');
@@ -300,6 +313,143 @@ test('자동 배정·실행·동료 답변 대기를 구분하고 통합 검사�
   assert.equal(projectFlow(run, 3).team?.workers.length, 0);
   assert.deepEqual(projectFlow(run, answering.last!.seq), answering);
   assert.equal(projectFlow(fixture(), 4).team, undefined);
+});
+
+test('도메인 간 병렬 경로와 보완 이력, 대표 승인, GitHub·CI를 시점별로 한 그래프에 복원한다', () => {
+  const run = fixture();
+  run.mode = 'development';
+  const home = { domainId: 'plan', domainName: '기획', boardId: 'order', boardName: '요청' };
+  const qa = { domainId: 'test', domainName: '품질', boardId: 'qa', boardName: '코드 검토' };
+  const ops = { domainId: 'ops', domainName: '운영', boardId: 'ship', boardName: '원격 반영' };
+  run.settings = {
+    ...designRound(1).settings,
+    route: home,
+    live: { auto: true, turns: 14, version: 1, stamp: 'test' },
+  };
+  for (const event of run.events)
+    for (const n of event.add ?? []) if (n.id.startsWith('Q')) n.route = qa;
+  const local = projectFlow(run, run.seq);
+  assert.deepEqual(local.nodes.at(-1)?.route, home);
+  assert.equal(routeName(local.nodes.find((n) => n.id === 'Q')!), '품질 / 코드 검토');
+  assert.ok(local.edges.filter((e) => e.target === 'Q').every((e) => e.transfer));
+  assert.equal(local.nodes.find((n) => n.id === 'D2')?.reworkNumber, 1);
+  const report = {
+    kind: 'report' as const,
+    id: local.report?.id ?? 'report',
+    postId: run.postId,
+    round: run.round,
+    runId: run.id,
+    mode: run.mode,
+    parentId: null,
+    body: '보고',
+    createdAt: run.createdAt,
+    read: false,
+  };
+  const post = {
+    id: run.postId,
+    projectId: run.projectId,
+    runId: run.id,
+    approvalPending: true,
+    comments: [report],
+  };
+  assert.equal(deliveryHistory(run, { ...post, id: 'wrong' }), undefined);
+  const approval = deliveryHistory(run, post);
+  assert.equal(timelineLength(run, approval), run.seq + 1);
+  const waiting = projectFlow(run, run.seq + 1, approval);
+  assert.equal(waiting.status, 'approval');
+  assert.equal(waiting.nodes.at(-1)?.state, 'waiting');
+  const applied = {
+    ...post,
+    approvalPending: false,
+    comments: [{ ...report, appliedAt: '2026-10-20T09:30:00Z' }],
+  };
+  const localOnly = deliveryHistory(run, applied);
+  assert.deepEqual(projectFlow(run, run.seq + 1, localOnly), waiting);
+  assert.equal(projectFlow(run, run.seq + 2, localOnly).status, 'succeeded');
+  const time = '2026-10-20T09:31:00Z';
+  const remote: GitHubRun = {
+    revision: 2,
+    enabled: true,
+    status: 'failed',
+    report: '필수 검사 실패',
+    results: [],
+    stages: [
+      {
+        id: 'owner',
+        kind: 'approval',
+        status: 'succeeded',
+        title: '대표 승인',
+        time,
+        detail: '원격 반영',
+      },
+      {
+        id: 'push',
+        kind: 'push',
+        status: 'unknown',
+        title: 'SHA 대조',
+        time,
+        detail: '응답 유실',
+        route: ops,
+      },
+      {
+        id: 'pushed',
+        kind: 'push',
+        status: 'succeeded',
+        title: '원격 확인',
+        time,
+        detail: 'SHA 일치',
+        route: ops,
+      },
+      {
+        id: 'run',
+        kind: 'ci',
+        status: 'running',
+        title: '검사',
+        time,
+        detail: '실행 중',
+        route: qa,
+      },
+      { id: 'stop', kind: 'ci', status: 'failed', title: '검사', time, detail: '실패', route: qa },
+      {
+        id: 'decision',
+        kind: 'decision',
+        status: 'failed',
+        title: '대표 판단',
+        time,
+        detail: '검토 요청',
+      },
+    ],
+  };
+  const all = deliveryHistory(run, applied, remote);
+  const length = timelineLength(run, all);
+  assert.equal(length, run.seq + 8);
+  assert.deepEqual(projectFlow(run, run.seq, all), local);
+  assert.deepEqual(projectFlow(run, run.seq + 1, all), waiting);
+  assert.equal(projectFlow(run, run.seq + 4, all).status, 'reconciling');
+  const live = projectFlow(run, length - 2, all);
+  assert.equal(live.status, 'running');
+  assert.equal(live.deliveryReport, undefined);
+  assert.equal(live.nodes.filter((n) => n.state === 'running').length, 1);
+  assert.equal(live.nodes.at(-2)?.route?.boardId, 'qa');
+  const final = projectFlow(run, length, all);
+  assert.equal(final.deliveryReport, '필수 검사 실패');
+  assert.equal(final.nodes.at(-1)?.state, 'failed');
+  assert.equal(final.nodes.at(-1)?.route?.boardId, 'order');
+  assert.deepEqual(
+    final.nodes.filter((n) => !final.edges.some((e) => e.source === n.id)).map((n) => n.id),
+    ['F'],
+  );
+  assert.deepEqual(
+    final.nodes.filter((n) => !final.edges.some((e) => e.target === n.id)).map((n) => n.id),
+    ['S'],
+  );
+  assert.ok(final.nodes.every((n) => n.state !== 'running'));
+  assert.deepEqual(final.team, local.team);
+  assert.ok(final.edges.some((edge) => edge.transfer && edge.target === 'github-run'));
+  for (const status of ['succeeded', 'cancelled'] as const) {
+    const rerun = projectFlow(run, length, { ...all!, status });
+    assert.equal(rerun.nodes.at(-1)?.state, status);
+  }
 });
 
 test('긴 업무 흐름과 동시 작업 여덟 줄을 화면과 하단 조작 영역 안에 맞춘다', () => {

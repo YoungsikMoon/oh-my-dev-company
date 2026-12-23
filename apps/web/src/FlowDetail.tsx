@@ -13,6 +13,7 @@ import {
   Clock3,
   FileCheck2,
   FileText,
+  GitCommitHorizontal,
   History,
   Inbox,
   Maximize2,
@@ -25,8 +26,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { workflows, type Run } from '../../../packages/contracts/index.ts';
-import type { Snapshot, TaskView } from './graphLayout';
+import { routeName, type Snapshot, type TaskView } from './graphLayout';
 import { clock, person, Status } from './FlowIdentity';
+import { GitHubLink } from './GitHubRun';
 
 const effortNames: Record<string, string> = {
   minimal: '최소',
@@ -154,6 +156,7 @@ export function FlowDetail({
   close,
   wide,
   toggleWidth,
+  onReview,
 }: {
   run: Run;
   view: Snapshot;
@@ -162,6 +165,7 @@ export function FlowDetail({
   close: () => void;
   wide: boolean;
   toggleWidth: () => void;
+  onReview?: () => void;
 }) {
   const [tab, setTab] = useState(0);
   const prefix = useId();
@@ -181,7 +185,44 @@ export function FlowDetail({
   const currentActivity = activity.findLast((a) => a.tokens === undefined);
   const inspection = task.id === 'I' && task.role === 'system';
   const checks = inspection ? (currentActivity?.names ?? []) : [];
-  const counts = [0, task.evidence.length + checks.length, task.messages.length];
+  const stage = task.delivery;
+  const commit =
+    final || inspection || (task.verifiedTree && task.verifiedTree === view.commit?.tree)
+      ? view.commit
+      : undefined;
+  const readFiles = sentAt ? details?.readFiles : undefined;
+  const changes = details?.changedFiles;
+  const counts = [
+    0,
+    task.evidence.length +
+      checks.length +
+      (commit?.changedFiles?.length ?? 0) +
+      (readFiles?.length ?? 0) +
+      (changes?.length ?? 0) +
+      (stage ? 1 : 0),
+    task.messages.length,
+  ];
+  const remoteEvidence = stage && (
+    <>
+      <h4>기록 시각</h4>
+      <p>
+        <time dateTime={stage.time}>{new Date(stage.time).toLocaleString('ko-KR')}</time>
+      </p>
+      {stage.commit && (
+        <>
+          <h4>대상 커밋</h4>
+          <p>
+            <code>{stage.commit}</code>
+          </p>
+        </>
+      )}
+      {stage.url && (
+        <GitHubLink runId={run.id} url={stage.url}>
+          {stage.kind === 'ci' ? 'CI 실행 보기' : 'GitHub에서 보기'}
+        </GitHubLink>
+      )}
+    </>
+  );
   const checkList = !!checks.length && (
     <>
       <ul className="fd-checks">
@@ -195,7 +236,8 @@ export function FlowDetail({
     </>
   );
   const pending =
-    task.state === 'running'
+    task.waitReason ??
+    (task.state === 'running'
       ? (currentActivity?.state ?? '담당자가 작업을 시작했습니다.')
       : task.state === 'queued'
         ? task.automatic
@@ -205,7 +247,7 @@ export function FlowDetail({
           ? task.automatic
             ? '동료의 답변을 받은 뒤 작업을 이어갑니다.'
             : '선행 작업을 기다리고 있습니다.'
-          : '이 시점에 제출된 결과가 없습니다.';
+          : '이 시점에 제출된 결과가 없습니다.');
   const resultTitle =
     task.role === 'lead' ? '배정 내용' : task.role === 'qa' ? '검토 결과' : '작업 결과';
 
@@ -217,8 +259,15 @@ export function FlowDetail({
       <button type="button" className="fd-link" key={label + id} onClick={() => open(id)}>
         {back && <Arrow size={16} />}
         <span>
-          <small>{label}</small>
+          <small>
+            {label}
+            {task.route &&
+              node.route &&
+              task.route.boardId !== node.route.boardId &&
+              ' · 채널 이관'}
+          </small>
           <b>{node.title}</b>
+          {node.route && <span>{routeName(node)}</span>}
           {node.member && <span>{node.member.name}</span>}
         </span>
         {!back && <Arrow size={16} />}
@@ -257,6 +306,7 @@ export function FlowDetail({
           <span>
             {name} · {role}
           </span>
+          {task.route && <span className="fd-route">{routeName(task)}</span>}
         </div>
         <button
           type="button"
@@ -315,7 +365,10 @@ export function FlowDetail({
               <dl className="fd-stats">
                 <div>
                   <dt>{details.confirmed ? '실행 모델' : '요청 모델'}</dt>
-                  <dd>{details.model}</dd>
+                  <dd>
+                    {details.model}
+                    <small>추론 {effortNames[details.effort] ?? details.effort}</small>
+                  </dd>
                 </div>
                 <div>
                   <dt>사용 토큰</dt>
@@ -333,8 +386,40 @@ export function FlowDetail({
                 </div>
               </dl>
             )}
+            {task.assignment || task.reworkNumber || task.files?.length ? (
+              <section className="fd-assignment">
+                <h4>{task.reworkNumber ? '보완 ' + task.reworkNumber + '차' : '배정 내용'}</h4>
+                {task.assignment && <p>{task.assignment}</p>}
+                {task.reworkNumber && incoming && <RecordText text={incoming.text} />}
+                {!!task.files?.length && (
+                  <Fold title={'수정 허용 범위 · ' + task.files.length + '개'} icon={FileText}>
+                    <p>{task.files.join('\n')}</p>
+                  </Fold>
+                )}
+              </section>
+            ) : null}
             <section className="fd-main">
-              {start ? (
+              {stage ? (
+                <>
+                  <h3>
+                    <GitCommitHorizontal size={16} />
+                    {stage.kind === 'ci'
+                      ? 'CI 실행'
+                      : stage.kind === 'push'
+                        ? '원격 반영'
+                        : stage.kind === 'decision'
+                          ? '대표 판단'
+                          : '승인 기록'}
+                  </h3>
+                  <RecordText text={stage.detail} />
+                  {remoteEvidence}
+                  {onReview && stage.local && stage.status === 'waiting' && !task.historical && (
+                    <button className="link" onClick={onReview}>
+                      코드 변경에서 검토하기 <ArrowRight size={15} />
+                    </button>
+                  )}
+                </>
+              ) : start ? (
                 <>
                   <h4>{run.round}차 업무 지시</h4>
                   <Brief run={run} />
@@ -343,8 +428,16 @@ export function FlowDetail({
                 <>
                   <h3>
                     <FileCheck2 size={16} />
-                    보고 내용
+                    {view.step?.local ? '원본 반영' : view.step ? 'GitHub 및 CI 결과' : '보고 내용'}
                   </h3>
+                  {view.step && (
+                    <>
+                      <RecordText
+                        text={view.deliveryReport || task.waitReason || view.step.detail}
+                      />
+                      <h4>로컬 작업 보고</h4>
+                    </>
+                  )}
                   <RecordText
                     reportAuthors={view.nodes.flatMap((n) => (n.member ? [n.member.name] : []))}
                     text={view.report?.summary ?? '팀의 작업이 끝나면 보고를 작성합니다.'}
@@ -383,8 +476,12 @@ export function FlowDetail({
                     <Clock3 size={16} />
                     {task.state === 'running' ? '현재 작업' : '작업 상태'}
                   </h3>
-                  <p>{pending}</p>
-                  {incoming && (
+                  <p>
+                    {task.state === 'passed' && changes?.length
+                      ? '수정안을 제출했습니다. 커밋에 포함된 변경은 최종 보고에서 확인할 수 있습니다.'
+                      : pending}
+                  </p>
+                  {incoming && !task.reworkNumber && (
                     <>
                       <h4>전달받은 내용</h4>
                       <RecordText text={incoming.text} />
@@ -393,12 +490,30 @@ export function FlowDetail({
                 </>
               )}
             </section>
+            {!!commit?.changedFiles?.length && (
+              <Fold
+                title={'커밋에 포함된 파일 · ' + commit.changedFiles.length + '개'}
+                icon={GitCommitHorizontal}
+              >
+                <p>{commit.changedFiles.join('\n')}</p>
+                <p>
+                  <code>{commit.commit}</code>
+                </p>
+              </Fold>
+            )}
+            {!!changes?.length && (
+              <Fold title={'직원이 제출한 수정안 · ' + changes.length + '개'} icon={FileText}>
+                <p>{changes.join('\n')}</p>
+              </Fold>
+            )}
             {(task.reworkOf || previous.length > 0 || next.length > 0) && (
               <nav className="fd-links" aria-label="연결된 작업">
                 {task.reworkOf && related(task.reworkOf, '보완 대상', true)}
-                {previous.map((e) =>
-                  related(e.source, e.temporary ? '현재 마지막 작업' : '선행 작업', true),
-                )}
+                {previous
+                  .filter((e) => e.source !== task.reworkOf)
+                  .map((e) =>
+                    related(e.source, e.temporary ? '현재 마지막 작업' : '선행 작업', true),
+                  )}
                 {next.map((e) => related(e.target, '다음 작업'))}
               </nav>
             )}
@@ -492,7 +607,11 @@ export function FlowDetail({
               <ol>
                 {task.history.map(({ state, createdAt }, i) => (
                   <li key={i}>
-                    <Status state={state} task={task} />
+                    {final && view.step && state === 'succeeded' && i < task.history.length - 1 ? (
+                      <span>로컬 보고 완료</span>
+                    ) : (
+                      <Status state={state} task={task} />
+                    )}
                     <time dateTime={createdAt}>{clock(createdAt)}</time>
                   </li>
                 ))}
@@ -502,24 +621,40 @@ export function FlowDetail({
         )}
         {tab === 1 && (
           <>
-            {final && view.commit && (
+            {remoteEvidence}
+            {commit && (
               <p>
-                기록된 커밋 · {view.commit.commit}
+                기록된 커밋 · {commit.commit}
                 <br />
-                대상 · {view.commit.tree}
+                대상 · {commit.tree}
               </p>
+            )}
+            {!!commit?.changedFiles?.length && (
+              <>
+                <h4>커밋에 포함된 파일</h4>
+                <p>{commit.changedFiles.join('\n')}</p>
+              </>
+            )}
+            {!!readFiles?.length && (
+              <>
+                <h4>전달한 소스</h4>
+                <p>{readFiles.join('\n')}</p>
+              </>
+            )}
+            {!!changes?.length && (
+              <>
+                <h4>직원이 제출한 수정안</h4>
+                <p>{changes.join('\n')}</p>
+              </>
             )}
             {task.verifiedTree && <p>검증 대상 · {task.verifiedTree}</p>}
             {checkList}
             {evidence(true)}
-            {!checks.length &&
-              !task.evidence.length &&
-              !task.verifiedTree &&
-              !(final && view.commit) && (
-                <div className="fd-empty">
-                  <Inbox />이 시점에 제출된 근거가 없습니다.
-                </div>
-              )}
+            {!counts[1] && !task.verifiedTree && !commit && (
+              <div className="fd-empty">
+                <Inbox />이 시점에 제출된 근거가 없습니다.
+              </div>
+            )}
           </>
         )}
         {tab === 2 && (
@@ -555,6 +690,7 @@ export function FlowDetail({
                   <RecordText text={text} />
                   {other && (
                     <button type="button" className="fd-open" onClick={() => open(other.id)}>
+                      {other.route && routeName(other) + ' · '}
                       {other.title} 보기
                       <ArrowRight size={14} />
                     </button>

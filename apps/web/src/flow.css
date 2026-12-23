@@ -95,6 +95,8 @@
 .flow-finalizing {
   color: var(--accent);
 }
+.flow-approval,
+.flow-reconciling,
 .flow-changes_requested {
   color: var(--warning);
 }
@@ -124,10 +126,26 @@
   min-height: 0;
 }
 .flow-stats {
+  flex-wrap: wrap;
   gap: 18px;
   padding: 12px 22px 0;
   color: var(--muted);
   font-size: 12px;
+}
+.flow-jump {
+  max-width: 100%;
+  min-height: 28px;
+  width: 132px;
+  margin-left: auto;
+  font: inherit;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.flow-jump:focus-visible {
+  outline: 2px solid var(--accent);
 }
 .flow-stage .flow-team-stats {
   gap: 4px 14px;
@@ -208,6 +226,27 @@
   gap: 6px;
   width: 100%;
 }
+.flow-task-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.flow-task-foot small,
+.flow-list small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.flow-task .flow-route,
+.flow-list .flow-route {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+}
+.flow-task-foot small,
+.flow-task .flow-route,
 .flow-person,
 .flow-task strong {
   max-width: 100%;
@@ -240,6 +279,8 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 11%, transparent);
 }
+.flow-task[data-state='approval'],
+.flow-task[data-state='reconciling'],
 .flow-task[data-state='changes_requested'] {
   border-color: #edbc7f;
 }
@@ -291,6 +332,9 @@
   justify-content: start;
 }
 .flow-list button > span:first-child {
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   width: min(35%, 170px);
   text-overflow: ellipsis;
   overflow: hidden;

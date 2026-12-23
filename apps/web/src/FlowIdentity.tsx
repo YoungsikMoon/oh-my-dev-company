@@ -9,6 +9,8 @@ import {
   Shield,
   Wrench,
   FileCheck2,
+  GitBranch,
+  GitPullRequest,
   GitFork,
   Network,
   Palette,
@@ -38,6 +40,10 @@ const icons: Record<string, LucideIcon> = {
   skills: Wrench,
 };
 export function person(task: TaskView): [string, string, LucideIcon] {
+  if (task.role === 'system' && task.delivery)
+    return task.delivery.kind === 'ci'
+      ? [task.delivery.role ?? '시스템', 'GitHub Actions', GitPullRequest]
+      : [task.delivery.role ?? '시스템', 'GitHub', GitBranch];
   if (task.role === 'system' && task.id === 'I') return ['시스템', '자동 검사', FileCheck2];
   const legacy = historicalRoles[task.role];
   const Icon = legacy?.[2] ?? icons[task.role] ?? ClipboardList;
@@ -53,6 +59,8 @@ export const states: Record<string, [string, LucideIcon]> = {
   running: ['진행 중', CircleDashed],
   queued: ['배정 대기', CirclePause],
   waiting: ['대기 중', CirclePause],
+  approval: ['대표 승인 필요', CirclePause],
+  recorded: ['진행 이력', FileCheck2],
   cancelled: ['중단', XCircle],
   cancelling: ['중단 확인 중', CirclePause],
   reconciling: ['결과 확인 필요', CirclePause],
@@ -62,7 +70,8 @@ export const states: Record<string, [string, LucideIcon]> = {
 export const clock = (date: string) =>
   new Date(date).toLocaleTimeString('ko-KR', { hour12: false });
 export function taskLabel(task: TaskView, state = task.state) {
-  if (task.automatic && task.role !== 'system') {
+  if (state === 'recorded') return task.delivery?.status === 'running' ? '시작 기록' : '대기 기록';
+  if (task.automatic && task.role !== 'system' && !task.delivery) {
     if (state === 'queued') return '실행 대기';
     if (state === 'waiting') return '답변 대기';
   }

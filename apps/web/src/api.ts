@@ -113,8 +113,12 @@ export function useConnection(onPostDeleted: RefObject<(id: string) => void>) {
           }
           if (c.kind === 'round.closed')
             void client.invalidateQueries({ queryKey: ['ai', c.projectId] });
-          if (c.kind === 'delivery.applied')
+          if (c.kind === 'github.changed')
+            void client.invalidateQueries({ queryKey: ['github-run'] });
+          if (c.kind === 'delivery.applied' || c.kind === 'github.changed')
             void client.invalidateQueries({ queryKey: ['delivery'] });
+          if (c.kind === 'task.assigned' || c.kind === 'integration.started')
+            void client.invalidateQueries({ queryKey: ['projects'] });
           // An assignment or a review can change the inbox even before a round closes.
           if (c.seq) void client.invalidateQueries({ queryKey: ['list'] });
           if (c.runId) {

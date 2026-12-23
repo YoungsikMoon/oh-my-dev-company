@@ -28,13 +28,29 @@ import {
 } from 'lucide-react';
 import { clock, person, taskLabel, Status } from './FlowIdentity';
 import { FlowDetail } from './FlowDetail';
-import { workflows, type Run } from '../../../packages/contracts/index.ts';
-import { graphFrame, graphSize, projectFlow, type Snapshot, type TaskView } from './graphLayout';
+import { useGitHubRun } from './GitHubRun';
+import { workflows, type PostDetail, type Run } from '../../../packages/contracts/index.ts';
+import {
+  graphFrame,
+  graphSize,
+  deliveryHistory,
+  projectFlow,
+  routeName,
+  timelineLength,
+  type Snapshot,
+  type TaskView,
+} from './graphLayout';
 import '@xyflow/react/dist/style.css';
 import './flow.css';
 import './flowDetail.css';
 
-type Props = { run: Run; onBack: () => void; embedded?: boolean };
+type Props = {
+  run: Run;
+  post?: PostDetail;
+  onReview?: () => void;
+  onBack: () => void;
+  embedded?: boolean;
+};
 const { width, height, columnStep, rowStep } = graphSize;
 type CardNode = Node<{ task: TaskView; chosen: boolean; open: (id: string) => void }, 'task'>;
 
@@ -61,7 +77,9 @@ function TaskCard({ data }: NodeProps<CardNode>) {
     }
   }
   const [role, name, Icon] = person(task);
-  const label = task.member ? role + ' · ' + name : role;
+  const label =
+    task.member || (task.delivery && task.role === 'system') ? role + ' · ' + name : role;
+  const route = routeName(task);
   return (
     <>
       {task.id !== 'S' && <Handle type="target" position={Position.Left} />}
@@ -87,8 +105,19 @@ function TaskCard({ data }: NodeProps<CardNode>) {
             </span>
           )}
         </span>
-        <strong title={task.title}>{task.title}</strong>
-        <Status state={task.state} task={task} />
+        {route && (
+          <span className="flow-route" title={route}>
+            {route}
+          </span>
+        )}
+        <strong title={task.title}>
+          {task.reworkNumber && '보완 ' + task.reworkNumber + '차 · '}
+          {task.title}
+        </strong>
+        <span className="flow-task-foot" title={task.waitReason}>
+          <Status state={task.state} task={task} />
+          {task.waitReason && <small>{task.waitReason}</small>}
+        </span>
       </button>
       {task.id !== 'F' && <Handle type="source" position={Position.Right} />}
       {task.id !== 'S' && task.id !== 'F' && (
@@ -115,21 +144,27 @@ function plot(view: Snapshot, chosen: TaskView | undefined, open: (id: string) =
       height,
     };
   });
-  const edges: Edge[] = view.edges.map(({ source, target, temporary }) => {
+  const edges: Edge[] = view.edges.map(({ source, target, temporary, transfer }) => {
     const state = view.nodes.find((n) => n.id === target)?.state;
     const active = state === 'running';
     const color = active
       ? 'var(--accent)'
-      : state === 'passed'
-        ? 'var(--flow-passed)'
-        : 'var(--flow-edge)';
+      : transfer
+        ? 'var(--flow-dialogue)'
+        : state === 'passed'
+          ? 'var(--flow-passed)'
+          : 'var(--flow-edge)';
     return {
       id: source + '-' + target,
       source,
       target,
       animated: active,
       markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
-      style: { stroke: color, strokeWidth: 2, strokeDasharray: temporary ? '5 5' : undefined },
+      style: {
+        stroke: color,
+        strokeWidth: transfer ? 2.7 : 2,
+        strokeDasharray: temporary ? '5 5' : undefined,
+      },
     };
   });
   for (const { from, to } of chosen?.messages ?? []) {
@@ -187,7 +222,7 @@ function Controls({
               first: firstActive ?? target,
               last: target,
               ...(selectedRow !== undefined && {
-                selected: { row: selectedRow, zoom: getViewport().zoom },
+                selected: { row: selectedRow, zoom: Math.max(0.85, getViewport().zoom) },
               }),
             };
       const { x, y, zoom } = graphFrame(w, h, lastColumn, rows, focus);
@@ -254,6 +289,7 @@ function Controls({
 }
 
 function activity(view: Snapshot) {
+  if (view.step) return view.step.title;
   const event = view.last!;
   if (event.activity) return event.activity.state;
   if (event.message) return event.message.kind === 'handoff' ? '작업 인계' : '업무 대화';
@@ -264,6 +300,38 @@ function activity(view: Snapshot) {
   const task = view.nodes.find((n) => n.id in (event.changes ?? {}));
   if (task) return task.title + ' · ' + taskLabel(task);
   return event.add?.[0]?.title ?? '활동 기록';
+}
+
+function TaskJump({ view, open }: { view: Snapshot; open: (id: string) => void }) {
+  const groups = new Map<string, TaskView[]>();
+  for (const task of view.nodes) {
+    const key = task.route?.boardId ?? '';
+    const tasks = groups.get(key) ?? [];
+    tasks.push(task);
+    groups.set(key, tasks);
+  }
+  if (groups.size === 1 && view.nodes.length < 9) return null;
+  return (
+    <select
+      className="flow-jump"
+      aria-label="채널별 작업으로 이동"
+      value=""
+      onChange={(event) => open(event.target.value)}
+    >
+      <option value="" disabled>
+        {groups.size > 1 ? '채널별 이동 · ' + groups.size : '작업으로 이동'}
+      </option>
+      {[...groups].map(([key, tasks]) => (
+        <optgroup key={key} label={routeName(tasks[0]) || '업무 흐름'}>
+          {tasks.map((task) => (
+            <option key={task.id} value={task.id}>
+              {task.title} · {task.member?.name ?? person(task)[0]} · {taskLabel(task)}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
+  );
 }
 
 function TeamProgress({
@@ -306,6 +374,7 @@ function TeamProgress({
             {view.turns} / {budget}회
           </b>
         </span>
+        <TaskJump view={view} open={open} />
       </div>
       {(team.workers.length > 0 || team.check) && (
         <div className="flow-roster" role="group" aria-label="담당 직원과 통합 검사">
@@ -334,15 +403,19 @@ export default function Flow(props: Props) {
   return <RunFlow key={props.run.id} {...props} />;
 }
 
-function RunFlow({ run, onBack, embedded }: Props) {
+function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
+  const remote = useGitHubRun(
+    run.settings?.live && run.mode === 'development' && run.status === 'succeeded'
+      ? run.id
+      : undefined,
+  );
+  const delivery = deliveryHistory(run, post, remote);
+  const length = timelineLength(run, delivery);
   const [initial] = useState(() => {
     const params = new URLSearchParams(location.search);
     const seq = Number(params.get('at'));
-    const cursor =
-      Number.isInteger(seq) && seq > 0 && seq <= run.seq ? { at: seq, end: run.seq } : undefined;
-    const selected = projectFlow(run, cursor?.at ?? run.seq).nodes.find(
-      (n) => n.id === params.get('node'),
-    )?.id;
+    const cursor = Number.isSafeInteger(seq) && seq > 0 ? { at: seq, end: length } : undefined;
+    const selected = params.get('node') ?? undefined;
     return { cursor, selected };
   });
   const [selected, select] = useState(initial.selected);
@@ -352,9 +425,9 @@ function RunFlow({ run, onBack, embedded }: Props) {
   const [follow, setFollow] = useState(!initial.selected);
   const [cursor, setCursor] = useState(initial.cursor);
   const [playing, setPlaying] = useState(false);
-  const at = cursor?.at ?? run.seq;
-  const end = cursor?.end ?? run.seq;
-  const view = projectFlow(run, at);
+  const end = cursor && cursor.end >= cursor.at ? Math.min(length, cursor.end) : length;
+  const at = cursor && cursor.at <= end ? cursor.at : end;
+  const view = projectFlow(run, at, delivery);
   const chosen = view.nodes.find((n) => n.id === selected);
   useEffect(() => {
     if (location.pathname !== (embedded ? '/board' : '/runs/' + run.id)) return;
@@ -363,17 +436,20 @@ function RunFlow({ run, onBack, embedded }: Props) {
     // Keep playback local to this history entry, without re-mounting the graph on every tick.
     params.delete('node');
     params.delete('at');
-    if (chosen) params.set('node', chosen.id);
+    if (chosen || (!delivery && selected?.startsWith('github-'))) params.set('node', selected!);
     if (cursor) params.set('at', String(cursor.at));
     history.replaceState(history.state, '', location.pathname + (params.size ? '?' + params : ''));
-  }, [embedded, run.id, run.postId, chosen?.id, cursor]);
+  }, [embedded, run.id, run.postId, chosen?.id, cursor, remote, selected]);
   useEffect(() => {
     if (!chosen) setWide(false);
   }, [chosen?.id]);
   const latest = view.nodes.at(-1);
   const siblings = chosen ? view.nodes.filter((n) => n.column === chosen.column).length : 0;
   const active = view.nodes.filter((n) => n.state === 'running');
-  const target = view.report ? undefined : (active.at(-1) ?? view.nodes.at(-2));
+  const target =
+    view.report && !['waiting', 'approval', 'running', 'reconciling'].includes(view.status ?? '')
+      ? undefined
+      : (active.at(-1) ?? view.nodes.at(-2));
   const rows = Math.max(1, ...view.nodes.map((n) => n.row + 1));
   function open(id: string) {
     setPlaying(false);
@@ -395,10 +471,7 @@ function RunFlow({ run, onBack, embedded }: Props) {
     requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
   }
   function seek(next: number, play = false) {
-    if (
-      !chosen ||
-      !run.events.some((e) => e.seq <= next && e.add?.some((n) => n.id === chosen.id))
-    ) {
+    if (!chosen || !projectFlow(run, next, delivery).nodes.some((n) => n.id === chosen.id)) {
       select(undefined);
       setFollow(true);
     }
@@ -437,7 +510,7 @@ function RunFlow({ run, onBack, embedded }: Props) {
           </small>
           {!embedded && <h1 title={run.title}>{run.title}</h1>}
         </div>
-        <Status state={view.last.status} />
+        <Status state={view.status ?? view.last.status} />
         <button className="flow-toggle" onClick={() => setList(!list)}>
           {list ? (
             <>
@@ -476,6 +549,7 @@ function RunFlow({ run, onBack, embedded }: Props) {
                   진행 중 <b>{active.length}명</b>
                 </span>
               )}
+              <TaskJump view={view} open={open} />
             </div>
           )}
           {list ? (
@@ -487,7 +561,12 @@ function RunFlow({ run, onBack, embedded }: Props) {
                       {person(task)[0]}
                       {task.member && ' · ' + task.member.name}
                     </span>
-                    <strong>{task.title}</strong>
+                    <strong>
+                      {task.route && <small className="flow-route">{routeName(task)}</small>}
+                      {task.reworkNumber && '보완 ' + task.reworkNumber + '차 · '}
+                      {task.title}
+                      {task.waitReason && <small>{task.waitReason}</small>}
+                    </strong>
                     <Status state={task.state} task={task} />
                   </button>
                 </li>
@@ -534,6 +613,7 @@ function RunFlow({ run, onBack, embedded }: Props) {
             run={run}
             view={view}
             task={chosen}
+            onReview={!cursor ? onReview : undefined}
             open={open}
             close={closeDetail}
           />
@@ -567,7 +647,7 @@ function RunFlow({ run, onBack, embedded }: Props) {
             <b>
               {at} / {end}
             </b>
-            <time>{clock(view.last.createdAt)}</time>
+            <time>{clock(view.step?.time ?? view.last.createdAt)}</time>
             <span>{activity(view)}</span>
           </label>
           <input
@@ -590,8 +670,8 @@ function RunFlow({ run, onBack, embedded }: Props) {
             setFollow(true);
           }}
         >
-          {run.seq > end && <span>새 활동 {run.seq - end}건</span>}
-          {cursor ? '현재로' : view.report ? '마지막 기록' : '실시간'}
+          {length > end && <span>새 활동 {length - end}건</span>}
+          {cursor ? '현재로' : view.report && !target ? '마지막 기록' : '실시간'}
         </button>
       </div>
     </section>

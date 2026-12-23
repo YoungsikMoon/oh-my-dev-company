@@ -61,6 +61,26 @@
   font-size: 13px;
   color: var(--muted);
 }
+.fd-heading .fd-route {
+  color: var(--accent);
+  font-weight: 600;
+}
+.fd-assignment {
+  padding: 0 0 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.fd-assignment .fd-fold {
+  border-bottom: none;
+}
+.fd-scroll .fd-open {
+  text-align: left;
+  white-space: normal;
+}
+.fd-scroll .link {
+  color: var(--accent);
+  padding-inline: 0;
+}
 .fd-heading .flow-status {
   gap: 4px;
   padding: 2px 7px;
@@ -230,6 +250,13 @@
 }
 .fd-stats div:first-child dd {
   word-break: normal;
+}
+.fd-stats dd small {
+  display: block;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 12px;
+  margin-top: 2px;
 }
 .fd-links {
   display: flex;

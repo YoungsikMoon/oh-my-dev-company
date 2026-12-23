@@ -82,6 +82,16 @@ function QueryRun({ id, back }: { id: string; back: (postId?: string) => void })
     queryFn: ({ signal }) => api<Run>('/runs/' + encodeURIComponent(id), { signal }),
     refetchOnMount: 'always',
   });
+  const postId = run.data?.postId;
+  const post = useQuery({
+    queryKey: ['post', postId, 'flow'],
+    enabled:
+      !!postId &&
+      !!run.data?.settings?.live &&
+      run.data.mode === 'development' &&
+      run.data.status === 'succeeded',
+    queryFn: ({ signal }) => api<PostDetail>('/posts/' + encodeURIComponent(postId!), { signal }),
+  });
   if (run.isError && !run.data)
     return (
       <>
@@ -96,7 +106,7 @@ function QueryRun({ id, back }: { id: string; back: (postId?: string) => void })
   return (
     <Suspense fallback={<p className="wait">업무 흐름을 준비하고 있습니다.</p>}>
       {run.isError && <Problem error={run.error} retry={run.refetch} />}
-      <Flow run={run.data} onBack={() => back(run.data.postId)} />
+      <Flow run={run.data} post={post.data} onBack={() => back(run.data.postId)} />
     </Suspense>
   );
 }
@@ -294,7 +304,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
   const target = Object.hasOwn(targets, open) ? targets[open] : undefined;
   const draftKey = open + '@' + (target ? target.type + target.target.id : 'comment');
   const draft: Draft = drafts[draftKey] ?? {
-    text: '',
+    text: target?.seed ?? '',
     mode:
       target?.mode ??
       post?.comments.find((c) => c.kind === 'report' && c.runId === post.runId)?.mode ??

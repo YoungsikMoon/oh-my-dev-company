@@ -49,7 +49,7 @@ export function forgetTask(client: QueryClient, id: string) {
   client.removeQueries({
     predicate: ({ queryKey: [kind, key], state: { data } }) => {
       if (kind === 'post' || kind === 'chat-images') return key === id;
-      if (kind !== 'run' && kind !== 'delivery') return false;
+      if (kind !== 'run' && kind !== 'delivery' && kind !== 'github-run') return false;
       if (data && typeof data === 'object' && 'postId' in data && data.postId === id)
         runs.add(String(key));
       return runs.has(String(key));

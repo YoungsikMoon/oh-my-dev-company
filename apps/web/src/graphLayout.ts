@@ -1,7 +1,11 @@
-import type { Member, Run } from '../../../packages/contracts/index.ts';
+import type { Member, PostDetail, Run } from '../../../packages/contracts/index.ts';
+import type { GitHubRun, GitHubStage } from './GitHubRun';
 
 type Event = Run['events'][number];
 type Task = NonNullable<Event['add']>[number];
+type DeliveryTimeline = Pick<GitHubRun, 'status' | 'report'> & {
+  stages: (GitHubStage & { local?: boolean })[];
+};
 
 export type TaskView = Task & {
   // Absent on historical runs. A missing match in a saved snapshot never falls back to a live member.
@@ -13,10 +17,84 @@ export type TaskView = Task & {
   messages: (NonNullable<Event['message']> & { createdAt: string })[];
   history: { state: string; createdAt: string }[];
   reworkOf?: string;
+  reworkNumber?: number;
+  waitReason?: string;
+  delivery?: DeliveryTimeline['stages'][number];
+  historical?: boolean;
   verifiedTree?: string;
 };
 
-export function projectFlow(run: Run, at: number) {
+export function routeName(task: TaskView) {
+  return task.route ? task.route.domainName + ' / ' + task.route.boardName : '';
+}
+
+// The existing local approval remains independent of remote publishing.
+// Keep only the report for this exact round; never infer approval from a branch.
+export function deliveryHistory(
+  run: Run,
+  post?: Pick<PostDetail, 'id' | 'runId' | 'projectId' | 'approvalPending' | 'comments'>,
+  remote?: GitHubRun,
+): DeliveryTimeline | undefined {
+  const closed = run.events.at(-1);
+  if (
+    !post ||
+    post.id !== run.postId ||
+    post.projectId !== run.projectId ||
+    !closed?.report ||
+    !run.settings?.live ||
+    run.mode !== 'development'
+  )
+    return remote;
+  const report = post.comments.find(
+    (c) =>
+      c.kind === 'report' && c.postId === post.id && c.runId === run.id && c.round === run.round,
+  );
+  if (!report || (closed.report.id && closed.report.id !== report.id)) return remote;
+  const pending = post.runId === run.id && post.approvalPending && !report.appliedAt;
+  if (!pending && !report.appliedAt && !remote?.stages.length) return remote;
+  const first = remote?.stages[0];
+  const request: DeliveryTimeline['stages'][number] = {
+    id: 'source',
+    kind: 'approval',
+    local: true,
+    title: '원본 반영 검토',
+    detail: '격리 작업본의 변경 사항을 검토하고 대표가 승인하면 원본에 반영합니다.',
+    time: closed.createdAt,
+    status: 'waiting',
+    commit: closed.report.commit ?? closed.commit,
+    route: run.settings.route,
+  };
+  const stages = [request];
+  // A combined approval is already recorded in the GitHub journal.
+  if (report.appliedAt && (!first || Date.parse(report.appliedAt) < Date.parse(first.time))) {
+    stages.push({
+      ...request,
+      id: 'source-applied',
+      title: '원본 반영 완료',
+      detail: '대표 승인 후 원본에 반영했습니다.',
+      time: report.appliedAt,
+      status: 'succeeded',
+    });
+  }
+  return {
+    status: first && remote ? remote.status : pending ? 'waiting' : 'succeeded',
+    report: remote?.report,
+    stages: [...stages, ...(remote?.stages ?? [])],
+  };
+}
+
+export function timelineLength(run: Run, delivery?: DeliveryTimeline) {
+  return run.seq + (run.events.at(-1)?.report ? (delivery?.stages.length ?? 0) : 0);
+}
+
+function remoteState(step: GitHubStage) {
+  if (step.status === 'succeeded') return 'passed';
+  if (step.status === 'unknown') return 'reconciling';
+  if (step.status === 'waiting' && ['approval', 'decision'].includes(step.kind)) return 'approval';
+  return step.status;
+}
+
+export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
   const events = run.events.filter((event) => event.seq <= at);
   const tasks = new Map<string, TaskView>();
   const attempts = new Map<string, string>();
@@ -40,6 +118,7 @@ export function projectFlow(run: Run, at: number) {
       }
       tasks.set(node.id, {
         ...node,
+        route: node.route ?? run.settings?.route,
         ...(automatic && { automatic: true }),
         member:
           run.settings && node.role !== 'owner' && node.role !== 'system'
@@ -48,6 +127,7 @@ export function projectFlow(run: Run, at: number) {
         column,
         row,
         reworkOf: event.reworkOf,
+        ...(event.reworkOf && { reworkNumber: reworks + 1 }),
         history: [{ state: node.state, createdAt }],
         evidence: [],
         messages: [],
@@ -75,9 +155,63 @@ export function projectFlow(run: Run, at: number) {
   const last = events.at(-1);
   const report = last?.report;
   const end = tasks.get('F');
+  // GitHub is an append-only history after the local report. Fold just the
+  // visible prefix, without exposing the final CI verdict in earlier frames.
+  const stages = report && delivery ? delivery.stages.slice(0, Math.max(0, at - run.seq)) : [];
+  const step = stages.at(-1);
+  const current = !!step && stages.length === delivery?.stages.length;
+  let status = last?.status;
+  for (const stage of stages) {
+    // The latest GitHub decision is the final report itself, not a second end.
+    if (stage === step && stage.kind === 'decision') continue;
+    const id = 'github-' + stage.id;
+    const role =
+      stage.kind === 'approval' ? 'owner' : stage.kind === 'decision' ? 'lead' : 'system';
+    const state = remoteState(stage);
+    const historical =
+      stage !== step && ['running', 'reconciling', 'approval', 'waiting'].includes(state);
+    tasks.set(id, {
+      id,
+      title: stage.kind === 'decision' ? '이전 검토 결과' : stage.title,
+      role,
+      state: historical ? 'recorded' : state,
+      historical,
+      parents: [...frontier],
+      column: rows.length,
+      row: 0,
+      route: stage.route ?? run.settings?.route,
+      member: role === 'owner' || role === 'system' ? undefined : (employee(role) ?? null),
+      history: [{ state, createdAt: stage.time }],
+      evidence: [],
+      messages: [],
+      delivery: stage,
+    });
+    rows.push(1);
+    frontier.clear();
+    frontier.add(id);
+  }
   if (end) {
     end.column = rows.length;
     end.row = 0;
+    if (step) {
+      const finalStatus =
+        current && delivery
+          ? delivery.status
+          : step.status === 'succeeded'
+            ? 'running'
+            : step.status;
+      status =
+        finalStatus === 'unknown'
+          ? 'reconciling'
+          : finalStatus === 'waiting' && step.kind === 'approval'
+            ? 'approval'
+            : finalStatus;
+      end.state = ['failed', 'cancelled', 'succeeded'].includes(finalStatus)
+        ? finalStatus
+        : 'waiting';
+      end.history.push({ state: end.state, createdAt: step.time });
+      if (end.state === 'waiting') end.waitReason = step.title + ' · ' + step.detail;
+    }
     if (end.state === 'cancelled') end.title = '중단 보고';
     if (end.state === 'failed') end.title = '실패 보고';
     if (report?.evidence) {
@@ -85,17 +219,48 @@ export function projectFlow(run: Run, at: number) {
     }
   }
   const nodes = [...tasks.values()].sort((a, b) => a.column - b.column || a.row - b.row);
+  for (const node of nodes) {
+    if (node.state !== 'waiting' || node.waitReason || node.delivery) continue;
+    const question = node.messages.findLast((m) => m.from === node.id && m.kind === 'question');
+    const other = question ? tasks.get(question.to) : undefined;
+    if (other) node.waitReason = (other.member?.name ?? other.title) + ' 답변 대기';
+    else if (node.id === 'F') {
+      const missing = [...frontier]
+        .map((id) => tasks.get(id)!)
+        .filter((task) => ['running', 'waiting', 'queued'].includes(task.state));
+      node.waitReason = missing.length
+        ? missing.map((task) => task.member?.name ?? task.title).join(', ') + ' 결과 대기'
+        : '보고 준비 중';
+    }
+  }
   const edges = nodes.flatMap((node) => {
     const terminal = node.id === 'F';
     const parents = terminal ? [...frontier] : node.parents;
-    return parents.map((source) => ({ source, target: node.id, temporary: terminal && !report }));
+    return parents.map((source) => {
+      const from = tasks.get(source)?.route?.boardId;
+      return {
+        source,
+        target: node.id,
+        temporary: terminal && (!report || end?.state === 'waiting'),
+        transfer: !!(from && node.route && from !== node.route.boardId),
+      };
+    });
   });
   return {
     nodes,
     edges,
-    team: automatic ? automaticTeam(events, [...tasks.values()], employee) : undefined,
+    team: automatic
+      ? automaticTeam(
+          events,
+          nodes.filter((node) => !node.delivery),
+          employee,
+        )
+      : undefined,
     last,
     report,
+    step,
+    status,
+    deliveryReport: current ? delivery?.report : undefined,
     turns: attempts.size,
     reworks,
     commit: events.find((event) => event.commit),
@@ -138,7 +303,7 @@ function automaticTeam(
   };
 }
 
-export const graphSize = { width: 174, height: 116, columnStep: 226, rowStep: 166, minZoom: 0.04 };
+export const graphSize = { width: 202, height: 135, columnStep: 258, rowStep: 177, minZoom: 0.04 };
 
 // Reserve space below the nodes for zoom and tracking controls. During live work
 // keep every active lane visible; the overview also includes all columns.
