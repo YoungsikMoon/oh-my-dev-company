@@ -45,6 +45,14 @@ function erase(db: DatabaseSync, key: string, postId: string, raw: unknown) {
     .get(postId);
   if (!post) reject('삭제할 업무를 찾을 수 없습니다.', 404);
   const projectId = String(post.projectId);
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM github_runs g JOIN runs r ON r.id=g.runId WHERE r.postId=? AND g.state IN ('applying','pushing','checking','unknown')",
+      )
+      .get(postId)
+  )
+    reject('GitHub 반영과 원격 대조가 끝난 뒤 삭제할 수 있습니다.', 409);
   const board = activeBoard(db, projectId, String(post.boardId));
   const rounds = db
     .prepare(

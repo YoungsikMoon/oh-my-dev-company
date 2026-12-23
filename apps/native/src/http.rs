@@ -109,7 +109,10 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
     if parts.method != Method::POST {
         return Err(not_found());
     }
-    if matches!(route.as_slice(), ["updates", "open"]) {
+    if matches!(
+        route.as_slice(),
+        ["updates", "open"] | ["runs", _, "github", _] | ["projects", _, "github"]
+    ) {
         // The caller cannot provide a URL. Require an explicit same-origin
         // browser action as well as the usual session and board headers.
         if !parts.headers.contains_key(ORIGIN) {
@@ -348,6 +351,14 @@ async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> R
                 .sql(move |db| queries::comment_images(db, ids))
                 .await?
         }
+        ["projects", id, "github"] => {
+            query(uri, &[])?;
+            crate::github::settings(&office, id).await?
+        }
+        ["runs", id, "github"] => {
+            query(uri, &[])?;
+            crate::github::get(&office, id).await?
+        }
         ["runs", id, "delivery"] => {
             query(uri, &[])?;
             bridge::request(&office, "delivery", id, "", &json!({})).await?
@@ -390,6 +401,8 @@ async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> R
 async fn post(office: &Arc<Office>, route: &[&str], key: String, mut b: Value) -> Result<Value> {
     let id = route.get(1).copied().unwrap_or("").to_owned();
     match route {
+        ["projects", _, "github"] => crate::github::save(office, id, b).await,
+        ["runs", _, "github", action] => crate::github::action(office, id, action, key, b).await,
         ["updates", "open"] => {
             fields(&b, &[])?;
             updates::open().await

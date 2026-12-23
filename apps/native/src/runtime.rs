@@ -63,6 +63,7 @@ async fn poll(office: Arc<Office>) {
         tokio::time::interval(Duration::from_millis(if office.demo { 40 } else { 1300 }));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut live = Live::default();
+    let github = tokio::spawn(crate::github::monitor(office.clone()));
     while !*done.borrow() {
         tokio::select! {
             _=done.changed()=>break,
@@ -80,6 +81,7 @@ async fn poll(office: Arc<Office>) {
         }
     }
     live.stop().await;
+    let _ = github.await;
     // A disconnected client may still have a login child stopping or a deletion
     // finishing in the background. Drain both before dropping the runtime.
     drop(office.account.write().await);

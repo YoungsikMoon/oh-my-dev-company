@@ -82,6 +82,14 @@ export function delivery(db: DatabaseSync, id: string, approved?: Approval): Del
   const diff = verifyWorkspace(dir, base, commit, tree, paths, added);
   if (digest(diff) !== snapshot.diffHash) reject('검토한 변경 내역이 달라졌습니다.', 409);
   if (approved && !snapshot.appliedAt) {
+    if (
+      db
+        .prepare(
+          "SELECT 1 FROM github_runs WHERE projectId=? AND runId<>? AND state IN ('applying','pushing','checking','unknown')",
+        )
+        .get(projectId, id)
+    )
+      reject('같은 프로젝트에서 GitHub 반영을 진행하고 있습니다.', 409);
     applyWorkspace(root, dir, base, branch, commit, tree, paths, added);
     snapshot.appliedAt = new Date().toISOString();
     db.prepare('UPDATE runs SET plan=? WHERE id=?').run(JSON.stringify({ delivery: snapshot }), id);

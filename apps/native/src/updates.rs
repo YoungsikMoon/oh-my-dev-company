@@ -86,12 +86,19 @@ pub(crate) async fn latest() -> Value {
 }
 
 pub(crate) async fn open() -> Result<Value> {
-    if spawn_blocking(platform::open).await.unwrap_or(false) {
+    open_address(format!("{RELEASES}/latest")).await
+}
+
+pub(crate) async fn open_address(address: String) -> Result<Value> {
+    if spawn_blocking(move || platform::open(&address))
+        .await
+        .unwrap_or(false)
+    {
         Ok(json!({"opened":true}))
     } else {
         Err(Error::new(
             422,
-            "기본 브라우저에서 다운로드 페이지를 열 수 없습니다.",
+            "기본 브라우저에서 GitHub 페이지를 열 수 없습니다.",
         ))
     }
 }
@@ -101,7 +108,7 @@ mod platform {
     pub fn fetch() -> Option<Vec<u8>> {
         None
     }
-    pub fn open() -> bool {
+    pub fn open(_address: &str) -> bool {
         false
     }
 }
@@ -212,12 +219,9 @@ mod platform {
         }
     }
 
-    pub fn open() -> bool {
-        let url: Vec<_> = format!("{RELEASES}/latest")
-            .encode_utf16()
-            .chain([0])
-            .collect();
-        // SAFETY: fixed HTTPS URL and verb only. No commands or arguments.
+    pub fn open(address: &str) -> bool {
+        let url: Vec<_> = address.encode_utf16().chain([0]).collect();
+        // SAFETY: server-verified GitHub HTTPS URL, fixed verb, no arguments.
         let result = unsafe {
             ShellExecuteW(
                 null_mut(),
