@@ -310,7 +310,10 @@ test('프로젝트 등록·수정과 채널 순서, 직원 변경을 HTTP로 저
     active: true,
     archived: false,
   };
-  const added = await request(root + '/boards', { ...board, version: updated.version });
+  const domainId = created.boards[0].domainId;
+  assert.ok(domainId && created.domains?.some((d) => d.id === domainId));
+  await request(root + '/boards', { ...board, version: updated.version }, 422);
+  const added = await request(root + '/boards', { ...board, domainId, version: updated.version });
   assert(added.boardId);
   const ids = [added.boardId, created.boards[0].id];
   await request(root + '/order', { version: added.version, ids: ids.slice(1) }, 422);
@@ -327,6 +330,7 @@ test('프로젝트 등록·수정과 채널 순서, 직원 변경을 HTTP로 저
   });
   const saved = await current();
   assert.equal(saved.name, settings.name);
+  assert.equal(saved.boards.find((b) => b.id === added.boardId)?.domainId, domainId);
   assert.deepEqual(
     saved.boards.map((b) => b.id),
     ids,
