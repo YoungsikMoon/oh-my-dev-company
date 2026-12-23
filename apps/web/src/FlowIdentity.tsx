@@ -70,6 +70,7 @@ export const states: Record<string, [string, LucideIcon]> = {
 export const clock = (date: string) =>
   new Date(date).toLocaleTimeString('ko-KR', { hour12: false });
 export function taskLabel(task: TaskView, state = task.state) {
+  if (task.id === 'F' && state === 'waiting') return '결과 대기';
   if (state === 'recorded') return task.delivery?.status === 'running' ? '시작 기록' : '대기 기록';
   if (task.automatic && task.role !== 'system' && !task.delivery) {
     if (state === 'queued') return '실행 대기';

@@ -193,6 +193,10 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
   if (end) {
     end.column = rows.length;
     end.row = 0;
+    if (report?.owner === 'lead' && run.settings) {
+      end.role = 'lead';
+      end.member = employee('lead') ?? null;
+    }
     if (step) {
       const finalStatus =
         current && delivery
@@ -252,7 +256,7 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
     team: automatic
       ? automaticTeam(
           events,
-          nodes.filter((node) => !node.delivery),
+          nodes.filter((node) => node.id !== 'F' && !node.delivery),
           employee,
         )
       : undefined,

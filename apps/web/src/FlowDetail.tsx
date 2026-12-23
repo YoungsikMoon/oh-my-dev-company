@@ -607,7 +607,10 @@ export function FlowDetail({
               <ol>
                 {task.history.map(({ state, createdAt }, i) => (
                   <li key={i}>
-                    {final && view.step && state === 'succeeded' && i < task.history.length - 1 ? (
+                    {final &&
+                    view.step &&
+                    (state === 'passed' || state === 'succeeded') &&
+                    i < task.history.length - 1 ? (
                       <span>로컬 보고 완료</span>
                     ) : (
                       <Status state={state} task={task} />

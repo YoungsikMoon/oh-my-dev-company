@@ -77,8 +77,11 @@ function TaskCard({ data }: NodeProps<CardNode>) {
     }
   }
   const [role, name, Icon] = person(task);
-  const label =
-    task.member || (task.delivery && task.role === 'system') ? role + ' · ' + name : role;
+  const label = task.member
+    ? role + ' · ' + name
+    : task.delivery && task.role === 'system'
+      ? name
+      : role;
   const route = routeName(task);
   return (
     <>

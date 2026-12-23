@@ -328,7 +328,9 @@ test('도메인 간 병렬 경로와 보완 이력, 대표 승인, GitHub·CI를
   };
   for (const event of run.events)
     for (const n of event.add ?? []) if (n.id.startsWith('Q')) n.route = qa;
+  run.events.at(-1)!.report!.owner = 'lead';
   const local = projectFlow(run, run.seq);
+  assert.equal(local.nodes.at(-1)?.member?.name, '1차 lead');
   assert.deepEqual(local.nodes.at(-1)?.route, home);
   assert.equal(routeName(local.nodes.find((n) => n.id === 'Q')!), '품질 / 코드 검토');
   assert.ok(local.edges.filter((e) => e.target === 'Q').every((e) => e.transfer));
@@ -357,6 +359,7 @@ test('도메인 간 병렬 경로와 보완 이력, 대표 승인, GitHub·CI를
   assert.equal(timelineLength(run, approval), run.seq + 1);
   const waiting = projectFlow(run, run.seq + 1, approval);
   assert.equal(waiting.status, 'approval');
+  assert.equal(waiting.team?.waiting, 0);
   assert.equal(waiting.nodes.at(-1)?.state, 'waiting');
   const applied = {
     ...post,
