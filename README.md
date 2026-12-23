@@ -2,15 +2,23 @@
 
 [한국어 안내](README.ko.md) · [Download for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest) · [Screenshots](docs/tour.md) · Korean interface · [MIT](LICENSE)
 
-**Give your AI team a task. Follow the work, check the evidence and decide what goes into your branch.**
+**Project → Domain → Channel**
 
-Oh My Dev Company is an AI development environment (ADE) for one developer on a Windows PC. You describe the outcome in a project channel. An AI technical director assigns the work, specialists contribute and a separate reviewer checks the result. Keep the conversation, workflow, files and final report together as you iterate.
+Oh My Dev Company (OMDC) is a Windows development environment where one developer works with an AI team. Register your application as a **project**, group related features into **domains** like Forum and Surveys, and use **channels** to separate feature requests, bugs and general work.
 
-[Try the demo](#try-the-demo) · [Use a real project](#use-a-real-project) · [Privacy](SECURITY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+In **Team Portal → Surveys → Feature development**, you can focus on requests such as copying a survey or exporting responses to Excel.
 
-[![Demo workspace with project channels, task list and the conversation for a sample order search task](docs/images/overview.jpg)](docs/tour.md)
+[![Team Portal with Forum and Surveys expanded and the Copy survey task open in Feature development](docs/images/domain-workspace.jpg)](docs/tour.md)
 
-[Wide desktop in dark mode](docs/images/workspace-wide.jpg) · [Narrow layout](docs/images/workspace-mobile.jpg) · [Workflow graph](docs/images/demo-workflow.png)
+| [Sidebar](docs/images/domain-tree.jpg) | Selection | Tasks in this example |
+| --- | --- | --- |
+| Project | **팀 포털** (Team Portal) | All 5 tasks across Forum and Surveys |
+| Domain | **설문** (Surveys) | 3 survey feature requests and 1 survey bug |
+| Channel | **기능 개발** (Feature development) | Only the 3 survey feature requests |
+
+The conversation on the right shows who the AI technical director assigned, what the team changed and what a separate reviewer checked. Review changes in an isolated Git workspace and decide what goes into your local branch.
+
+[Set up domains and channels](#how-it-works) · [Try the demo](#try-the-demo) · [Use a real project](#use-a-real-project) · [Privacy](SECURITY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Run on Windows
 
@@ -24,19 +32,19 @@ Windows ZIP builds share private data in `%LOCALAPPDATA%\Oh My Dev Company\ai-of
 
 ## How it works
 
-Open a closed task and choose **⋯ → 업무 삭제** to delete it. Deletion removes all rounds, messages, attachments, reports, linked domain notes and isolated development copies. Pending changes are discarded. Original files, Git history and previously applied changes are preserved.
+Start with a single General channel for a small project. As it grows, use **＋ → 도메인 추가** (add domain) next to the project and choose channels for each domain. Forum and Surveys can each have their own Feature development channel with separate conversations and reports.
 
-Keep channels at the project root or group them by feature. A project shows all of its tasks, a domain shows its own channels, and a channel shows just its tasks. The sidebar supports favorites, drag and drop, keyboard navigation and menu-based moves. Upgrading keeps existing channels at the project root.
-
-After registration, start with General, organize channels manually, or preview a suggested structure. Review the exact project material before sending it to OpenAI. You can rename, exclude or add suggestions. Applying them creates new entries only. Moving an existing channel keeps its tasks and history attached to the same ID.
+Existing channels stay at the project root after an upgrade. Drag a channel into a domain or choose **⋯ → 채널 이동** (move channel) to move it within the project. Its tasks, conversations, attachments and reports move with it. You can also [preview an AI suggestion](docs/images/domain-review.jpg). Review the material before sending it to OpenAI, then edit the suggestions and add only the domains and channels you want.
 
 Domain sharing starts **off**. When enabled, permitted work can use domain guidance, role and skill preferences and up to three relevant, reviewed notes. Path hints never grant access. A director can draft a note from the latest completed report after you review what will be sent. Review the draft before saving. See the [domain guide and database migration notes](docs/domains.md) and [demo workspace](docs/images/domain-workspace.jpg).
 
 | Stage | What you control |
 | --- | --- |
-| Assign | Choose a project, channel and scope. **Analysis** is read-only. **Development** prepares a proposed change in a separate local Git repository. |
+| Assign | Check the task’s location and scope. **Analysis** is read-only. **Development** prepares a proposed change in a separate local Git repository. |
 | Follow | Open a team message to see its node in the workflow. Inspect the assignment, dependencies, tool results and checks. Replay the recorded events at any time. |
 | Review | Open a source citation to see all verified lines for that file and round. Review the diff and final report. You decide whether to apply an eligible change to the original local branch. The app never pushes or deploys it. |
+
+Open a closed task and choose **⋯ → 업무 삭제** to delete it. Deletion removes all rounds, messages, attachments, reports, linked domain notes and isolated development copies. Pending changes are discarded. Original files, Git history and previously applied changes are preserved.
 
 A React interface runs in a browser or Tauri window. A Rust server on loopback stores work in SQLite. A Node.js worker handles the AI and project tools. Live AI uses a separately installed, verified Windows Codex app. Oh My Dev Company is an independent project. OpenAI does not sponsor or endorse it.
 
