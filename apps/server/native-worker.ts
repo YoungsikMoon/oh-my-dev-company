@@ -34,6 +34,7 @@ type Command = { database: string; id: string; key: string } & (
         | 'skill-export'
         | 'mcp'
         | 'cancel'
+        | 'ci-repair'
         | 'delivery'
         | 'apply'
         | 'choose-source'
@@ -97,6 +98,7 @@ async function dispatch(request: Request, signal?: AbortSignal) {
       'create',
       'follow',
       'cancel',
+      'ci-repair',
       'choose-source',
       'source-preview',
       'delivery',
@@ -185,6 +187,9 @@ async function dispatch(request: Request, signal?: AbortSignal) {
         return store.create(key, body);
       case 'follow':
         return store.followUp(key, id, body);
+      case 'ci-repair':
+        // No prompt, source, budget or authorization is accepted from the caller.
+        return store.ciRepair(key, id);
       case 'choose-source':
         return await chooseSource(store.projects().find((project) => project.id === id));
       case 'source-preview':

@@ -13,6 +13,8 @@ export type Snapshot = Pick<Delivery, 'base' | 'branch' | 'commit' | 'tree' | 'c
   paths: string[];
   added?: string[];
   diffHash: string;
+  // Only eligible, source-only rounds record a baseline for one opt-in CI revision.
+  sourceDigest?: string;
   appliedAt?: string;
 };
 type Approval = Pick<Delivery, 'commit' | 'tree' | 'base' | 'reportId'>;

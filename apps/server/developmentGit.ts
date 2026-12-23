@@ -312,6 +312,15 @@ function clean(dir: string, paths: string[], scope: 'selected' | 'review' | 'all
   return { base, branch };
 }
 
+// Read only the local, verified repository. A branch switch is significant even
+// if the selected files and HEAD still happen to match.
+export function assertRepairBase(root: string, paths: string[], commit: string, branch: string) {
+  guarded(() => {
+    const current = clean(repository(root), paths, 'selected');
+    if (current.base !== commit || current.branch !== branch) reject(changed, 409);
+  });
+}
+
 // Transfer objects by value. Neither side runs a transport, shares objects or creates a remote.
 function transfer(from: string, to: string, commit: string, parent?: string) {
   const revisions = parent ? [commit, '^' + parent] : ['--no-walk', commit];

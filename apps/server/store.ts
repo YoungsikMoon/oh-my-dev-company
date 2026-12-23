@@ -50,6 +50,7 @@ import {
 import { delivery, approval } from './delivery.ts';
 import { deletePost } from './postDeletion.ts';
 import { LiveQueue, liveSettings, access } from './liveQueue.ts';
+import { repairRequest } from './ciRepair.ts';
 import { selectSources } from './sourceSelection.ts';
 import { sharedDomain } from './domainContext.ts';
 import { runSource } from './runSource.ts';
@@ -727,65 +728,77 @@ export class Store {
         ...(input.expectedLastCommentId === undefined ? [] : [input.expectedLastCommentId]),
         ...(input.chatImagesId === undefined ? [] : ['images', input.chatImagesId]),
       ],
-      () => {
-        const post = this.post(postId);
-        const report = required(
-          this.one<{ runId: string }>(
-            `
+      () => this.insertFollowUp(postId, input),
+    );
+  }
+
+  ciRepair(key: string, previous: string) {
+    // Only the native GitHub controller can ask to consume an existing consent.
+    // Verification, version checks, creation and the receipt share one writer.
+    return this.command(key, ['ci-repair', previous], () => {
+      const { postId, input } = repairRequest(this.db, previous, access, { key });
+      const { runId } = this.insertFollowUp(postId, input, previous);
+      return { postId, runId };
+    });
+  }
+
+  private insertFollowUp(postId: string, input: FollowInput, ciRepair?: string) {
+    const { reportId, expectedRound, expectedVersion, instruction, mode } = input;
+    const post = this.post(postId);
+    const report = required(
+      this.one<{ runId: string }>(
+        `
         SELECT runId FROM comments WHERE id=? AND postId=? AND kind='report'`,
-            reportId,
-            postId,
-          ),
-        );
-        if (
-          report.runId !== post.runId ||
-          post.round !== expectedRound ||
-          post.version !== expectedVersion
-        ) {
-          fail(409, '회차가 변경되었습니다. 최신 종료 보고에서 추가 지시를 시작해 주세요.');
-        }
-        if (
-          input.expectedLastCommentId !== undefined &&
-          this.one<{ id: string }>(
-            'SELECT id FROM comments WHERE postId=? ORDER BY rowid DESC LIMIT 1',
-            postId,
-          )?.id !== input.expectedLastCommentId
-        ) {
-          fail(409, '대화가 변경됐습니다. 최신 메시지를 확인한 뒤 다시 보내세요.');
-        }
-        const createdAt = now();
-        const runId = this.beginRound(
-          postId,
-          post.round + 1,
-          { title: post.title, instruction, mode, live: input.live },
-          createdAt,
-          snapshot(this.db, post.projectId, post.boardId, {
-            ...input,
-            workflow: input.workflow ?? post.workflow,
-            criteria: input.criteria ?? post.criteria,
-            restrictions: input.restrictions ?? post.restrictions,
-          }),
-        );
-        const commentId = randomUUID();
-        this.execute(
-          `INSERT INTO comments(id,postId,runId,parentId,kind,body,createdAt)
-        VALUES(?,?,?,?,'instruction',?,?)`,
-          commentId,
-          postId,
-          runId,
-          reportId,
-          instruction,
-          createdAt,
-        );
-        claimImages(this.db, postId, commentId, input.chatImagesId);
-        this.execute(
-          'UPDATE posts SET version=version+1,updatedAt=? WHERE id=?',
-          createdAt,
-          postId,
-        );
-        return { postId, runId, commentId };
+        reportId,
+        postId,
+      ),
+    );
+    if (
+      report.runId !== post.runId ||
+      post.round !== expectedRound ||
+      post.version !== expectedVersion
+    ) {
+      fail(409, '회차가 변경되었습니다. 최신 종료 보고에서 추가 지시를 시작해 주세요.');
+    }
+    if (
+      input.expectedLastCommentId !== undefined &&
+      this.one<{ id: string }>(
+        'SELECT id FROM comments WHERE postId=? ORDER BY rowid DESC LIMIT 1',
+        postId,
+      )?.id !== input.expectedLastCommentId
+    ) {
+      fail(409, '대화가 변경됐습니다. 최신 메시지를 확인한 뒤 다시 보내세요.');
+    }
+    const createdAt = now();
+    const runId = this.beginRound(
+      postId,
+      post.round + 1,
+      { title: post.title, instruction, mode, live: input.live },
+      createdAt,
+      {
+        ...snapshot(this.db, post.projectId, post.boardId, {
+          ...input,
+          workflow: input.workflow ?? post.workflow,
+          criteria: input.criteria ?? post.criteria,
+          restrictions: input.restrictions ?? post.restrictions,
+        }),
+        ...(ciRepair && { ciRepair }),
       },
     );
+    const commentId = randomUUID();
+    this.execute(
+      `INSERT INTO comments(id,postId,runId,parentId,kind,body,createdAt)
+        VALUES(?,?,?,?,'instruction',?,?)`,
+      commentId,
+      postId,
+      runId,
+      reportId,
+      instruction,
+      createdAt,
+    );
+    claimImages(this.db, postId, commentId, input.chatImagesId);
+    this.execute('UPDATE posts SET version=version+1,updatedAt=? WHERE id=?', createdAt, postId);
+    return { postId, runId, commentId };
   }
 
   // Freeze the validated synthetic script so restart can resume at the next

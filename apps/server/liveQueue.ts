@@ -9,6 +9,7 @@ import { digest, ready } from './analysisPolicy.ts';
 import { sharedDomain } from './domainContext.ts';
 import { destinations } from './teamRouting.ts';
 import { ciRevision } from './ciRevision.ts';
+import { canOfferRepair, repairRequest } from './ciRepair.ts';
 import { analyze, type Ticket, type Tick, type Runner } from './team.ts';
 import {
   defaultTurnBudget,
@@ -242,10 +243,20 @@ export class LiveQueue {
       // Keep knowledge out of persisted run settings. The project version in the
       // stamp is checked again before every turn, including after a queue restart.
       const scope = sharedDomain(this.db, ticket.projectId, ticket.settings.boardId);
+      const previous = ticket.settings.ciRepair;
+      // Do not retrieve new task memories during an unattended revision.
+      if (previous && scope) scope.domain.memories = [];
       const result = await analyze(ticket, {
         ...config,
         scope,
         revision: ciRevision(this.db, ticket),
+        allowRepair:
+          ticket.mode === 'development' &&
+          canOfferRepair(this.db, id, ticket.settings, config.data),
+        ...(previous && {
+          verifyRepair: (base: string | undefined, baseline: string) =>
+            repairRequest(this.db, previous, access, { ticket, base, baseline }),
+        }),
         // A private origin stays in its own channel. A ticket from before the
         // route snapshot existed must not silently expand its sharing scope.
         ...(ticket.settings.live.auto &&
@@ -258,6 +269,7 @@ export class LiveQueue {
               {
                 boardId: ticket.settings.boardId,
                 postId: ticket.postId,
+                repair: !!previous,
               },
             ),
           }),

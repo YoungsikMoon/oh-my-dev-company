@@ -58,10 +58,12 @@ export interface Ticket {
   projectId: string;
   title: string;
   instruction: string;
-  settings: RunSettings & { live: LiveChoice & { stamp: string } };
+  settings: RunSettings & { live: LiveChoice & { stamp: string }; ciRepair?: string };
 }
 interface Dependencies {
   revision?: ReturnType<typeof ciRevision>;
+  allowRepair?: boolean;
+  verifyRepair?: (base: string | undefined, baseline: string) => void;
   scope?: DomainScope;
   routing?: Routing;
   images?: string[];
@@ -195,6 +197,8 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       )
     : undefined;
   const revision = deps.revision?.(paths, assistants, routing, dev?.base);
+  if (settings.ciRepair && (!revision || !deps.verifyRepair))
+    reject('CI 보완에 필요한 직전 승인 내역을 확인하지 못했습니다.', 409);
   if (revision)
     scopeNote.push('이전 CI 보완 · ' + revision.category + ' 분류 참고 · 원격 재검증 전');
   let omitted = false;
@@ -367,6 +371,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       const seen = new Set<string>();
       function verifyInputs() {
         check();
+        deps.verifyRepair?.(dev?.base, baseline);
         if (
           !noFiles &&
           digest([
@@ -652,6 +657,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
             : editing
               ? patchOutput
               : analysisOutput;
+        if (settings.ciRepair) verifyInputs();
         answer = await runner({
           ...(attach && { images }),
           signal,
@@ -1014,6 +1020,8 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
   if (dev) {
     check();
     const delivery = ok ? dev.finish() : undefined;
+    if (delivery && deps.allowRepair && !dev.added.length)
+      delivery.sourceDigest = digest([dev.sources, []]);
     const changedFiles = delivery ? dev.changedFiles : undefined;
     const summary = [
       '[Codex 격리 개발 · ' + (delivery ? '검토 완료' : '보완 필요') + '] ' + title,

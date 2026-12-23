@@ -2473,7 +2473,7 @@ test('담당자의 필수 스킬 확인 실패 후 빈 자리가 나도 대기 �
   assert.ok(run.events.some((e) => e.add?.some((n) => n.role === 'security')));
 });
 
-test('직전 CI 실패 보완 시 검증한 분류·이번 공유 파일·현재 채널만 기술이사에게 인계하고 새 승인을 요구한다', async (t) => {
+async function ciFollowUp(t: TestContext, mode: 'manual' | 'auto' | 'revoked') {
   let revising = false;
   const write = implementation();
   const f = await fixture(t, async (req) => {
@@ -2497,17 +2497,27 @@ test('직전 CI 실패 보완 시 검증한 분류·이번 공유 파일·현재
         })
       : result;
   });
-  collaboration(f);
+  const { project } = collaboration(f);
   const head = repository(f.path);
   const { projectId } = f.input;
-  const live = { version: f.input.live!.version, ...teamChoice() };
+  const automatic = mode !== 'manual';
+  const { version } = automatic
+    ? await f.http<AiSettingsData>(f.url, {
+        ...f.policy,
+        project: { ...f.policy.project, allow: [], useGuides: false, turnBudget: 5 },
+        members: {},
+      })
+    : f.input.live!;
+  const live = { version, ...teamChoice(automatic ? 5 : undefined) };
   const first = f.store.create(randomUUID(), { ...f.input, live, mode: 'development' });
   const { run, summary } = await finishAuto(f, first);
   assert.equal(run.status, 'succeeded', summary);
   const { postId } = first;
-  const { base, commit, tree, reportId } = f.store.delivery(run.id);
+  const { base, branch, commit, tree, reportId } = f.store.delivery(run.id);
   const approval = { base, commit, tree, reportId };
-  const db = new DatabaseSync(join(f.path, '..', 'test.sqlite'));
+  const database = join(f.path, '..', 'test.sqlite');
+  const db = new DatabaseSync(database);
+  let child: Result | undefined;
   const request = {
     projectId,
     postId,
@@ -2521,18 +2531,32 @@ test('직전 CI 실패 보완 시 검증한 분류·이번 공유 파일·현재
       event: 'push',
       category: '테스트 실패',
       jobs: [{ name: 'raw-job', step: '외부입력금지' }],
-      target: { branch: 'untrusted-branch' },
+      target: { branch: 'untrusted-branch', repo: 'owner/fixture' },
+      commitUrl: 'https://github.com/owner/fixture/commit/' + commit,
     };
     const data = {
       commit,
       status: 'failed',
       canRemediate: true,
+      approval: 'a'.repeat(64),
+      repair: { state: 'queued' },
       index: 1,
       results: [{ status: 'succeeded' }, failure],
       report: '외부입력금지',
       scope: {
-        context: { run: run.id, projectId, postId, ciRoute: { boardName: '외부입력금지' } },
-        delivery: { ...approval, files: ['취약한외부경로'] },
+        context: {
+          run: run.id,
+          projectId,
+          postId,
+          ciRoute: { boardName: '외부입력금지' },
+          config: { version: 1 },
+          project: { path: f.path, version: project().version },
+          postVersion: f.store.detail(postId).version,
+          repairOffer: { turns: live.turns, paths: ['sum.ts'] },
+        },
+        delivery: { ...approval, branch, files: ['취약한외부경로'] },
+        allowRepair: true,
+        targets: [{}, failure.target],
       },
     };
     const save = (updates: object = {}) =>
@@ -2544,6 +2568,13 @@ test('직전 CI 실패 보완 시 검증한 분류·이번 공유 파일·현재
     save();
     assert.equal(ciRevision(db, request), undefined);
     assert.equal(f.store.apply(randomUUID(), run.id, approval).applied, true);
+    db.prepare('UPDATE posts SET version=version+1 WHERE id=?').run(postId);
+    db.prepare('INSERT INTO github_settings VALUES(?,1,?)').run(
+      projectId,
+      JSON.stringify({ enabled: true, version: 1 }),
+    );
+    const key = 'ci-repair-' + data.approval;
+    const queue = () => f.store.ciRepair(key, run.id);
     for (const bad of [
       { commit: base },
       { canRemediate: false },
@@ -2554,6 +2585,7 @@ test('직전 CI 실패 보완 시 검증한 분류·이번 공유 파일·현재
     ]) {
       save(bad);
       assert.equal(ciRevision(db, request), undefined);
+      assert.throws(queue, { statusCode: 409 });
     }
     save();
     for (const other of [
@@ -2570,23 +2602,99 @@ test('직전 CI 실패 보완 시 검증한 분류·이번 공유 파일·현재
       files: [],
       owners: [],
     });
+    const digestOf = (id: string) =>
+      db
+        .prepare(
+          "SELECT json_extract(plan,'$.delivery.sourceDigest') AS baseline FROM runs WHERE id=?",
+        )
+        .get(id)?.baseline;
+    assert.equal(!!digestOf(run.id), automatic);
+    if (!automatic) {
+      // A project with guides and an assigned skill requires manual confirmation.
+      assert.throws(queue, { statusCode: 409 });
+    } else {
+      const scope = data.scope,
+        context = scope.context;
+      for (const bad of [
+        { repair: { state: 'blocked' } },
+        { scope: { ...scope, allowRepair: false } },
+        { results: [{}, { ...failure, commitUrl: failure.commitUrl.replace(commit, base) }] },
+        ...[
+          { config: { version: 2 } },
+          { project: { ...context.project, version: 0 } },
+          { postVersion: context.postVersion + 1 },
+          { repairOffer: { ...context.repairOffer, turns: 6 } },
+          { repairOffer: { ...context.repairOffer, paths: ['other.ts'] } },
+        ].map((change) => ({ scope: { ...scope, context: { ...context, ...change } } })),
+      ]) {
+        save(bad);
+        assert.throws(queue, { statusCode: 409 });
+      }
+      save();
+      assert.throws(() => f.store.ciRepair(randomUUID(), run.id), { statusCode: 409 });
+      const file = join(f.path, 'sum.ts');
+      const original = readFileSync(file);
+      writeFileSync(file, '추가 외부입력금지');
+      assert.throws(queue, { statusCode: 409 });
+      writeFileSync(file, original);
+      assert.equal(f.store.detail(postId).round, 1);
+      const reply = JSON.parse(
+        execFileSync(
+          process.execPath,
+          ['--no-warnings', '--experimental-strip-types', 'apps/server/native-worker.ts'],
+          {
+            encoding: 'utf8',
+            windowsHide: true,
+            timeout: 60000,
+            input: JSON.stringify({
+              database,
+              op: 'ci-repair',
+              id: run.id,
+              key,
+              body: { instruction: '외부입력금지' },
+            }),
+          },
+        ),
+      );
+      assert.equal(reply.ok, true, JSON.stringify(reply));
+      child = queue();
+      assert.deepEqual(child, reply.value);
+      assert.equal(child.postId, postId);
+      const next = f.store.run(child.runId!);
+      assert.equal(next.round, 2);
+      assert.equal(next.status, 'queued');
+      assert.equal(next.settings?.live?.turns, 5);
+      assert.match(next.instruction, /CI 보완 1회/);
+      save({ repair: { state: mode === 'revoked' ? 'blocked' : 'started', runId: next.id } });
+      assert.deepEqual(queue(), child);
+      assert.equal(f.store.detail(postId).round, 2);
+    }
   } finally {
     db.close();
   }
   revising = true;
-  const follow = f.store.followUp(randomUUID(), postId, {
-    reportId,
-    expectedVersion: f.store.detail(postId).version,
-    expectedRound: 1,
-    live,
-    mode: 'development',
-    instruction: request.instruction,
-  });
+  const follow =
+    child ??
+    f.store.followUp(randomUUID(), postId, {
+      reportId,
+      expectedVersion: f.store.detail(postId).version,
+      expectedRound: 1,
+      live,
+      mode: 'development',
+      instruction: request.instruction,
+    });
   f.poll();
   await until(() => ['failed', 'succeeded'].includes(f.store.run(follow.runId!).status), 120000);
   const second = f.store.run(follow.runId!);
   const body = second.events.at(-1)!.report!.summary;
   assert.doesNotMatch(f.calls.join(' '), /외부입력금지|raw-job|untrusted-branch|취약한외부경로/);
+  if (mode === 'revoked') {
+    assert.equal(second.status, 'failed', body);
+    assert.match(body, /CI 보완 승인/);
+    assert.equal(f.calls.length, 3);
+    assert.equal(head(), commit);
+    return;
+  }
   const lead = JSON.parse(f.calls[3].split('\n').find((line) => line.startsWith('{'))!);
   assert.deepEqual(lead.ciRevision, {
     category: '테스트 실패',
@@ -2600,9 +2708,28 @@ test('직전 CI 실패 보완 시 검증한 분류·이번 공유 파일·현재
   assert.match(body, /이전 CI 보완 · 테스트 실패/);
   assert.notEqual(f.store.delivery(second.id).commit, commit);
   assert.equal(f.store.delivery(second.id).applied, false);
+  const check = new DatabaseSync(database, { readOnly: true });
+  try {
+    assert.equal(
+      check
+        .prepare(
+          "SELECT json_extract(plan,'$.delivery.sourceDigest') AS baseline FROM runs WHERE id=?",
+        )
+        .get(second.id)?.baseline,
+      null,
+    );
+  } finally {
+    check.close();
+  }
   assert.throws(() => f.store.apply(randomUUID(), second.id, approval), { statusCode: 409 });
   assert.equal(head(), commit);
-});
+}
+test('직전 CI 실패 보완 시 검증한 분류·이번 공유 파일·현재 채널만 기술이사에게 인계하고 새 승인을 요구한다', (t) =>
+  ciFollowUp(t, 'manual'));
+test('CI 자동 보완은 같은 승인 범위를 한 번만 사용하고 격리 수정·검증 후 새 승인을 기다린다', (t) =>
+  ciFollowUp(t, 'auto'));
+test('CI 자동 보완 예약 이후 동의가 취소되면 첫 전송 전에 중단한다', (t) =>
+  ciFollowUp(t, 'revoked'));
 
 test('자동 개발도 QA 반려 후 한 번 보완하고 최신 변경본을 재검토한다', async (t) => {
   const write = implementation();

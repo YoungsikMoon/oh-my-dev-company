@@ -14,7 +14,7 @@ export function destinations(
   db: DatabaseSync,
   projectId: string,
   pins: { boardId?: string; domainId?: string },
-  current?: { boardId: string; postId: string },
+  current?: { boardId: string; postId: string; repair?: boolean },
 ) {
   const rows = db
     .prepare(
@@ -37,7 +37,7 @@ export function destinations(
       $board: pins.boardId ?? null,
       $domain: pins.domainId ?? null,
       $origin: current?.boardId ?? null,
-      $post: current?.postId ?? null,
+      $post: current?.repair ? null : (current?.postId ?? null),
     });
   if (!rows.length) reject('이 프로젝트에서 사용할 도메인이나 채널을 선택해 주세요.', 409);
   const shared = rows.filter((b) => b.shared);
@@ -58,6 +58,7 @@ export function destinations(
     const base = scopes.get(domainId) ?? sharedDomain(db, projectId, boardId);
     if (!base || base.domain.id !== domainId)
       reject('채널의 도메인 공유 설정을 확인해 주세요.', 409);
+    if (current?.repair) base.domain.memories = [];
     scopes.set(domainId, base);
     const scope = {
       ...base,
@@ -89,7 +90,7 @@ export function destinations(
           description: excerpt(context.channelDescription, 110),
         }),
         ...(context.recommendedRoles && { roles: context.recommendedRoles }),
-        ...(current && { running }),
+        ...(current && !current.repair && { running }),
       };
     });
   }
