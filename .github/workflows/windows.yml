@@ -58,13 +58,28 @@ jobs:
   verify:
     runs-on: windows-2025
     timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: 'C:\omdc-ci'
     env:
       RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
-      CARGO_TARGET_DIR: ${{ github.workspace }}/.runtime/rust-local/target
+      CARGO_TARGET_DIR: 'C:\omdc-ci\.runtime\rust-local\target'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Hosted D: uses ReFS. AppContainer realpath can fail there even for a
+      # readable file. Keep the whole checkout and its isolated QA tree on NTFS.
+      - name: Prepare an NTFS worktree for the Windows desktop checks
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          $system = [IO.DriveInfo]::new('C')
+          $workspace = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE))
+          Write-Host "Workspace $($workspace.DriveFormat), system $($system.DriveFormat)"
+          if ($system.DriveFormat -ne 'NTFS') { throw 'NTFS is required for AppContainer tests.' }
+          git worktree add --detach C:\omdc-ci HEAD
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
