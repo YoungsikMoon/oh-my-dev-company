@@ -1,6 +1,6 @@
 mod commands;
-mod github;
 mod db;
+mod github;
 mod projects;
 mod queries;
 

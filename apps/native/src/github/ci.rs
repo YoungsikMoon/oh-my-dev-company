@@ -15,6 +15,16 @@ pub(super) fn classify(log: &str) -> &'static str {
     {
         "권한 오류"
     } else if [
+        "bad option:",
+        "unknown option",
+        "unsupported engine",
+        "unrecognized option",
+    ]
+    .iter()
+    .any(|t| s.contains(t))
+    {
+        "CI 실행 환경 설정 오류"
+    } else if [
         "runner lost",
         "runner has lost",
         "no space left",

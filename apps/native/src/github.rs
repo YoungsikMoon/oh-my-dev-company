@@ -232,15 +232,21 @@ pub(crate) async fn action(
                 || !url
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b":/-._".contains(&b))
-                || !data["results"].as_array().is_some_and(|all| {
-                    all.iter().any(|r| {
-                        r["url"] == url
-                            || r["commitUrl"] == url
-                            || r["jobs"]
-                                .as_array()
-                                .is_some_and(|jobs| jobs.iter().any(|j| j["url"] == url))
+                || !std::iter::once(&data)
+                    .chain(data["history"].as_array().into_iter().flatten())
+                    .any(|attempt| {
+                        attempt["results"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .any(|r| {
+                                r["url"] == url
+                                    || r["commitUrl"] == url
+                                    || r["jobs"]
+                                        .as_array()
+                                        .is_some_and(|jobs| jobs.iter().any(|j| j["url"] == url))
+                            })
                     })
-                })
             {
                 return Err(bad("기록된 GitHub 링크만 열 수 있습니다."));
             }

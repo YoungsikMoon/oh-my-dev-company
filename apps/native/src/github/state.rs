@@ -109,7 +109,8 @@ pub(super) fn resume(db: &mut Connection, id: &str, b: &Value) -> Result<()> {
         .ok_or_else(|| bad("이미 원격 대조를 시작했거나 상태가 변경되었습니다."))?;
     let mut d: Value = serde_json::from_str(&raw)?;
     d["next"] = 0.into();
-    d["attempts"] = 0.into();
+    d["probes"] = 0.into();
+    d["paused"] = false.into();
     d["revision"] = (rev + 1).into();
     tx.execute(
         "UPDATE github_runs SET revision=revision+1,data=? WHERE runId=?",
@@ -196,6 +197,13 @@ async fn verify(o: &Arc<Office>, s: &Value, i: usize) -> Result<()> {
         }
     }
     let path = string(&x["project"], "path")?;
+    for previous in 0..i {
+        if transport::tip(&s["targets"][previous]).await? != s["delivery"]["commit"] {
+            return Err(bad(
+                "앞서 검증한 원격 브랜치가 변경되어 다음 대상 반영을 중단했습니다.",
+            ));
+        }
+    }
     let mut approved = s["delivery"].clone();
     let actual = delivery(o, string(x, "run")?).await?;
     if actual["applied"] == true {
@@ -327,15 +335,10 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
         }
         d["status"] = "unknown".into();
         d["probes"] = probes.into();
+        d["paused"] = (probes >= 8).into();
         d["results"][i]["detail"] =
             "원격 결과를 확인하고 있습니다. 자동 재전송은 하지 않습니다.".into();
-        return save_step(
-            o,
-            &mut d,
-            "unknown",
-            if probes >= 8 { 86400 * 365 * 100 } else { 15 },
-        )
-        .await;
+        return save_step(o, &mut d, "unknown", 15).await;
     }
     d["probes"] = 0.into();
     if d["results"][i]["commitUrl"].is_null() {
@@ -369,15 +372,24 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
     let mut next = "checking";
     let mut delay = if attempts < 6 { 10 } else { 45 };
     let title = format!("{} · {}", string(t, "workflowName")?, target);
+    if result["status"] == "succeeded" {
+        match transport::tip(t).await {
+            Ok(head) if head == sha => {}
+            Ok(_) => {
+                result["status"] = "failed".into();
+                result["detail"] = "CI 종료 시점에 원격 SHA가 바뀌었습니다.".into();
+            }
+            Err(_) => {
+                result["status"] = "waiting".into();
+                result["detail"] = "검사 통과 · 원격 SHA 재확인 대기".into();
+            }
+        }
+    }
     let changed = ["status", "url", "attempt", "detail"]
         .iter()
         .any(|&k| prev[k] != result[k]);
     d["results"][i] = result.clone();
-    let mut status = string(&result, "status")?;
-    if status == "succeeded" && transport::tip(t).await.as_deref().ok() != Some(sha) {
-        status = "failed";
-        result["detail"] = "CI 종료 시점에 원격 SHA를 확인할 수 없습니다.".into();
-    }
+    let status = string(&result, "status")?;
     let msg = string(&result, "detail")?;
     if changed {
         stage(&mut d, "ci", status, &title, msg)
@@ -417,7 +429,17 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
     save_step(o, &mut d, next, delay).await
 }
 fn pending(db: &mut Connection) -> Result<Option<(String, Value)>> {
-    let row=db.query_row("SELECT state,data FROM github_runs WHERE state IN ('applying','pushing','checking','unknown') AND coalesce(json_extract(data,'$.next'),0)<=? ORDER BY json_extract(data,'$.updatedAt') LIMIT 1",[clock()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?;
+    let row = db
+        .query_row(
+            "SELECT state,data FROM github_runs
+       WHERE state IN ('applying','pushing','checking','unknown')
+         AND coalesce(json_extract(data,'$.paused'),0)=0
+         AND coalesce(json_extract(data,'$.next'),0)<=?
+       ORDER BY json_extract(data,'$.updatedAt') LIMIT 1",
+            [clock()],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?;
     row.map(|(s, raw)| Ok((s, serde_json::from_str(&raw)?)))
         .transpose()
 }
@@ -441,6 +463,98 @@ pub(crate) async fn monitor(o: Arc<Office>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stale_approval_and_second_writer_cannot_repeat_side_effects() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("office.sqlite");
+        let mut db = crate::db::open(&path, false)?;
+        db.execute_batch(
+            r#"
+          INSERT INTO posts(id,projectId,boardId,title,instruction,mode,createdAt,updatedAt)
+          SELECT 'work',projectId,id,'가격','계산','development','1','2'
+          FROM boards WHERE projectId='p-demo' AND position=0;
+          INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt,closedAt,settings)
+          VALUES ('r','work',1,'처리','development','succeeded','1','2','{}');
+          INSERT INTO comments VALUES('answer','work','r',NULL,'report','검증','2','3');
+          INSERT INTO github_settings VALUES ('p-demo',1,'{"version":1,"enabled":true}');"#,
+        )?;
+        let reviewed = json!({"context":context(&db,"r")?,"delivery":{"commit":"c","applied":false},"targets":[{"head":"b"}]});
+        let reserve_review =
+            |db: &mut Connection| reserve(db, reviewed.clone(), "one".into(), "fingerprint".into());
+        reserve_review(&mut db)?;
+        let mut other = crate::db::open(&path, false)?;
+        assert!(reserve_review(&mut other).is_err());
+        assert!(other.execute("INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt) VALUES('next','work',2,'follow','development','queued','4')",[]).is_err());
+        let (state, mut data) = pending(&mut db)?.unwrap();
+        assert_eq!(state, "applying");
+        data["revision"] = 2.into();
+        persist(&mut db, &data, "pushing")?;
+        assert!(persist(&mut other, &data, "pushing").is_err());
+        drop(db);
+        let (mut phase, mut data) = pending(&mut other)?.unwrap();
+        assert_eq!(phase, "pushing");
+        data["revision"] = 3.into();
+        data["paused"] = true.into();
+        data["probes"] = 8.into();
+        persist(&mut other, &data, "unknown")?;
+        assert!(pending(&mut other)?.is_none());
+        resume(&mut other, "r", &json!({"revision":3}))?;
+        assert!(resume(&mut other, "r", &json!({"revision":3})).is_err());
+        (phase, data) = pending(&mut other)?.unwrap();
+        assert_eq!(phase, "unknown");
+        assert_eq!(data["probes"], 0);
+        data["revision"] = 5.into();
+        data["results"][0]["category"] = "테스트 실패".into();
+        finish(&mut data, "failed", "CI 실패");
+        persist(&mut other, &data, "failed")?;
+        assert_eq!(data["canRemediate"], true);
+        assert!(pending(&mut other)?.is_none());
+        assert!(reserve_review(&mut other).is_err());
+        let read: Option<String> =
+            other.query_row("SELECT readAt FROM comments WHERE id='answer'", [], |r| {
+                r.get(0)
+            })?;
+        assert_eq!(read, None);
+        let new = json!({"context":context(&other,"r")?,"delivery":{"commit":"c","applied":true},"targets":[{"head":"c"}]});
+        reserve(&mut other, new, "new".into(), "fresh".into())?;
+        let (_, history) = pending(&mut other)?.unwrap();
+        assert_eq!(history["history"][0]["status"], "failed");
+        assert_eq!(history["stages"].as_array().unwrap().len(), 3);
+        Ok(())
+    }
+    #[test]
+    fn changed_remote_account_workflow_or_protection_requires_review() {
+        let delivery = json!({"base":"a","commit":"b"});
+        let t = json!({"repo":"demo/x","repoId":1,"login":"dev","accountId":4,"workflowId":3,"head":"a","protected":false});
+        assert!(check_target(&t, &t, &delivery).is_ok());
+        for k in [
+            "repo",
+            "repoId",
+            "login",
+            "accountId",
+            "workflowId",
+            "head",
+            "protected",
+        ] {
+            let mut changed = t.clone();
+            changed[k] = "different".into();
+            assert!(check_target(&changed, &t, &delivery).is_err(), "{k}");
+        }
+        assert_eq!(
+            ci::classify("node: bad option: --unsupported"),
+            "CI 실행 환경 설정 오류"
+        );
+        assert_eq!(
+            ci::classify("Runner lost communication"),
+            "러너·인프라 장애"
+        );
+        assert_eq!(
+            ci::classify("HTTP 503 Service Unavailable"),
+            "외부 서비스 장애"
+        );
+        assert_eq!(ci::classify("error TS2345"), "코드 결함");
+        assert_eq!(ci::classify("Permission denied"), "권한 오류");
+    }
     #[test]
     fn lost_reply_requires_remote_observation() {
         let t = json!({"head":"base"});
