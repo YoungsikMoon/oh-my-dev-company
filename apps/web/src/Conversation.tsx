@@ -8,6 +8,7 @@ import {
   useRef,
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { GitHubSummary } from './GitHubRun';
 import {
   ArrowDown,
   GitFork,
@@ -338,6 +339,9 @@ export function Conversation(props: Props) {
             </div>
           )}
           {report && !actual && <div className="om-meta">모의 결과 · 원본 미반영</div>}
+          {report && actual && c.mode === 'development' && !old && post.githubState && (
+            <GitHubSummary id={row.runId} />
+          )}
           {report && c.mode === 'development' && actual && matchedRun && (
             <ChatChanges
               run={matchedRun}
@@ -512,7 +516,8 @@ export function Seen({ comment, visible }: { comment: Comment; visible: boolean 
       }
       overlays.disconnect();
       sent = true;
-      api('/reports/' + comment.id + '/read', { body: {}, key: 'report-read-' + comment.id })
+      // A GitHub result can mark the same report unread again.
+      api('/reports/' + comment.id + '/read', { body: {}, key: crypto.randomUUID() })
         .then(() => refresh(comment.postId))
         .catch(() => setFailed(true));
     };

@@ -37,6 +37,7 @@ import {
 } from './resultData';
 import './workResults.css';
 import { GitHubDelivery } from './GitHubDelivery';
+import { useGitHubRun } from './GitHubRun';
 
 type Tab = 'artifacts' | 'changes' | 'report';
 type Props = WorkScope & {
@@ -181,6 +182,8 @@ function Attention({ props, data, delivery }: Context) {
   if (!report) return null;
   const previous = !isCurrent(props);
   const dev = !!report.actual && report.mode === 'development';
+  const github = !previous && props.post.githubState;
+  const remoteFailed = github && ['failed', 'cancelled', 'unknown'].includes(github);
   const incomplete = run.status !== 'succeeded';
   const pending =
     dev &&
@@ -190,11 +193,15 @@ function Attention({ props, data, delivery }: Context) {
     !delivery.review?.applied;
   const next = previous
     ? '최신 회차의 보고를 확인하세요.'
-    : incomplete
-      ? '종료 사유와 남은 작업을 확인한 뒤 보완할 내용을 알려 주세요.'
-      : pending
-        ? '검사 결과와 파일별 차이를 검토한 뒤 원본 반영 여부를 결정하세요.'
-        : '결과물을 확인한 뒤 필요한 작업이 있으면 추가로 지시하세요.';
+    : remoteFailed
+      ? 'GitHub 반영 기록을 열고 실패한 대상과 검사를 확인하세요.'
+      : github && github !== 'succeeded'
+        ? '원격 확인을 기다리고 있습니다.'
+        : incomplete
+          ? '종료 사유와 남은 작업을 확인한 뒤 보완할 내용을 알려 주세요.'
+          : pending
+            ? '검사 결과와 파일별 차이를 검토한 뒤 원본 반영 여부를 결정하세요.'
+            : '결과물을 확인한 뒤 필요한 작업이 있으면 추가로 지시하세요.';
   return (
     <section className="wr-section">
       <h3>검토할 사항</h3>
@@ -215,15 +222,19 @@ function Attention({ props, data, delivery }: Context) {
                   </details>
                 );
               })
-            : run.status === 'failed'
-              ? '업무 실패 · 위 보고에서 종료 사유를 확인하세요.'
-              : '별도 실패 또는 보완 요청 기록 없음'}
+            : remoteFailed
+              ? '원격 반영 또는 CI를 완료하지 못했습니다.'
+              : run.status === 'failed'
+                ? '업무 실패 · 위 보고에서 종료 사유를 확인하세요.'
+                : '별도 실패 또는 보완 요청 기록 없음'}
         </dd>
         <dt>미해결 사항</dt>
         <dd>
-          {incomplete
-            ? '이번 회차가 완료되지 않았습니다. 위 보고의 종료 사유를 확인하세요.'
-            : '별도 집계 없음 · 검토 기록과 보고 내용을 확인하세요.'}
+          {remoteFailed
+            ? '대표 확인 필요 · 아래 GitHub 기록 참고'
+            : incomplete
+              ? '이번 회차가 완료되지 않았습니다. 위 보고의 종료 사유를 확인하세요.'
+              : '별도 집계 없음 · 검토 기록과 보고 내용을 확인하세요.'}
         </dd>
         <dt>주의사항</dt>
         <dd>
@@ -316,16 +327,23 @@ function DecisionBar({ props, delivery }: Context) {
       </div>
       {current && props.run.status === 'succeeded' && onComplete && (
         <small>
-          {complete || completed
-            ? '완료 표시는 이 기기에만 저장되며 업무 기록과 원본 파일은 유지됩니다.'
-            : '개발 결과를 원본에 반영한 후 이 기기에서 업무 완료를 표시할 수 있습니다.'}
+          {props.post.githubState && props.post.githubState !== 'succeeded'
+            ? '원격 반영과 CI 성공을 확인한 후 완료 표시를 할 수 있습니다.'
+            : complete || completed
+              ? '완료 표시는 이 기기에만 저장되며 업무 기록과 원본 파일은 유지됩니다.'
+              : '개발 결과를 원본에 반영한 후 이 기기에서 업무 완료를 표시할 수 있습니다.'}
         </small>
       )}
     </footer>
   );
 }
 
-function FinalReport({ props, data, delivery }: Context) {
+function FinalReport({
+  props,
+  data,
+  delivery,
+  github,
+}: Context & { github?: ReturnType<typeof useGitHubRun> }) {
   const { report, run, post, navigate, visible } = props;
   if (!report)
     return (
@@ -345,11 +363,13 @@ function FinalReport({ props, data, delivery }: Context) {
   const reviews = data.documents.filter(({ task }) => task.role === 'qa');
   const routes = [
     ...new Set(
-      run.events
-        .flatMap((e) => e.add ?? [])
-        .flatMap((n) => (n.route ? [n.route.domainName + ' / ' + n.route.boardName] : [])),
+      [...run.events.flatMap((e) => e.add ?? []), ...(github?.stages ?? [])].flatMap((n) =>
+        n.route ? [n.route.domainName + ' / ' + n.route.boardName] : [],
+      ),
     ),
   ];
+  const end = github?.report && github.updatedAt ? Date.parse(github.updatedAt) : NaN;
+  const elapsed = end - Date.parse(post.createdAt);
   const work = data.documents.filter(({ task }) => task.role !== 'qa');
   return (
     <>
@@ -422,7 +442,12 @@ function FinalReport({ props, data, delivery }: Context) {
         <dd>
           <Duration elapsed={usage.elapsed} />{' '}
           {usage.elapsed !== undefined && (
-            <span className="wr-secondary">첫 실행부터 보고까지</span>
+            <span className="wr-secondary">이번 회차의 로컬 실행부터 보고까지</span>
+          )}
+          {elapsed >= 0 && (
+            <p>
+              최초 지시부터 원격 결과까지 <Duration elapsed={elapsed} /> · 승인 대기 포함
+            </p>
           )}
         </dd>
         <dt>사용량</dt>
@@ -436,6 +461,7 @@ function FinalReport({ props, data, delivery }: Context) {
               {usage.known > 0 && usage.known < usage.attempts && (
                 <span className="wr-secondary"> ({usage.known}회만 확인)</span>
               )}
+              {github?.report && <span className="wr-secondary"> · AI 단가와 실청구액 미확인</span>}
             </>
           ) : (
             '모의 실행 · 실제 사용량 없음'
@@ -487,6 +513,11 @@ function FinalReport({ props, data, delivery }: Context) {
 
 function RoundResults(props: Props) {
   const { tab, run, project, navigate } = props;
+  const github = useGitHubRun(
+    props.report?.actual && props.report.mode === 'development' ? run.id : undefined,
+  );
+  if (github && (github.status === 'running' || github.status === 'unknown'))
+    props = { ...props, blocked: true };
   const delivery = useDelivery(props);
   const data = useMemo(() => resultData(run), [run]);
   const context = { props, data, delivery };
@@ -496,7 +527,7 @@ function RoundResults(props: Props) {
         {tab === 'artifacts' ? (
           <Results {...context} />
         ) : tab === 'report' ? (
-          <FinalReport {...context} />
+          <FinalReport {...context} github={github} />
         ) : delivery.review && project ? (
           <DeliveryReview delivery={delivery} project={project} />
         ) : (

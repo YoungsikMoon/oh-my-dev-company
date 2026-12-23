@@ -145,21 +145,23 @@ export function ChatComposer({
     reply && !post.comments.some((c) => c.postId === post.id && c.id === target.target.id);
   const reason = !online
     ? '연결이 복구되면 전송할 수 있습니다.'
-    : busy
-      ? '전송 중입니다.'
-      : blocked
-        ? '프로젝트와 채널의 사용 상태를 확인해 주세요.'
-        : staleDraft
-          ? '대화가 변경되었습니다. 대화로 돌아가 최신 내용을 확인한 뒤 다시 요청하세요.'
-          : stale
-            ? '회차가 바뀌었습니다. 최신 보고에서 다시 선택해 주세요.'
-            : staleReply
-              ? '답글의 대상을 확인해 주세요.'
-              : draft.text.length > limit
-                ? '입력 가능한 글자 수를 초과했습니다.'
-                : work && !latest
-                  ? '현재 업무가 끝나면 새 작업을 시작할 수 있습니다.'
-                  : '';
+    : work && ['applying', 'pushing', 'checking', 'unknown'].includes(post.githubState ?? '')
+      ? 'GitHub 반영과 CI 확인을 마친 뒤 보완 작업을 시작할 수 있습니다.'
+      : busy
+        ? '전송 중입니다.'
+        : blocked
+          ? '프로젝트와 채널의 사용 상태를 확인해 주세요.'
+          : staleDraft
+            ? '대화가 변경되었습니다. 대화로 돌아가 최신 내용을 확인한 뒤 다시 요청하세요.'
+            : stale
+              ? '회차가 바뀌었습니다. 최신 보고에서 다시 선택해 주세요.'
+              : staleReply
+                ? '답글의 대상을 확인해 주세요.'
+                : draft.text.length > limit
+                  ? '입력 가능한 글자 수를 초과했습니다.'
+                  : work && !latest
+                    ? '현재 업무가 끝나면 새 작업을 시작할 수 있습니다.'
+                    : '';
   const disabled = !visible || !!reason || !(work ? draft.text.trim() : message);
   const [proposal, offer] = useState<{ result: DirectorResponse; request: DirectorRequest }>();
   const [settings, configure] = useState(false);

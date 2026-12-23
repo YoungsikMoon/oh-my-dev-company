@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { GitBranch, ArrowUp, Trash2 } from 'lucide-react';
 import { api, client, explain } from './api';
@@ -31,8 +31,18 @@ export function GitHubSettings({ id }: { id: string }) {
   const [draft, set] = useState<Draft[]>();
   const [version, setVersion] = useState(0);
   const [pending, setPending] = useState(false);
+  const saving = useRef(false);
   const [error, setError] = useState('');
   const data = query.data;
+  if (query.isError)
+    return (
+      <p role="alert">
+        GitHub 설정을 가져오지 못했습니다.{' '}
+        <button className="link" onClick={() => void query.refetch()}>
+          다시 조회
+        </button>
+      </p>
+    );
   if (!data || data.demo) return null;
   function edit() {
     if (!data) return;
@@ -48,7 +58,8 @@ export function GitHubSettings({ id }: { id: string }) {
     set((old) => old?.map((x, i) => (index === i ? { ...x, ...value } : x)));
   }
   async function save(enabled: boolean) {
-    if (pending || !draft) return;
+    if (saving.current || !draft) return;
+    saving.current = true;
     setError('');
     setPending(true);
     const targets = enabled
@@ -73,6 +84,7 @@ export function GitHubSettings({ id }: { id: string }) {
       setError(explain(e));
       void query.refetch();
     } finally {
+      saving.current = false;
       setPending(false);
     }
   }

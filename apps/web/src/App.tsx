@@ -302,7 +302,8 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
       );
   }, [projects.data, projects.isError, view, run, post, missingRestore]);
   const target = Object.hasOwn(targets, open) ? targets[open] : undefined;
-  const draftKey = open + '@' + (target ? target.type + target.target.id : 'comment');
+  const draftKey =
+    open + '@' + (target ? (target.seed ? 'ci-' : '') + target.type + target.target.id : 'comment');
   const draft: Draft = drafts[draftKey] ?? {
     text: target?.seed ?? '',
     mode:

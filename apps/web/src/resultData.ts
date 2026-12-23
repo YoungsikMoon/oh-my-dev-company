@@ -78,6 +78,7 @@ export function canApprove(scope: WorkScope, review: Delivery | undefined) {
   return (
     !!review &&
     isCurrent(scope) &&
+    !['applying', 'pushing', 'checking', 'unknown'].includes(scope.post.githubState ?? '') &&
     scope.post.approvalPending &&
     !scope.report?.appliedAt &&
     !deliveryReason(scope) &&

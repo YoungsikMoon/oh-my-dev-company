@@ -60,17 +60,32 @@ export type GitHubRun = {
   updatedAt?: string;
   decision?: string;
   canRemediate?: boolean;
+  paused?: boolean;
 };
 export const runUrl = (id: string) => '/runs/' + encodeURIComponent(id) + '/github';
 export function useGitHubRun(runId?: string): GitHubRun | undefined {
+  return useDeliveryQuery(runId).data;
+}
+export function useDeliveryQuery(runId?: string) {
   return useQuery({
     queryKey: ['github-run', runId],
     enabled: !!runId,
     staleTime: 0,
     queryFn: ({ signal }) => api<GitHubRun>(runUrl(runId!), { signal }),
     refetchInterval: (q) =>
-      ['running', 'unknown'].includes(q.state.data?.status ?? '') ? 3000 : false,
-  }).data;
+      !q.state.data?.paused && ['running', 'unknown'].includes(q.state.data?.status ?? '')
+        ? 3000
+        : false,
+  });
+}
+export function GitHubSummary({ id }: { id: string }) {
+  const d = useGitHubRun(id);
+  if (!d || d.status === 'idle') return null;
+  return (
+    <div className="om-meta" role="status">
+      {d.report ?? 'GitHub · ' + (d.stages.at(-1)?.detail ?? '확인 중')}
+    </div>
+  );
 }
 export function GitHubLink({
   runId,
