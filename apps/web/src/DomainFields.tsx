@@ -152,7 +152,7 @@ export function DomainForm({
         <IconPicker value={d.icon} change={(icon) => change({ icon })} />
       </details>
       <details className="dm-extra">
-        <summary>AI 작업 환경 {d.share ? '· 공유 중' : '· 프로젝트 설정 사용'}</summary>
+        <summary>AI 작업 환경 {d.share ? '· 맥락 공유 중' : '· 맥락 공유 꺼짐'}</summary>
         <div className="mg-fields">
           <p className="mg-text">
             프로젝트의 지침과 권한을 그대로 사용합니다. 여기에 경로나 스킬을 추가해도 권한은
@@ -231,8 +231,9 @@ export function DomainForm({
               AI 맥락 공유 허용
             </label>
             <small>
-              허용된 업무와 기술이사 대화에서 이름, 설명, 지침과 관련 지식 최대 3건을 OpenAI에 보낼
-              수 있습니다. 관련 도메인도 공유를 허용한 경우에만 이름을 참고합니다.
+              기술이사가 협업할 곳을 찾을 때 도메인과 채널의 이름, 설명, 담당 역할을 OpenAI에 보낼
+              수 있습니다. 해당 업무를 맡으면 지침과 관련 지식 최대 3건도 참고합니다. 프로젝트
+              권한은 그대로 유지됩니다.
             </small>
           </div>
         </div>

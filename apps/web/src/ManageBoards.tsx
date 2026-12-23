@@ -12,7 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import DomainManager from './DomainManager';
-import { byDomain, projectDomains } from './domainView';
+import { activeBoards, projectDomains } from './domainView';
 import './domains.css';
 import {
   presets,
@@ -46,6 +46,9 @@ function BoardEditor({
   close,
 }: Area & { board?: Board; domainId?: string; close: () => void }) {
   const [version] = useState(project.version);
+  const domains = projectDomains(project).filter((d) => !d.archived);
+  const [parentId, setParentId] = useState(domainId ?? (domains.length === 1 ? domains[0].id : ''));
+  const parent = domains.find((d) => d.id === parentId);
   const [form, change] = useState(() =>
     board
       ? fields(board)
@@ -61,16 +64,21 @@ function BoardEditor({
         },
   );
   const current = board && project.boards.find((b) => b.id === board.id);
-  const lock = current ? cannotDisable(current, project.boards) : '';
+  const lock = current ? cannotDisable(current, activeBoards(project)) : '';
+  const duplicate = project.boards.some(
+    (b) =>
+      b.domainId === parentId &&
+      b.id !== board?.id &&
+      b.name.toLowerCase() === form.name.trim().toLowerCase(),
+  );
   const [suggestedName, setSuggestedName] = useState('');
-  const suggestions = board
-    ? []
-    : workflowOptions.filter(
-        (key) =>
-          !project.boards.some(
-            (b) => (b.domainId ?? '') === (domainId ?? '') && b.name === presets[key].name,
-          ),
-      );
+  const suggestions =
+    board || !parent
+      ? []
+      : workflowOptions.filter(
+          (key) =>
+            !project.boards.some((b) => b.domainId === parent.id && b.name === presets[key].name),
+        );
   function selectWorkflow(workflow: Workflow, suggestName = false) {
     const previous = presets[form.workflow];
     const next = presets[workflow];
@@ -91,19 +99,22 @@ function BoardEditor({
   }
   return (
     <Editor
-      title={
-        (board ? '채널 수정' : '채널 추가') +
-        (domainId ? ' · ' + byDomain(project, domainId)?.name : '')
-      }
+      title={(board ? '채널 수정' : '채널 추가') + (domainId && parent ? ' · ' + parent.name : '')}
       label={board ? '저장' : '채널 추가'}
       close={close}
       busy={busy}
       stale={version !== project.version}
-      disabled={!form.name.trim() || !form.collaboration.trim() || (!form.active && !!lock)}
+      disabled={
+        !parent ||
+        duplicate ||
+        !form.name.trim() ||
+        !form.collaboration.trim() ||
+        (!form.active && !!lock)
+      }
       submit={() =>
         save(projectPath(project) + '/boards', {
           ...form,
-          ...(domainId && !board ? { domainId } : {}),
+          ...(!board ? { domainId: parentId } : {}),
           version,
           name: form.name.trim(),
           description: form.description.trim(),
@@ -111,6 +122,27 @@ function BoardEditor({
         })
       }
     >
+      {!board && !domainId && (
+        <label>
+          소속 도메인
+          <select
+            autoFocus={!parent}
+            required
+            value={parentId}
+            onChange={(e) => setParentId(e.target.value)}
+          >
+            <option value="" disabled>
+              도메인 선택
+            </option>
+            {domains.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+          {!domains.length && <small role="alert">도메인을 먼저 추가하거나 복원해 주세요.</small>}
+        </label>
+      )}
       {suggestions.length > 0 && (
         <fieldset className="mg-suggestions">
           <legend>추천 채널</legend>
@@ -134,12 +166,18 @@ function BoardEditor({
           채널 이름
           <input
             required
-            autoFocus
+            autoFocus={!!parent}
             maxLength={60}
             value={form.name}
+            aria-invalid={duplicate}
             placeholder={presets[form.workflow].name}
             onChange={(e) => change({ ...form, name: e.target.value })}
           />
+          {duplicate && (
+            <small role="alert">
+              이 도메인에서 사용 중인 이름입니다. 보관한 채널도 확인해 주세요.
+            </small>
+          )}
         </label>
         <label>
           기본 업무 유형
@@ -219,6 +257,7 @@ export default function ManageBoards({
 }) {
   const { project, boardId, busy, save } = props;
   const boards = [...project.boards].sort((a, b) => a.position - b.position);
+  const available = activeBoards(project);
   const domains = projectDomains(project);
   const [edit, setEdit] = useState(project.archived ? '' : (boardId ?? ''));
   const show = openEditor ?? setEdit;
@@ -269,81 +308,77 @@ export default function ManageBoards({
           </button>
         </div>
       </div>
-      {[undefined, ...domains].map((domain, i) => {
-        const group = boards.filter((b) => (b.domainId ?? undefined) === domain?.id);
-        const locked = readonly || domain?.archived;
+      {domains.map((domain, i) => {
+        const group = boards.filter((b) => b.domainId === domain.id);
+        const locked = readonly || domain.archived;
         const ids = domains.map((d) => d.id);
-        const name = domain?.name ?? '프로젝트 직속';
+        const name = domain.name;
         return (
-          <section key={domain?.id ?? ''} className="dm-group">
+          <section key={domain.id} className="dm-group">
             <div className="mg-line">
               <h2>
-                {domain && (
-                  <span style={{ color: domain.color }}>
-                    <OfficeIcon icon={domain.icon} />
-                  </span>
-                )}
+                <span style={{ color: domain.color }}>
+                  <OfficeIcon icon={domain.icon} />
+                </span>
                 {name}
-                <small>{domain?.archived ? '보관 중' : group.length}</small>
+                <small>{domain.archived ? '보관 중' : group.length}</small>
               </h2>
-              {domain && (
-                <div className="dm-actions">
-                  {[-1, 1].map((delta) => (
-                    <button
-                      key={delta}
-                      className="icon"
-                      title={delta < 0 ? '위로' : '아래로'}
-                      aria-label={name + (delta < 0 ? ' 위로' : ' 아래로')}
-                      disabled={readonly || (delta < 0 ? i === 1 : i === domains.length)}
-                      onClick={() => move(ids, i - 1, delta, true)}
-                    >
-                      {delta < 0 ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
-                    </button>
-                  ))}
-                  {!domain.archived && (
-                    <>
-                      <button
-                        className="plain"
-                        disabled={readonly}
-                        onClick={() => show('new:' + domain.id)}
-                      >
-                        <Plus size={15} />
-                        채널 추가
-                      </button>
-                      <button
-                        className="plain"
-                        disabled={readonly}
-                        onClick={() => show('domain:' + domain.id)}
-                      >
-                        <Settings2 size={15} />
-                        설정
-                      </button>
-                    </>
-                  )}
+              <div className="dm-actions">
+                {[-1, 1].map((delta) => (
                   <button
-                    className="plain"
-                    disabled={readonly}
-                    onClick={() => show('archive-domain:' + domain.id)}
-                  >
-                    {domain.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
-                    {domain.archived ? '복원' : '보관'}
-                  </button>
-                  <button
+                    key={delta}
                     className="icon"
-                    title="도메인 삭제"
-                    aria-label={name + ' 도메인 삭제'}
-                    disabled={readonly}
-                    onClick={() => show('remove-domain:' + domain.id)}
+                    title={delta < 0 ? '위로' : '아래로'}
+                    aria-label={name + (delta < 0 ? ' 위로' : ' 아래로')}
+                    disabled={readonly || (delta < 0 ? i === 0 : i === domains.length - 1)}
+                    onClick={() => move(ids, i, delta, true)}
                   >
-                    <Trash2 size={15} />
+                    {delta < 0 ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
                   </button>
-                </div>
-              )}
+                ))}
+                {!domain.archived && (
+                  <>
+                    <button
+                      className="plain"
+                      disabled={readonly}
+                      onClick={() => show('new:' + domain.id)}
+                    >
+                      <Plus size={15} />
+                      채널 추가
+                    </button>
+                    <button
+                      className="plain"
+                      disabled={readonly}
+                      onClick={() => show('domain:' + domain.id)}
+                    >
+                      <Settings2 size={15} />
+                      설정
+                    </button>
+                  </>
+                )}
+                <button
+                  className="plain"
+                  disabled={readonly}
+                  onClick={() => show('archive-domain:' + domain.id)}
+                >
+                  {domain.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
+                  {domain.archived ? '복원' : '보관'}
+                </button>
+                <button
+                  className="icon"
+                  title="도메인 삭제"
+                  aria-label={name + ' 도메인 삭제'}
+                  disabled={readonly}
+                  onClick={() => show('remove-domain:' + domain.id)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
             </div>
             <ol className="mg-boards" aria-label={name + ' 채널 표시 순서'}>
               {group.map((board, index) => {
                 const { name, archived } = board;
-                const lock = cannotDisable(board, boards);
+                const lock = cannotDisable(board, available);
                 const ArchiveIcon = archived ? ArchiveRestore : Archive;
                 const archiveLabel = name + (archived ? ' 복원' : ' 보관');
                 return (
@@ -394,7 +429,7 @@ export default function ManageBoards({
                       </div>
                     </div>
                     <div className="mg-board-actions">
-                      {domains.length > 0 && (
+                      {domains.some((d) => d.id !== domain.id && !d.archived) && (
                         <button
                           className="plain"
                           aria-label={name + ' 이동'}

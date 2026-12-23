@@ -40,8 +40,8 @@ export function projectDomains(project: Project) {
     .sort((a, b) => a.position - b.position);
 }
 
-// Direct channels come first, then each domain in its saved order. Unknown
-// parents are never treated as direct targets during a live refresh.
+// Only pre-domain snapshots may omit the domain list. Once a project has
+// domains, neither missing nor unknown parents are valid destinations.
 export function channelGroups(project: Project) {
   const groups = new Map<string, Board[]>();
   for (const b of project.boards) {
@@ -58,12 +58,15 @@ export function channelGroups(project: Project) {
       // Domain lists include past work in inactive/archived channels.
       // Keep their report counts, but never offer them as task targets.
       boards: boards.filter((b) => b.active && !b.archived),
-      running: boards.reduce((n, board) => n + board.running, 0),
-      unreadReports: boards.reduce((n, board) => n + board.unreadReports, 0),
+      running:
+        boards[0]?.domainCounts?.running ?? boards.reduce((n, board) => n + board.running, 0),
+      unreadReports:
+        boards[0]?.domainCounts?.unreadReports ??
+        boards.reduce((n, board) => n + board.unreadReports, 0),
     };
   }
   return [
-    group(),
+    ...(project.domains === undefined ? [group()] : []),
     ...projectDomains(project)
       .filter((d) => !d.archived)
       .map(group),
@@ -91,21 +94,20 @@ export function treeMove(project: Project, source: Moving, target: Destination) 
   const boards = activeBoards(project);
   const board = boards.find((b) => b.id === source.id);
   if (!board) return;
-  let targetId: string | null;
+  let targetId: string;
   let beforeId: string | undefined;
   if (target.type === 'board') {
     const other = boards.find((b) => b.id === target.id);
-    if (!other || other === board) return;
-    targetId = other.domainId ?? null;
-    const group = boards.filter((b) => (b.domainId ?? null) === targetId);
+    if (!other?.domainId || other === board) return;
+    targetId = other.domainId;
+    const group = boards.filter((b) => b.domainId === targetId);
     const index = group.indexOf(other);
     beforeId =
       group.includes(board) && group.indexOf(board) < index ? group[index + 1]?.id : other.id;
   } else {
-    if (target.type === 'project' && target.id !== project.id) return;
-    targetId = target.type === 'domain' ? target.id : null;
-    if (targetId && byDomain(project, targetId)?.archived !== false) return;
-    if (targetId === (board.domainId ?? null)) return;
+    if (target.type !== 'domain') return;
+    targetId = target.id;
+    if (byDomain(project, targetId)?.archived !== false || targetId === board.domainId) return;
   }
   return {
     op: 'move' as const,

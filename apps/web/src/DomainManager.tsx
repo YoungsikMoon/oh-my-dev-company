@@ -35,8 +35,8 @@ function Welcome({ project, show, close, finishSetup }: DomainProps) {
             {simple ? '간단하게 시작하기' : '선택한 채널로 시작하기'}
             <small>
               {simple
-                ? '일반 업무 채널 하나로 바로 시작합니다.'
-                : '등록한 채널을 유지하고 업무로 이동합니다.'}
+                ? '기본 도메인의 일반 업무 채널에서 시작합니다.'
+                : '기본 도메인에 만든 채널을 그대로 사용합니다.'}
             </small>
           </span>
           <ArrowRight />
@@ -122,11 +122,14 @@ function Relocate({
 }: DomainProps & { domain?: Domain; board?: Board }) {
   const [v] = useState(project.version);
   const [name, setName] = useState('');
-  const [target, setTarget] = useState(board?.domainId ?? '');
+  const [target, setTarget] = useState('');
+  const destinations = projectDomains(project).filter(
+    (d) => !d.archived && d.id !== (domain?.id ?? board?.domainId),
+  );
   const children = board ? [board] : project.boards.filter((b) => b.domainId === domain?.id);
-  const unchanged = !!board && target === (board.domainId ?? '');
+  const missingTarget = children.length > 0 && !destinations.some((d) => d.id === target);
   const duplicate =
-    !unchanged &&
+    !missingTarget &&
     children.find((b) =>
       project.boards.some(
         (x) =>
@@ -144,7 +147,7 @@ function Relocate({
       close={close}
       busy={busy}
       stale={project.version !== v}
-      disabled={unchanged || !!duplicate || blocked || (!!domain && name !== domain.name)}
+      disabled={missingTarget || !!duplicate || blocked || (!!domain && name !== domain.name)}
       submit={() =>
         save(projectPath(project) + '/domains', {
           version: v,
@@ -165,18 +168,21 @@ function Relocate({
           <strong>{board?.name}</strong> 채널의 업무와 대화, 승인 내역도 함께 이동합니다.
         </p>
       )}
-      {!!children.length && (
+      {!!children.length && !destinations.length && (
+        <p role="alert">채널을 옮길 다른 도메인을 먼저 추가하거나 복원해 주세요.</p>
+      )}
+      {!!children.length && !!destinations.length && (
         <label>
-          채널을 옮길 위치
-          <select value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value="">프로젝트 직속</option>
-            {projectDomains(project)
-              .filter((d) => !d.archived && d.id !== domain?.id)
-              .map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
+          채널을 옮길 도메인
+          <select required value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="" disabled>
+              도메인 선택
+            </option>
+            {destinations.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
           </select>
         </label>
       )}
@@ -184,6 +190,9 @@ function Relocate({
         <p role="alert">
           이 위치에는 ‘{duplicate.name}’ 채널이 있습니다. 이름을 바꾸거나 다른 위치를 선택하세요.
         </p>
+      )}
+      {byDomain(project, target)?.share && !duplicate && (
+        <small>선택한 도메인에서 AI 맥락을 공유합니다. 이동한 채널에도 이 설정이 적용됩니다.</small>
       )}
       {blocked && <p role="alert">진행 중인 업무가 끝난 뒤 이동할 수 있습니다.</p>}
       {domain && (

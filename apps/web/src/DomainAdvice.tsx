@@ -24,7 +24,7 @@ const labels: Record<string, string> = {
   description: '설명',
   domains: '공유된 도메인',
   domain: '도메인',
-  channels: '직속 채널',
+  channels: '공유된 도메인의 채널',
   tasks: '최근 업무 제목',
   roles: '활성 역할',
   files: '상대 경로',

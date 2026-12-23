@@ -19,7 +19,7 @@ const suggestion = {
   presets: ['general', 'analysis'],
   roles: ['qa'],
   skills: ['테스트'],
-  existingChannels: ['일반 업무', 'Other'],
+  existingChannels: ['공유 영역 / 일반 업무', '기본 / 일반 업무', 'Other'],
 };
 async function fixture(t: TestContext) {
   const root = mkdtempDisposableSync(join(tmpdir(), 'advice-'));
@@ -117,8 +117,8 @@ test('도메인 구성 추천은 전송 전 미리보기, 명시적 선택과 �
   assert.equal(items.length, 1);
   assert.equal(items[0].share, false);
   assert.deepEqual(items[0].paths, ['README.md']);
-  assert.deepEqual(items[0].existingChannels, ['일반 업무']);
-  assert.equal(project().domains?.length, 1);
+  assert.deepEqual(items[0].existingChannels, []);
+  assert.equal(project().domains?.length, 2);
   assert.match(calls[0], /Survey controller/);
   await ask({ stamp: preview.stamp }, 409, key);
   assert.equal(calls.length, 1);
@@ -126,7 +126,7 @@ test('도메인 구성 추천은 전송 전 미리보기, 명시적 선택과 �
   change({ op: 'create', items: [draft] });
   const next = await ask();
   assert.deepEqual(await ask({ stamp: next.stamp }), { items: [] });
-  assert.equal(project().domains?.length, 2);
+  assert.equal(project().domains?.length, 3);
 });
 test('공유 설정 또는 자료가 바뀌면 이전 확인 값과 임의 경로를 거절한다', async (t) => {
   const { ask, connect, configure, db, calls, root, answer } = await fixture(t);
@@ -172,7 +172,7 @@ test('업무 지식 초안은 허용된 최신 반영 보고만 사용하고 로
   assert.equal(calls.length, 1);
   assert.match(calls[0], /결제 검증 완료/);
   assert.doesNotMatch(calls[0], /local only|raw instruction/);
-  assert.equal(project().domains![0].memories.length, 0);
+  assert.equal(project().domains!.find((d) => d.id === domainId)!.memories.length, 0);
   change({ op: 'update', domainId, fields: { name: '결제', share: false } });
   await ask(input, 409);
 });
@@ -180,7 +180,10 @@ test('업무 분류는 허용된 제목만 제안하며 추천을 적용해도 �
   const { project, change, ask, configure, connect, store, answer, calls } = await fixture(t);
   connect();
   configure({ directorEnabled: true });
-  change({ op: 'create', items: [{ name: '비공개 영역' }] });
+  const domainId = change({
+    op: 'create',
+    items: [{ name: '공유 영역', share: true }, { name: '비공개 영역' }],
+  }).domainId;
   function create(boardId: string, title: string) {
     return store.create(randomUUID(), {
       projectId: id,
@@ -190,20 +193,22 @@ test('업무 분류는 허용된 제목만 제안하며 추천을 적용해도 �
       mode: 'analysis',
     }).postId;
   }
-  const direct = project().boards.find((b) => !b.domainId)!;
-  const postId = create(direct.id, '설문 복사 검토');
-  create(project().boards.find((b) => b.domainId)!.id, '비공개 제목');
+  const allowed = project().boards.find((b) => b.domainId === domainId)!;
+  const postId = create(allowed.id, '설문 복사 검토');
+  create(project().boards[0].id, '비공개 제목');
   answer({
     items: [{ ...suggestion, existingTasks: ['설문 복사 검토', '비공개 제목', '가공된 업무'] }],
   });
   const preview = await ask();
   assert.deepEqual(preview.context.tasks, ['설문 복사 검토']);
+  assert.deepEqual(preview.context.channels, ['공유 영역 / 일반 업무']);
   const result = await ask<{ items: DomainSuggestion[] }>({ stamp: preview.stamp });
   const { reason: _, existingChannels: __, existingTasks, ...draft } = result.items[0];
   assert.doesNotMatch(calls[0], /비공개 영역|비공개 제목/);
   assert.deepEqual(existingTasks, ['설문 복사 검토']);
+  assert.deepEqual(result.items[0].existingChannels, ['공유 영역 / 일반 업무']);
   change({ op: 'create', items: [draft] });
-  assert.equal(store.detail(postId).boardId, direct.id);
+  assert.equal(store.detail(postId).boardId, allowed.id);
 });
 test('도메인 입력은 외부 경로, 중복, 알 수 없는 역할, 잘못된 확인 값을 차단한다', () => {
   const parse = (data: object) =>

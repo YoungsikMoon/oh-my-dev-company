@@ -386,7 +386,7 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
           채널 추가
         </MenuItem>
       )}
-      {board && (
+      {board && projectDomains(project).some((d) => !d.archived && d.id !== board.domainId) && (
         <MenuItem onClick={() => manage(project, 'move:' + board.id)}>
           <ArrowRightLeft size={16} />
           채널 이동

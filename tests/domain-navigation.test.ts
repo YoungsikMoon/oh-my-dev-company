@@ -69,7 +69,7 @@ const project: Project = {
   ],
 };
 
-test('도메인이 없는 프로젝트를 유지하고 직속 채널, 활성 도메인과 빈 도메인 순으로 분류한다', () => {
+test('이전 표시 경로를 읽되 도메인 목록이 있을 때는 소속이 없는 채널을 제안하지 않는다', () => {
   const old = { ...project, domains: undefined, boards: [board('a', 0)] };
   assert.deepEqual(activeBoards(old), old.boards);
   assert.equal(boardPath(old, 'a'), '사내 도구 / 일반 업무');
@@ -81,7 +81,6 @@ test('도메인이 없는 프로젝트를 유지하고 직속 채널, 활성 도
       unreadReports,
     ]),
     [
-      [undefined, ['b'], 0, 0],
       ['설문', ['c', 'd', 'e'], 1, 5],
       ['게시판', ['a'], 0, 0],
       ['자재', [], 0, 0],
@@ -90,8 +89,19 @@ test('도메인이 없는 프로젝트를 유지하고 직속 채널, 활성 도
   assert.deepEqual(activeBoards({ ...project, archived: true }), []);
 });
 
+test('같은 업무가 여러 채널을 거치면 도메인에 집계된 건수를 우선 표시한다', () => {
+  const boardCounts = { running: 1, unreadReports: 2 };
+  const groups = channelGroups({
+    ...project,
+    boards: project.boards.map((b) => ({ ...b, domainCounts: boardCounts })),
+  });
+  assert.equal(groups[0].unreadReports, 2);
+  assert.equal(groups[0].running, 1);
+  assert.equal(groups[2].unreadReports, 0);
+});
+
 test('같은 이름의 채널을 새 업무와 재전송에서 구분하고 잘못된 범위의 대체 채널을 고르지 않는다', () => {
-  assert.equal(startForm([project], 'project').boardId, 'b');
+  assert.equal(startForm([project], 'project').boardId, 'c');
   assert.equal(startForm([project], 'project', undefined, '게시판').boardId, 'a');
   assert.equal(startForm([project], 'project', undefined, '설문').boardId, 'c');
   assert.equal(startForm([project], 'project', 'a', '설문').boardId, '');
@@ -115,19 +125,18 @@ test('드래그와 메뉴 순서 이동은 같은 기준을 사용하고 보관�
   assert.deepEqual(move('c', 'd'), { ...cmd, boardId: 'c', beforeId: 'e' });
   assert.deepEqual(move('d', 'e'), { ...cmd, boardId: 'd' });
   assert.deepEqual(move('e', 'd'), { ...cmd, boardId: 'e', beforeId: 'd' });
-  assert.deepEqual(move('b', 'd'), { ...cmd, boardId: 'b', beforeId: 'd' });
+  assert.deepEqual(move('a', 'd'), { ...cmd, boardId: 'a', beforeId: 'd' });
+  assert.equal(move('b', 'd'), undefined);
+  assert.equal(move('d', 'b'), undefined);
   assert.equal(move('c', 'c'), undefined);
   assert.equal(move('c', 'x'), undefined);
   assert.equal(project.boards[2].id, 'c');
 });
 
-test('이동은 직속 및 다른 도메인에서 채널 ID를 보존하고 프로젝트 외부 이동을 막는다', () => {
+test('도메인 이동은 채널 ID를 보존하며 프로젝트 직속과 외부 이동을 막는다', () => {
   const src = { type: 'board' as const, id: 'e' };
   const cmd = { op: 'move', version: 7, boardId: 'e' };
-  assert.deepEqual(treeMove(project, src, { type: 'project', id: 'project' }), {
-    ...cmd,
-    targetId: null,
-  });
+  assert.equal(treeMove(project, src, { type: 'project', id: 'project' }), undefined);
   assert.deepEqual(treeMove(project, src, { type: 'domain', id: '자재' }), {
     ...cmd,
     targetId: '자재',
