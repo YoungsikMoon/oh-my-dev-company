@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GitHubSettings } from './GitHubSettings';
 import { Tab, Tabs } from '@mui/material';
 import {
   Archive,
@@ -253,7 +254,11 @@ function ChannelPresets({
   );
   return (
     <fieldset className="mg-presets">
-      <legend>채널 프리셋</legend>
+      <legend>기본 도메인의 채널</legend>
+      <small className="mg-hint">
+        선택한 채널을 ‘기본’ 도메인에 만듭니다. 등록 후 도메인 이름을 바꾸거나 채널을 옮길 수
+        있습니다.
+      </small>
       <div className="mg-bundles">
         {channelPresets.map((p) => (
           <button
@@ -543,6 +548,7 @@ function Settings({
           )}
         </section>
       </div>
+      {!project.archived && project.folder && <GitHubSettings id={project.id} key={project.id} />}
       <section className="mg-line mg-archive">
         <p className="mg-text">
           {project.archived

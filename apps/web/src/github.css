@@ -1,0 +1,121 @@
+.gh-panel {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.gh-panel :is(h2, h3, h4, p) {
+  margin: 0;
+}
+.gh-panel :is(h2, h3) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+.gh-panel h3 span {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 13px;
+}
+.gh-panel small,
+.gh-panel p {
+  color: var(--muted);
+}
+.gh-panel .gh-risk,
+.gh-panel [role='alert'],
+.gh-panel strong {
+  color: var(--warning);
+}
+.gh-panel .gh-risk {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+}
+.gh-panel code {
+  font-family: monospace;
+  word-break: break-all;
+}
+.gh-panel form,
+.gh-result,
+.gh-target {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.gh-panel fieldset {
+  margin: 6px 0;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.gh-panel legend {
+  padding: 0 6px;
+  color: var(--muted);
+}
+.gh-panel fieldset label {
+  font-size: 13px;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.gh-panel fieldset :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 9px;
+}
+.gh-panel :is(button, summary) {
+  justify-self: start;
+  cursor: pointer;
+}
+.gh-panel button:disabled {
+  cursor: wait;
+}
+.gh-panel .rd-actions,
+.gh-job {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.gh-panel .link {
+  height: auto;
+  white-space: normal;
+  text-align: start;
+}
+.gh-job {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+}
+.gh-panel pre {
+  overflow: auto;
+  max-height: 320px;
+  white-space: pre-wrap;
+  background: var(--soft);
+  padding: 12px;
+}
+.gh-target {
+  gap: 3px;
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+.gh-panel .gh-target small,
+.gh-result small {
+  font-size: 12px;
+}

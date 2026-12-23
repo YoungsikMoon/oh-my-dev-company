@@ -36,6 +36,7 @@ import {
   type WorkScope,
 } from './resultData';
 import './workResults.css';
+import { GitHubDelivery } from './GitHubDelivery';
 
 type Tab = 'artifacts' | 'changes' | 'report';
 type Props = WorkScope & {
@@ -45,7 +46,7 @@ type Props = WorkScope & {
   send: (path: string, body: Record<string, unknown>) => void;
   navigate: (tab: Tab) => void;
   openEditor?: (edit: string) => void;
-  follow: (report: Comment, intent: 'follow' | 'revise') => void;
+  follow: (report: Comment, intent: 'follow' | 'revise', seed?: string) => void;
   completed?: boolean;
   onComplete?: (next: boolean) => void;
 };
@@ -342,6 +343,13 @@ function FinalReport({ props, data, delivery }: Context) {
   const lead = data.people.find((m) => m.role === 'lead');
   const reviewer = report.leadName || lead?.name;
   const reviews = data.documents.filter(({ task }) => task.role === 'qa');
+  const routes = [
+    ...new Set(
+      run.events
+        .flatMap((e) => e.add ?? [])
+        .flatMap((n) => (n.route ? [n.route.domainName + ' / ' + n.route.boardName] : [])),
+    ),
+  ];
   const work = data.documents.filter(({ task }) => task.role !== 'qa');
   return (
     <>
@@ -390,6 +398,12 @@ function FinalReport({ props, data, delivery }: Context) {
           <>
             <dt>완료 기준</dt>
             <dd>{run.settings.criteria}</dd>
+          </>
+        )}
+        {routes.length > 0 && (
+          <>
+            <dt>참여 채널</dt>
+            <dd>{routes.join(' · ')}</dd>
           </>
         )}
         <dt>참여 직원</dt>
@@ -456,6 +470,16 @@ function FinalReport({ props, data, delivery }: Context) {
         )}
       </section>
       <Attention {...context} />
+      {report.actual && report.mode === 'development' && (
+        <GitHubDelivery
+          key={run.id}
+          id={run.id}
+          postId={post.id}
+          delivery={delivery}
+          eligible={isCurrent(props) && !props.blocked && visible}
+          fix={(seed) => props.follow(report, 'revise', seed)}
+        />
+      )}
       <DecisionBar {...context} />
     </>
   );

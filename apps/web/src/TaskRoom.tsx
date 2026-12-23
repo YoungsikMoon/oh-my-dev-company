@@ -142,13 +142,14 @@ export function TaskRoom({
       comment: undefined,
     });
   }
-  function follow(comment: Comment, intent: 'follow' | 'revise') {
+  function follow(comment: Comment, intent: 'follow' | 'revise', seed?: string) {
     focusReport.current = comment.id;
     onChoose({
       type: 'follow',
       target: comment,
       version: post.version,
       mode: comment.mode,
+      seed,
       ...(intent === 'revise' ? { intent } : {}),
     });
     navigate('chat');
@@ -232,6 +233,8 @@ export function TaskRoom({
           <Flow
             key={run.id + ':' + (view.node ?? '')}
             run={run}
+            post={post}
+            onReview={() => navigate('changes', run.id)}
             embedded
             onBack={() => navigate('chat')}
           />

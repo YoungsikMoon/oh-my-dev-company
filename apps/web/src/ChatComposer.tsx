@@ -56,6 +56,7 @@ export function ModeSelect({ value, onChange }: { value: Mode; onChange: (next: 
 }
 
 export type Composer = {
+  seed?: string;
   type: 'reply' | 'follow';
   intent?: 'revise' | 'follow';
   target: Comment;

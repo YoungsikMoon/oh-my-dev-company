@@ -1,0 +1,104 @@
+import { useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ExternalLink } from 'lucide-react';
+import { api, explain } from './api';
+
+export type GitHubStage = {
+  id: string;
+  kind: 'approval' | 'push' | 'ci' | 'decision';
+  title: string;
+  status: 'waiting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+  detail: string;
+  url?: string;
+  commit?: string;
+  time: string;
+  role?: string;
+  route?: { domainId: string; domainName: string; boardId: string; boardName: string };
+};
+export type Job = { name: string; status: string; seconds?: number; step?: string; url?: string };
+export type Target = {
+  remote: string;
+  branch: string;
+  workflow: string;
+  checks: string[];
+  deployment: 'none' | 'automatic' | 'unknown';
+  rate?: number;
+};
+export type TargetReview = Target & {
+  repo: string;
+  head: string;
+  login: string;
+  workflowName: string;
+  workflowId: number;
+  protected: boolean;
+  already?: boolean;
+  reason?: string;
+};
+export type TargetResult = {
+  target: TargetReview;
+  status: string;
+  detail: string;
+  url?: string;
+  commitUrl?: string;
+  run?: number;
+  attempt?: number;
+  jobs?: Job[];
+  category?: string;
+  cost?: number;
+  minutes?: number;
+};
+export type GitHubRun = {
+  history?: { results: TargetResult[]; report: string; time: string }[];
+  status: 'idle' | 'waiting' | 'running' | 'succeeded' | 'failed' | 'unknown' | 'cancelled';
+  stages: GitHubStage[];
+  results: TargetResult[];
+  enabled: boolean;
+  revision: number;
+  report?: string;
+  commit?: string;
+  startedAt?: string;
+  updatedAt?: string;
+  decision?: string;
+  canRemediate?: boolean;
+};
+export const runUrl = (id: string) => '/runs/' + encodeURIComponent(id) + '/github';
+export function useGitHubRun(runId?: string): GitHubRun | undefined {
+  return useQuery({
+    queryKey: ['github-run', runId],
+    enabled: !!runId,
+    staleTime: 0,
+    queryFn: ({ signal }) => api<GitHubRun>(runUrl(runId!), { signal }),
+    refetchInterval: (q) =>
+      ['running', 'unknown'].includes(q.state.data?.status ?? '') ? 3000 : false,
+  }).data;
+}
+export function GitHubLink({
+  runId,
+  url,
+  children,
+}: {
+  runId: string;
+  url: string;
+  children: ReactNode;
+}) {
+  const [error, setError] = useState('');
+  return (
+    <>
+      <button
+        type="button"
+        className="link"
+        onClick={async () => {
+          setError('');
+          try {
+            await api(runUrl(runId) + '/open', { body: { url }, key: crypto.randomUUID() });
+          } catch (e) {
+            setError(explain(e));
+          }
+        }}
+      >
+        {children} <ExternalLink size={13} />
+      </button>
+      {error && <span role="alert">{error}</span>}
+    </>
+  );
+}

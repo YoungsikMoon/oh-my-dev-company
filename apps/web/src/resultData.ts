@@ -91,6 +91,7 @@ export function canApprove(scope: WorkScope, review: Delivery | undefined) {
 
 export function canComplete(scope: WorkScope, review: Delivery | undefined) {
   if (!isCurrent(scope) || scope.run.status !== 'succeeded') return false;
+  if (scope.post.githubState && scope.post.githubState !== 'succeeded') return false;
   if (scope.report?.actual && scope.report.mode === 'development') {
     if (scope.report.appliedAt && !scope.post.approvalPending) return true;
     return !!review && !deliveryReason(scope) && matchesDelivery(scope, review) && review.applied;
