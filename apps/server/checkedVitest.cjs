@@ -6,7 +6,50 @@
 // The runner loads the package-root Vite config in the main thread.
 if (require('node:worker_threads').isMainThread) globalThis.__dirname = process.cwd();
 const fs = require('node:fs');
-fs.realpathSync = Object.assign(fs.realpathSync.native, { native: fs.realpathSync.native });
+const path = require('node:path');
+const { fileURLToPath } = require('node:url');
+const project = path.join(__dirname, 'project');
+const nativePath = fs.realpathSync.native;
+const promisePath = fs.promises.realpath;
+
+// Windows Server can deny the final-handle name lookup even on readable files.
+// Only reconstruct paths in the immutable copy, using exact entries at each
+// level. Never infer a path through a missing entry, a link or a writable cache.
+function copiedPath(error, file, options) {
+  if (error.code !== 'EPERM') throw error;
+  if (file instanceof URL) file = fileURLToPath(file);
+  const encoding = typeof options === 'string' ? options : options?.encoding;
+  if (typeof file !== 'string' || (encoding && encoding !== 'utf8')) throw error;
+  const target = path.resolve(file);
+  if (target !== project && !target.startsWith(project + path.sep)) throw error;
+  let current = project;
+  if (!fs.lstatSync(current).isDirectory()) throw error;
+  if (target === project) return project;
+  for (const part of target.slice(project.length + 1).split(path.sep)) {
+    if (/^(?:\.vite|\.vite-temp|\.tmp)$/i.test(part) || !fs.readdirSync(current).includes(part))
+      throw error;
+    current = path.join(current, part);
+    const entry = fs.lstatSync(current);
+    if (!entry.isDirectory() && !entry.isFile()) throw error;
+  }
+  fs.accessSync(current, fs.constants.R_OK);
+  return current;
+}
+function realpath(file, options) {
+  try {
+    return nativePath(file, options);
+  } catch (error) {
+    return copiedPath(error, file, options);
+  }
+}
+fs.realpathSync = Object.assign(realpath, { native: realpath });
+fs.promises.realpath = async (file, options) => {
+  try {
+    return await promisePath(file, options);
+  } catch (error) {
+    return copiedPath(error, file, options);
+  }
+};
 const cp = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { openSync, closeSync } = require('node:fs');

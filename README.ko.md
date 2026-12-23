@@ -28,7 +28,7 @@ Oh My Dev Company는 OpenAI와 제휴하거나 OpenAI의 후원을 받지 않는
 
 ## Windows에서 실행하기
 
-1. [최신 버전](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)의 **Assets**에서 **OMDC-0.4.0-alpha.3-windows-x64.zip**을 받는다. 같은 이름의 `.sha256` 파일로 다운로드한 파일의 체크섬을 대조할 수 있다. 코드 서명이 없는 초기 버전이므로 Windows 경고가 표시될 수 있다.
+1. [최신 버전](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)의 **Assets**에서 **OMDC-0.4.0-alpha.4-windows-x64.zip**을 받는다. 같은 이름의 `.sha256` 파일로 다운로드한 파일의 체크섬을 대조할 수 있다. 코드 서명이 없는 초기 버전이므로 Windows 경고가 표시될 수 있다.
 2. ZIP 전체를 새 로컬 폴더에 풀고 **omdc.exe**를 더블클릭한다. 함께 들어 있는 폴더와 파일도 필요하다. Node.js는 포함되어 있다. [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)가 필요하며 개발 업무에는 Git, 실제 AI 연동에는 지원하는 Microsoft Store용 Codex 앱과 로그인이 필요하다.
 3. 로그인 없이 체험하려면 압축을 푼 폴더에서 `.\omdc.exe --demo`로 실행한다. [대표실부터 검토까지 화면으로 보기](docs/tour.md)
 

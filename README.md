@@ -14,7 +14,7 @@ Oh My Dev Company is an AI development environment (ADE) for one developer on a 
 
 ## Run on Windows
 
-1. Download **OMDC-0.4.0-alpha.3-windows-x64.zip** under [Releases](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest). Use the matching `.sha256` file to verify the archive. This preview is unsigned and Windows may display a warning.
+1. Download **OMDC-0.4.0-alpha.4-windows-x64.zip** under [Releases](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest). Use the matching `.sha256` file to verify the archive. This preview is unsigned and Windows may display a warning.
 2. Extract the **entire ZIP** to a new local folder and double-click **omdc.exe**. Keep its companion files together. The ZIP includes Node.js. You need [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), Git for development and a compatible Microsoft Store Codex app for live AI work.
 3. For a simulated workspace without sign-in, run `.\omdc.exe --demo` from that folder. [See the demo screens](docs/tour.md).
 

@@ -1,4 +1,4 @@
-# Oh My Dev Company v0.4.0-alpha.3
+# Oh My Dev Company v0.4.0-alpha.4
 
 **Windows x64 · 한국어 화면 · MIT**
 
@@ -12,7 +12,11 @@
 
 Windows x64용 ZIP 전체를 새 폴더에 풀고 **omdc.exe**를 실행하세요. 로그인 없이 가상 주문 프로젝트를 체험하려면 같은 폴더에서 `.\omdc.exe --demo`를 실행하세요. 모의 실행은 AI를 호출하거나 원본 코드를 변경하지 않습니다.
 
-### 이번 버전의 주요 기능
+### 이번 버전의 변경 사항
+
+일부 Windows 환경에서 파일 경로를 확인하지 못해 Vitest 검사가 멈추던 문제를 수정했습니다. 기존 격리 권한을 유지하며 작업본 안에서만 파일을 확인합니다. 배포 전에는 예제 파일로 검사 도구가 작동하는지 먼저 확인합니다.
+
+### 주요 기능
 
 - 앱 이름 옆에 현재 버전이 표시됩니다. 새 버전이 있으면 앱 정보에서 GitHub 다운로드 페이지를 열 수 있습니다.
 - 프로젝트 아래에 주문, 배송 같은 도메인을 만들고 각 도메인에 일반 업무, 기능 개발, 결함 관리 채널을 둘 수 있습니다.
@@ -32,6 +36,10 @@ Assign a software task to an AI team, follow the review in a workflow graph, ins
 ### Try it
 
 Extract the entire Windows x64 ZIP and run **omdc.exe**. For a simulated order project, run `.\omdc.exe --demo` from that folder. The demo needs no login, makes no AI calls and leaves the original code untouched.
+
+### Changes in this release
+
+Fixed a Windows issue that stopped Vitest when the system denied a file path lookup. The fallback checks files only inside the isolated copy and keeps existing permissions intact. Windows release checks now test the tools on a sample file before running the full suite.
 
 ### Highlights
 

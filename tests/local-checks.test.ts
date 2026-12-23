@@ -7,6 +7,7 @@ import {
   mkdtempDisposableSync,
   readFileSync,
   realpathSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -206,6 +207,40 @@ test('원본 아래가 임시 경로이면 프로세스를 시작할 수 없다'
   );
   assert.equal(started, false);
 });
+
+test(
+  '실제 경로 조회가 거부되면 격리본의 읽기 전용 일반 파일만 확인한다',
+  { skip: requiresModules },
+  async () => {
+    const result = await withSandbox(permission(), async (box) => {
+      const src = join(box.project, 'src');
+      mkdirSync(src);
+      mkdirSync(join(box.project, '.vite'));
+      writeFileSync(join(src, '합계.ts'), 'export const total = 5;');
+      symlinkSync(src, join(box.project, 'alias'), 'junction');
+      const script = `
+      const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict');
+      const denied = () => {throw Object.assign(new Error('denied'), {code:'EPERM'})};
+      fs.realpathSync.native = denied;
+      fs.promises.realpath = async () => denied();
+      require('../checkedVitest.cjs');
+      const file = path.resolve('src/합계.ts');
+      assert.equal(fs.realpathSync('src/합계.ts'), file);
+      assert.equal(fs.realpathSync.native(file), file);
+      const invalid = ['../package.json','../scratch','src/unknown.ts','alias/합계.ts','.vite','src/합계.ts:ads'];
+      for (const name of invalid) assert.throws(() => fs.realpathSync(name));
+      (async () => {
+        assert.equal(await fs.promises.realpath(file), file);
+        for (const name of invalid) await assert.rejects(fs.promises.realpath(name));
+        console.log('passed');
+      })().catch(e => { console.log(e.message); process.exitCode = 1; });
+    `;
+      return box.run(box.project, ['-e', script]);
+    });
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(result.stdout.trim(), 'passed');
+  },
+);
 
 test('실행 취소 시 검사 프로세스와 임시 폴더를 종료한다', { skip: requiresModules }, async () => {
   const controller = new AbortController();
