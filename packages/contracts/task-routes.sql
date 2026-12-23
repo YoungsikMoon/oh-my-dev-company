@@ -10,6 +10,12 @@ CREATE VIEW IF NOT EXISTS task_channels AS
     UNION ALL
     SELECT postId,boardId FROM task_routes;
 
+CREATE VIEW IF NOT EXISTS active_work AS
+    SELECT p.projectId,c.boardId,p.id postId
+    FROM posts p JOIN runs r ON p.id=r.postId JOIN task_channels c ON c.postId=p.id
+    LEFT JOIN github_runs g ON g.runId=r.id AND g.projectId=p.projectId
+    WHERE r.closedAt IS NULL OR g.state IN ('applying','pushing','checking','unknown','waiting');
+
 -- Record executed assignments only. A draft plan or nominated GitHub route does
 -- not qualify. Later board moves keep history linked through the stable ID.
 CREATE TRIGGER IF NOT EXISTS record_assignment AFTER INSERT ON events

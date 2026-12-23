@@ -134,9 +134,18 @@ export function PinnedTasks({
 
 export function Status({ post, completed = false }: { post: Post; completed?: boolean }) {
   const name = stateLabel(post);
-  const done = post.status === 'succeeded' && !post.approvalPending;
-  const issue = ['failed', 'cancelled', 'reconciling'].includes(post.status);
-  const wait = post.approvalPending || post.waitingForAnswer || post.reworking;
+  const done =
+    post.status === 'succeeded' &&
+    !post.approvalPending &&
+    (!post.githubState || post.githubState === 'succeeded');
+  const issue =
+    ['failed', 'cancelled', 'reconciling'].includes(post.status) ||
+    ['failed', 'unknown', 'cancelled'].includes(post.githubState ?? '');
+  const wait =
+    post.githubState === 'waiting' ||
+    post.approvalPending ||
+    post.waitingForAnswer ||
+    post.reworking;
   const Icon = done
     ? CheckCircle2
     : issue
@@ -154,7 +163,7 @@ export function Status({ post, completed = false }: { post: Post; completed?: bo
       }
     >
       <Icon size={13} />
-      {done && completed ? '업무 완료' : name}
+      {done && completed && !post.githubState ? '업무 완료' : name}
     </span>
   );
 }
@@ -379,7 +388,10 @@ export function Inbox({
           const owner = choices.find((p) => p.id === row.projectId),
             source = owner?.boards.find((b) => b.id === row.boardId);
           const parent = byDomain(owner, source?.domainId);
-          const path = boardPath(owner, row.boardId);
+          const participating =
+            (view.board && view.board !== row.boardId) ||
+            (view.domain && view.domain !== source?.domainId);
+          const path = (participating ? '협업 · 최초 지시 ' : '') + boardPath(owner, row.boardId);
           const pinned = pins.ids.includes(row.id);
           return (
             <article

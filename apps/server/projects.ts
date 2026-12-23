@@ -129,14 +129,18 @@ export function projects(db: DatabaseSync) {
       running: Number(b.running),
       unread: Number(b.unread),
       unreadReports: Number(b.unreadReports),
+      domainCounts: {
+        running: Number(b.domainRunning),
+        unreadReports: Number(b.domainUnreadReports),
+      },
       archived: !!b.archived,
       active: !!b.active,
     };
     owner.boards.push(board);
-    owner.total += board.total;
-    owner.running += board.running;
-    owner.unread += board.unread;
-    owner.unreadReports += board.unreadReports;
+    owner.total = Number(b.projectTotal);
+    owner.running = Number(b.projectRunning);
+    owner.unread = Number(b.projectUnread);
+    owner.unreadReports = Number(b.projectUnreadReports);
   }
   return [...all.values()];
 }
@@ -227,13 +231,7 @@ function boardSave(db: DatabaseSync, id: string, b: Record<string, unknown>) {
         .get(id, boardId)
     )
       conflict('사용 중인 채널을 하나 이상 남겨 주세요.');
-    if (
-      db
-        .prepare(
-          'SELECT 1 FROM posts p JOIN runs r ON p.id=r.postId WHERE p.boardId=? AND r.closedAt IS NULL',
-        )
-        .get(boardId)
-    )
+    if (db.prepare('SELECT 1 FROM active_work WHERE boardId=?').get(boardId))
       conflict('진행 중인 업무가 있는 채널은 닫을 수 없습니다.');
   }
   const style = workflow(b.workflow),
@@ -272,11 +270,7 @@ function projectName(db: DatabaseSync, name: string, id: string) {
     conflict('같은 이름의 프로젝트가 있습니다.');
 }
 function hasOpenRun(db: DatabaseSync, id: string) {
-  return db
-    .prepare(
-      'SELECT 1 FROM posts p JOIN runs r ON p.id=r.postId WHERE p.projectId=? AND r.closedAt IS NULL',
-    )
-    .get(id);
+  return db.prepare('SELECT 1 FROM active_work WHERE projectId=?').get(id);
 }
 
 // Runs inside configure's write transaction. Only remove records held by this app.

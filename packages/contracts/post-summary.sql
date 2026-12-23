@@ -1,7 +1,10 @@
 -- Shared by Axum and Node. Callers append the scope and search predicates.
 -- Only public comments update the preview, never tool output or a future plan.
 SELECT p.*, (json_extract(r.settings,'$.live') IS NOT NULL) actual,
-       r.round, r.id runId, r.status, r.closedAt IS NOT NULL done,
+       r.round, r.id runId, r.status, g.state githubState,
+       r.closedAt IS NOT NULL AND (g.state IS NULL OR g.state IN ('succeeded','failed','cancelled')) done,
+       (SELECT json_group_array(boardId ORDER BY boardId)
+        FROM task_routes WHERE postId=p.id) participantBoards,
        (SELECT COUNT(*) FROM comments c WHERE c.postId=p.id) commentCount,
        EXISTS (SELECT 1 FROM comments c WHERE c.postId=p.id
                AND c.kind='report' AND c.readAt IS NULL) unread,
@@ -58,6 +61,7 @@ SELECT p.*, (json_extract(r.settings,'$.live') IS NOT NULL) actual,
             ELSE 0 END approvalPending
 FROM posts p JOIN runs r ON r.postId=p.id
   AND r.round=(SELECT MAX(round) FROM runs WHERE postId=p.id)
+LEFT JOIN github_runs g ON g.runId=r.id AND g.projectId=p.projectId
 JOIN projects owner ON owner.id=p.projectId
 JOIN boards channel ON channel.id=p.boardId AND channel.projectId=p.projectId
 LEFT JOIN domains area ON area.id=channel.domainId AND area.projectId=p.projectId

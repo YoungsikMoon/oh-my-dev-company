@@ -19,8 +19,33 @@ export const tabs = ['chat', 'flow', 'artifacts', 'changes', 'report'] as const;
 export type TaskTab = (typeof tabs)[number];
 
 export function stateLabel(
-  p: Pick<Post, 'status' | 'reviewing' | 'waitingForAnswer' | 'reworking' | 'approvalPending'>,
+  p: Pick<
+    Post,
+    'status' | 'reviewing' | 'waitingForAnswer' | 'reworking' | 'approvalPending' | 'githubState'
+  >,
 ) {
+  if (p.githubState) {
+    switch (p.githubState) {
+      case 'applying':
+        return '원본 반영 중';
+      case 'pushing':
+        return 'GitHub 반영 중';
+      case 'checking':
+        return 'CI 확인 중';
+      case 'unknown':
+        return '원격 결과 확인 필요';
+      case 'waiting':
+        return 'GitHub 승인 대기';
+      case 'failed':
+        return 'GitHub·CI 실패';
+      case 'cancelled':
+        return 'GitHub·CI 중단';
+      case 'succeeded':
+        return 'GitHub 검증 완료';
+      default:
+        return 'GitHub 상태 확인 중';
+    }
+  }
   switch (p.status) {
     case 'cancelled':
       return labels.cancelled;

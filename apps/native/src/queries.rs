@@ -7,16 +7,22 @@ const FILTERS: &[(&str, &str)] = &[
     ("all", "1"),
     ("running", "NOT done"),
     ("done", "done"),
-    ("stopped", "status IN ('cancelled','failed')"),
+    (
+        "stopped",
+        "status IN ('cancelled','failed') OR githubState IN ('failed','cancelled')",
+    ),
     ("unread", "unread"),
     ("queued", "status='queued'"),
     ("waiting", "waitingForAnswer"),
     ("review", "reviewing"),
     ("rework", "reworking"),
-    ("approval", "approvalPending"),
-    ("succeeded", "status='succeeded' AND NOT approvalPending"),
-    ("cancelled", "status='cancelled'"),
-    ("failed", "status='failed'"),
+    ("approval", "approvalPending OR githubState='waiting'"),
+    (
+        "succeeded",
+        "status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded')",
+    ),
+    ("cancelled", "status='cancelled' OR githubState='cancelled'"),
+    ("failed", "status='failed' OR githubState='failed'"),
 ];
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
@@ -61,14 +67,27 @@ fn post(row: &Row<'_>) -> rusqlite::Result<Value> {
     ] {
         item[flag] = row.get::<_, bool>(flag)?.into();
     }
-    let column = row.as_ref().column_index("assignees")?;
-    item["assignees"] = serde_json::from_str(row.get_ref(column)?.as_str()?).map_err(|err| {
-        rusqlite::Error::FromSqlConversionFailure(
-            column,
-            rusqlite::types::Type::Text,
-            Box::new(err),
-        )
-    })?;
+    for field in ["assignees", "participantBoards"] {
+        let column = row.as_ref().column_index(field)?;
+        item[field] = serde_json::from_str(row.get_ref(column)?.as_str()?).map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(
+                column,
+                rusqlite::types::Type::Text,
+                Box::new(err),
+            )
+        })?;
+    }
+    if item["participantBoards"]
+        .as_array()
+        .is_some_and(Vec::is_empty)
+    {
+        item.as_object_mut()
+            .unwrap()
+            .shift_remove("participantBoards");
+    }
+    if item["githubState"].is_null() {
+        item.as_object_mut().unwrap().shift_remove("githubState");
+    }
     Ok(item)
 }
 
@@ -251,8 +270,13 @@ pub fn list(db: &Connection, query: &Value) -> Result<Value> {
             {
                 return Err(missing());
             }
-            matches.push_str(" AND channel.domainId=?");
-            args.push(id);
+            if board.is_none() {
+                matches.push_str(
+                    " AND EXISTS (SELECT 1 FROM task_channels c JOIN boards b ON b.id=c.boardId
+                    WHERE c.postId=p.id AND b.projectId=p.projectId AND b.domainId=?)",
+                );
+                args.push(id);
+            }
         }
         if let Some(id) = board {
             tx.query_row(
@@ -262,7 +286,9 @@ pub fn list(db: &Connection, query: &Value) -> Result<Value> {
             )
             .optional()?
             .ok_or_else(missing)?;
-            matches.push_str(" AND p.boardId=?");
+            matches.push_str(
+                " AND EXISTS (SELECT 1 FROM task_channels c WHERE c.postId=p.id AND c.boardId=?)",
+            );
             args.push(id);
         }
     } else if domain.is_some() {
@@ -282,9 +308,11 @@ pub fn list(db: &Connection, query: &Value) -> Result<Value> {
         matches.push_str(
             " AND (instr(lower(p.title),lower(?)) OR instr(lower(p.instruction),lower(?))
               OR instr(lower(owner.name),lower(?)) OR instr(lower(channel.name),lower(?)) OR instr(lower(area.name),lower(?))
+              OR EXISTS(SELECT 1 FROM task_routes t JOIN boards b ON b.id=t.boardId JOIN domains d ON d.id=b.domainId
+                        WHERE t.postId=p.id AND b.projectId=p.projectId AND (instr(lower(b.name),lower(?)) OR instr(lower(d.name),lower(?))))
               OR EXISTS(SELECT 1 FROM comments c WHERE c.postId=p.id AND instr(lower(c.body),lower(?))))",
         );
-        args.extend([q; 6]);
+        args.extend([q; 8]);
     }
     if let Some(assignee) = field(query, "assignee") {
         matches.push_str(
@@ -322,17 +350,18 @@ pub fn list(db: &Connection, query: &Value) -> Result<Value> {
     )
 }
 
-fn check_scope(db: &Connection, query: &Value, project: &Value, board: &Value) -> Result<()> {
+fn check_scope(db: &Connection, query: &Value, project: &Value, post: &str) -> Result<()> {
     let project_id = field(query, "projectId");
-    if project_id.is_some_and(|id| project != id)
-        || field(query, "boardId").is_some_and(|id| project_id.is_none() || board != id)
-    {
+    let board = field(query, "boardId");
+    let domain = field(query, "domainId");
+    if project_id.is_some_and(|id| project != id) {
         return Err(missing());
     }
-    if let Some(domain_id) = field(query, "domainId")
+    if (domain.is_some() || board.is_some())
         && !db
-            .prepare("SELECT 1 FROM boards WHERE projectId=? AND domainId=? AND id=?")?
-            .exists(params![project_id, domain_id, board.as_str()])?
+            .prepare("SELECT 1 FROM task_channels c JOIN boards b ON b.id=c.boardId
+                WHERE c.postId=? AND b.projectId=? AND (?3 IS NULL OR b.domainId=?3) AND (?4 IS NULL OR b.id=?4)")?
+            .exists(params![post, project_id, domain, board])?
     {
         return Err(missing());
     }
@@ -357,7 +386,7 @@ pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
         .query_row(&format!("{BOARD} WHERE p.id=?"), [id], post)
         .optional()?
         .ok_or_else(missing)?;
-    check_scope(&tx, query, &item["projectId"], &item["boardId"])?;
+    check_scope(&tx, query, &item["projectId"], id)?;
     let comments = tx
         .prepare(
             "SELECT c.id,c.postId,c.runId,r.round,r.mode,
@@ -400,7 +429,12 @@ pub fn run(db: &Connection, id: &str, query: &Value) -> Result<Value> {
         [id], object,
     ).optional()?.ok_or_else(missing)?;
     let settings: Value = serde_json::from_str(info["settings"].as_str().unwrap_or(""))?;
-    check_scope(&tx, query, &info["projectId"], &settings["boardId"])?;
+    check_scope(
+        &tx,
+        query,
+        &info["projectId"],
+        info["postId"].as_str().ok_or_else(missing)?,
+    )?;
     if field(query, "postId").is_some_and(|post_id| info["postId"] != post_id) {
         return Err(missing());
     }
@@ -504,6 +538,52 @@ mod tests {
         for i in [0, 1, 3] {
             assert!(comments[i].get("director").is_none());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn routed_scope_reads_one_post_and_tracks_its_actual_delivery_state() -> Result<()> {
+        let db = fixture()?;
+        let (board, domain): (String, String) = db.query_row(
+            "SELECT id,domainId FROM boards WHERE projectId='p-demo' AND position=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let scope = json!({"projectId":"p-demo","boardId":board,"domainId":domain});
+        let route = json!({"route":scope});
+        assert!(detail(&db, "b", &scope).is_err());
+        db.execute(
+            "INSERT INTO events(postId,runId,seq,kind,createdAt,payload)
+             VALUES('b','r',3,'task.assigned','4',?)",
+            [json!({"seq":3,"add":[route,route]}).to_string()],
+        )?;
+        db.execute_batch(
+            "UPDATE runs SET seq=3,status='succeeded' WHERE id='r';
+            INSERT INTO github_runs VALUES('r','p-demo','checking',1,'{}');",
+        )?;
+        assert_eq!(
+            detail(&db, "b", &scope)?["participantBoards"],
+            json!([board])
+        );
+        assert_eq!(run(&db, "r", &scope)?["postId"], "b");
+        let tasks = list(&db, &scope)?;
+        assert_eq!(tasks["items"][0]["githubState"], "checking");
+        assert_eq!(tasks["statusCounts"]["succeeded"], 0);
+        assert_eq!(tasks["statusCounts"]["running"], 1);
+        assert_eq!(
+            list(&db, &json!({"projectId":"p-demo","domainId":domain}))?["total"],
+            1
+        );
+        assert!(
+            run(
+                &db,
+                "r",
+                &json!({"boardId":board,"domainId":"other","projectId":"p-demo"})
+            )
+            .is_err()
+        );
+        db.execute_batch("UPDATE github_runs SET state='failed'")?;
+        assert_eq!(list(&db, &scope)?["statusCounts"]["failed"], 1);
         Ok(())
     }
 

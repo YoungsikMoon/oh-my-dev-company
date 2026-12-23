@@ -280,7 +280,11 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
     else if (
       area &&
       post &&
-      !current?.boards.some((b) => b.id === post.boardId && b.domainId === area.id)
+      !current?.boards.some(
+        (b) =>
+          b.domainId === area.id &&
+          (b.id === post.boardId || post.participantBoards?.includes(b.id)),
+      )
     )
       go(
         { project, domain, status: view.status, q, sort: view.sort, assignee: view.assignee },

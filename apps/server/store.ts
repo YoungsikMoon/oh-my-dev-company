@@ -69,8 +69,13 @@ type Step = Omit<FlowEvent, 'createdAt'>;
 type Plan = { events: Step[]; evidence: Record<string, string> };
 type Active = { id: string; postId: string; seq: number; plan: string };
 type SummaryFlag = 'unread' | 'reviewing' | 'reworking' | 'waitingForAnswer' | 'approvalPending';
-type PostRow = Omit<Post, SummaryFlag | 'assignees'> &
-  Record<SummaryFlag, number> & { assignees: string; done: number };
+type PostRow = Omit<Post, SummaryFlag | 'assignees' | 'participantBoards' | 'githubState'> &
+  Record<SummaryFlag, number> & {
+    assignees: string;
+    participantBoards: string;
+    githubState: string | null;
+    done: number;
+  };
 type CommandRow = { hash: string; postId: string; runId: string | null; commentId: string | null };
 
 const board = readFileSync(
@@ -81,16 +86,17 @@ const filters: Record<PostStatus, string> = {
   all: '1',
   running: 'NOT done',
   done: 'done',
-  stopped: "status IN ('cancelled','failed')",
+  stopped: "status IN ('cancelled','failed') OR githubState IN ('failed','cancelled')",
   unread: 'unread',
   queued: "status='queued'",
   waiting: 'waitingForAnswer',
   review: 'reviewing',
   rework: 'reworking',
-  approval: 'approvalPending',
-  succeeded: "status='succeeded' AND NOT approvalPending",
-  cancelled: "status='cancelled'",
-  failed: "status='failed'",
+  approval: "approvalPending OR githubState='waiting'",
+  succeeded:
+    "status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded')",
+  cancelled: "status='cancelled' OR githubState='cancelled'",
+  failed: "status='failed' OR githubState='failed'",
 };
 const totals = Object.entries(filters)
   .map(([name, condition]) => `COUNT(*) FILTER (WHERE ${condition}) AS "${name}"`)
@@ -103,10 +109,14 @@ function toPost({
   waitingForAnswer,
   approvalPending,
   assignees,
+  participantBoards,
+  githubState,
   ...fields
 }: PostRow): Post {
   return {
     ...fields,
+    ...(participantBoards !== '[]' && { participantBoards: JSON.parse(participantBoards) }),
+    ...(githubState && { githubState }),
     unread: !!unread,
     reviewing: !!reviewing,
     reworking: !!reworking,
@@ -379,8 +389,11 @@ export class Store {
         required(
           this.one('SELECT id FROM domains WHERE projectId=? AND id=?', projectId, domainId),
         );
-        matches += ' AND channel.domainId=?';
-        args.push(domainId);
+        if (!boardId) {
+          matches += ` AND EXISTS (SELECT 1 FROM task_channels c JOIN boards b ON b.id=c.boardId
+            WHERE c.postId=p.id AND b.projectId=p.projectId AND b.domainId=?)`;
+          args.push(domainId);
+        }
       }
       if (boardId) {
         if (!projectId) fail(422, '채널이 속한 프로젝트를 지정해 주세요.');
@@ -393,7 +406,8 @@ export class Store {
             domainId ?? null,
           ),
         );
-        matches += ' AND p.boardId=?';
+        matches +=
+          ' AND EXISTS (SELECT 1 FROM task_channels c WHERE c.postId=p.id AND c.boardId=?)';
         args.push(boardId);
       } else if (!projectId) {
         matches += ' AND owner.archived=0 AND channel.archived=0 AND coalesce(area.archived,0)=0';
@@ -402,8 +416,10 @@ export class Store {
       if (query) {
         matches += ` AND (instr(lower(p.title),lower(?)) OR instr(lower(p.instruction),lower(?))
            OR instr(lower(owner.name),lower(?)) OR instr(lower(channel.name),lower(?)) OR instr(lower(area.name),lower(?))
+           OR EXISTS(SELECT 1 FROM task_routes t JOIN boards b ON b.id=t.boardId JOIN domains d ON d.id=b.domainId
+                     WHERE t.postId=p.id AND b.projectId=p.projectId AND (instr(lower(b.name),lower(?)) OR instr(lower(d.name),lower(?))))
            OR EXISTS(SELECT 1 FROM comments c WHERE c.postId=p.id AND instr(lower(c.body),lower(?))))`;
-        args.push(query, query, query, query, query, query);
+        args.push(...Array(8).fill(query));
       }
       if (assignee) {
         matches +=
@@ -438,25 +454,35 @@ export class Store {
     return toPost(required(this.one<PostRow>(board + ' WHERE p.id=?', id)));
   }
 
+  private checkScope(
+    postId: string,
+    projectId: string,
+    scope?: Pick<Filter, 'projectId' | 'boardId' | 'domainId'>,
+  ) {
+    if (scope?.projectId && projectId !== scope.projectId)
+      fail(404, '요청한 항목을 찾을 수 없습니다.');
+    if (!scope?.domainId && !scope?.boardId) return;
+    required(
+      this.one(
+        `SELECT 1 FROM task_channels c JOIN boards b ON b.id=c.boardId
+       WHERE c.postId=? AND b.projectId=? AND (? IS NULL OR b.domainId=?) AND (? IS NULL OR b.id=?)`,
+        postId,
+        scope.projectId ?? null,
+        scope.domainId ?? null,
+        scope.domainId ?? null,
+        scope.boardId ?? null,
+        scope.boardId ?? null,
+      ),
+    );
+  }
+
   detail(
     id: string,
     scope?: { projectId?: string; domainId?: string; boardId?: string },
   ): PostDetail {
     return this.transaction(() => {
       const post = this.post(id);
-      if (
-        (scope?.projectId && post.projectId !== scope.projectId) ||
-        (scope?.domainId &&
-          (!scope.projectId ||
-            !this.one(
-              'SELECT 1 FROM boards WHERE projectId=? AND domainId=? AND id=?',
-              scope.projectId,
-              scope.domainId,
-              post.boardId,
-            ))) ||
-        (scope?.boardId && (!scope.projectId || post.boardId !== scope.boardId))
-      )
-        fail(404, '요청한 항목을 찾을 수 없습니다.');
+      this.checkScope(id, post.projectId, scope);
       const comments = this.all<
         Omit<Comment, 'read'> & { read: number; attachmentCount: number | null }
       >(
@@ -495,19 +521,8 @@ export class Store {
         ),
       );
       const settings: RunSettings = JSON.parse(info.settings);
-      if (
-        (scope?.projectId && info.projectId !== scope.projectId) ||
-        (scope?.domainId &&
-          (!scope.projectId ||
-            !this.one(
-              'SELECT 1 FROM boards WHERE projectId=? AND domainId=? AND id=?',
-              scope.projectId,
-              scope.domainId,
-              settings.boardId,
-            ))) ||
-        (scope?.postId && info.postId !== scope.postId) ||
-        (scope?.boardId && (!scope.projectId || settings.boardId !== scope.boardId))
-      )
+      this.checkScope(info.postId, info.projectId, scope);
+      if (scope?.postId && info.postId !== scope.postId)
         fail(404, '요청한 항목을 찾을 수 없습니다.');
       const seq = at ?? info.seq;
       if (!Number.isSafeInteger(seq) || seq < 1 || seq > info.seq)

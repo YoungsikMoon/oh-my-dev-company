@@ -82,7 +82,10 @@ function canRelocate(db: DatabaseSync, projectId: string, boardId: string) {
   const busy = db
     .prepare(
       `SELECT 1 FROM posts p JOIN runs r ON p.id=r.postId
-    WHERE p.projectId=? AND p.boardId=? AND (r.closedAt IS NULL OR
+    JOIN task_channels c ON c.postId=p.id
+    LEFT JOIN github_runs g ON g.runId=r.id AND g.projectId=p.projectId
+    WHERE p.projectId=? AND c.boardId=? AND (r.closedAt IS NULL OR
+      g.state IN ('applying','pushing','checking','unknown','waiting') OR
       (r.mode='development' AND r.status='succeeded' AND json_extract(r.settings,'$.live') IS NOT NULL
        AND NOT EXISTS(SELECT 1 FROM runs newer WHERE newer.postId=p.id AND newer.round>r.round)
        AND CASE WHEN json_valid(r.plan) THEN json_type(r.plan,'$.delivery')='object'

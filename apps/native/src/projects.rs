@@ -203,10 +203,16 @@ pub fn list(db: &Connection) -> Result<Value> {
             "archived":r.get::<_,bool>("archived")?, "active":r.get::<_,bool>("active")?
         });
         workflow(&board["workflow"])?;
-        for field in ["total", "running", "unread", "unreadReports"] {
-            let count = r.get::<_, i64>(field)?;
-            board[field] = count.into();
-            project[field] = (project[field].as_i64().unwrap() + count).into();
+        board["domainCounts"] = json!({"running":r.get::<_,i64>("domainRunning")?,
+             "unreadReports":r.get::<_,i64>("domainUnreadReports")?});
+        for (field, aggregate) in [
+            ("total", "projectTotal"),
+            ("running", "projectRunning"),
+            ("unread", "projectUnread"),
+            ("unreadReports", "projectUnreadReports"),
+        ] {
+            board[field] = r.get::<_, i64>(field)?.into();
+            project[field] = r.get::<_, i64>(aggregate)?.into();
         }
         project["boards"].as_array_mut().unwrap().push(board);
     }
@@ -401,7 +407,10 @@ fn save_board(db: &Connection, id: &str, b: &Value) -> Result<String> {
         {
             return Err(conflict("사용 중인 채널을 하나 이상 남겨 주세요."));
         }
-        if db.prepare("SELECT 1 FROM posts p JOIN runs r ON p.id=r.postId WHERE p.boardId=? AND r.closedAt IS NULL")?.exists([&board_id])? {
+        if db
+            .prepare("SELECT 1 FROM active_work WHERE boardId=?")?
+            .exists([&board_id])?
+        {
             return Err(conflict("진행 중인 업무가 있는 채널은 닫을 수 없습니다."));
         }
     }
@@ -523,7 +532,9 @@ fn create(db: &Connection, id: &str, b: &Value, folder: Option<&Value>) -> Resul
 }
 
 fn has_open_run(db: &Connection, id: &str) -> Result<bool> {
-    Ok(db.prepare("SELECT 1 FROM posts p JOIN runs r ON p.id=r.postId WHERE p.projectId=? AND r.closedAt IS NULL")?.exists([id])?)
+    Ok(db
+        .prepare("SELECT 1 FROM active_work WHERE projectId=?")?
+        .exists([id])?)
 }
 
 fn delete_archived(db: &Connection, id: &str) -> Result<()> {
