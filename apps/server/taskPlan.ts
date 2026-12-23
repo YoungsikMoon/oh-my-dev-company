@@ -11,7 +11,7 @@ import { chooseModel } from './analysisPolicy.ts';
 import { chatImages } from './chatImages.ts';
 import { CodexError } from './codex-process.ts';
 import { excerpt } from './directorModel.ts';
-import { domainContext, sharedDomain } from './domainContext.ts';
+import { domainContext } from './domainContext.ts';
 import { domainId } from './domainInput.ts';
 import { roster } from './migration.ts';
 import { activeBoard, fields, reject } from './projects.ts';
@@ -24,6 +24,7 @@ import {
   visibleStream,
 } from './taskPlanModel.ts';
 import type { Runner } from './team.ts';
+import { destinations } from './teamRouting.ts';
 
 function parseRequest(raw: unknown): TaskPlanRequest {
   const b = fields(raw, [
@@ -78,37 +79,18 @@ function parseRequest(raw: unknown): TaskPlanRequest {
 
 // Resolve an explicit destination locally even when its domain is private.
 // In automatic mode never send or pick an unrelated private domain.
-function destinations(db: DatabaseSync, projectId: string, req: TaskPlanRequest) {
-  const rows = db
-    .prepare(
-      `SELECT b.id,b.name,b.workflow,d.name AS domain,
-         (b.domainId IS NULL OR json_type(d.settings,'$.share')='true') AS shared
-       FROM boards b LEFT JOIN domains d ON b.domainId=d.id AND b.projectId=d.projectId
-       WHERE b.projectId=$project AND b.active=1 AND b.archived=0 AND (b.domainId IS NULL OR d.archived=0)
-         AND ($board IS NULL OR b.id=$board) AND ($domain IS NULL OR b.domainId=$domain)
-         AND (b.domainId IS NULL OR json_type(d.settings,'$.share')='true' OR $board IS NOT NULL OR $domain IS NOT NULL)
-       ORDER BY d.position,b.position,b.id LIMIT 201`,
-    )
-    .all({ $project: projectId, $board: req.boardId ?? null, $domain: req.domainId ?? null });
-  if (!rows.length) reject('이 프로젝트에서 사용할 도메인이나 채널을 선택해 주세요.', 409);
-  if (rows.length > 200) reject('채널이 많습니다. 도메인이나 채널을 먼저 선택해 주세요.', 409);
-  const shared = rows.filter((b) => b.shared);
-  const choices = shared.length
-    ? shared.map((b, i) => ({
-        ref: 'C' + (i + 1),
-        name: excerpt(String(b.name), 60),
-        workflow: b.workflow,
-        ...(b.domain && { domain: excerpt(String(b.domain), 60) }),
-      }))
-    : [{ ref: 'C1' }];
+function draftDestinations(db: DatabaseSync, projectId: string, req: TaskPlanRequest) {
+  const routing = destinations(db, projectId, req);
+  const task = req.messages.map((m) => m.text).join(' ');
+  const choices = routing.choices(task, roster(db, projectId));
   function resolve(channel: string, workflow: Workflow) {
-    const index = choices.findIndex((c) => c.ref === channel);
-    if (index === -1) reject('선택한 채널을 확인해 주세요.', 409);
-    // All rows belong to the same explicitly selected, unshared domain
-    // in this branch. Choose by workflow without sending its metadata.
+    if (routing.options.length) return routing.resolve(channel).route.boardId;
+    if (channel !== 'C1') reject('선택한 채널을 확인해 주세요.', 409);
+    // The only domain (also on fresh installs) or a single explicit private
+    // destination. Match its workflow locally without sharing any metadata.
+    const { rows } = routing;
     return String(
       (
-        shared[index] ??
         rows.find((b) => b.workflow === workflow) ??
         rows.find((b) => b.workflow === 'general') ??
         rows[0]
@@ -116,12 +98,16 @@ function destinations(db: DatabaseSync, projectId: string, req: TaskPlanRequest)
     );
   }
   let domain;
-  if (shared.length && (req.boardId || req.domainId)) {
-    const scope = sharedDomain(db, projectId, String(shared[0].id));
-    if (scope) {
-      const context = domainContext(scope, req.messages.map((m) => m.text).join(' '));
-      domain = req.boardId ? context : { ...context, channel: undefined, collaboration: undefined };
-    }
+  if (routing.options.length && (req.boardId || req.domainId)) {
+    const context = domainContext(routing.options[0].scope, task);
+    domain = req.boardId
+      ? context
+      : {
+          ...context,
+          channel: undefined,
+          channelDescription: undefined,
+          collaboration: undefined,
+        };
   }
   return { choices, resolve, domain };
 }
@@ -173,7 +159,7 @@ export async function taskPlan(
     const lead = roster(db, projectId).find((m) => m.active && m.role === 'lead');
     if (!lead) reject('프로젝트 조직도에서 기술이사 배정을 확인해 주세요.', 409);
     const project = db.prepare('SELECT name FROM projects WHERE id=?').get(projectId)!;
-    const { choices, resolve, domain } = destinations(db, projectId, req);
+    const { choices, resolve, domain } = draftDestinations(db, projectId, req);
     const prompt = planPrompt(req, {
       project: excerpt(String(project.name), 60),
       rules: [data.system.instructions, data.project.instructions, lead.instructions]

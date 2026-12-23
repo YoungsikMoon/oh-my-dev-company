@@ -70,6 +70,7 @@ export interface FolderInfo {
   skills: string[];
 }
 export interface Board {
+  domainCounts?: { running: number; unreadReports: number };
   domainId?: string | null;
   id: string;
   projectId: string;
@@ -128,6 +129,7 @@ export function parallelTeam(turns: LiveChoice['turns']) {
   return turns === 4 || turns === 6;
 }
 export interface RunSettings {
+  route?: FlowRoute;
   live?: LiveChoice & { stamp: string };
   boardId: string;
   boardName: string;
@@ -184,6 +186,8 @@ export const postStatuses = [
 ] as const;
 export type PostStatus = (typeof postStatuses)[number];
 export interface Post extends PostInput {
+  participantBoards?: string[];
+  githubState?: string;
   actual?: number;
   boardId: string;
   workflow: Workflow;
@@ -230,7 +234,17 @@ export interface Comment {
 export interface PostDetail extends Post {
   comments: Comment[];
 }
+// Server-resolved snapshot. History retains its labels when a channel is moved or renamed.
+export interface FlowRoute {
+  domainId: string;
+  domainName: string;
+  boardId: string;
+  boardName: string;
+}
 export interface FlowNode {
+  route?: FlowRoute;
+  assignment?: string;
+  files?: string[];
   id: string;
   role: string;
   title: string;
@@ -251,6 +265,9 @@ export interface ExecutionDetail {
   confirmed?: boolean;
 }
 export interface FlowEvent {
+  // A suggested participant only. This never authorizes repository access.
+  deliveryRoute?: FlowRoute;
+  ciRoute?: FlowRoute;
   execution?: ExecutionDetail;
   activity?: { node: string; names: string[]; state: string; tokens?: number };
   seq: number;

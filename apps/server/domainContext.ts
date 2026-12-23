@@ -64,7 +64,7 @@ function memoriesFor(domain: Domain, task: string) {
 // Build a small data-only projection. Never serialize domain IDs, linked reports, raw
 // history, file hints, or the local skill catalogue. A reference cannot authorize a read.
 export function domainContext(
-  scope: DomainScope,
+  scope: DomainScope & { channelDescription?: string },
   task: string,
   members: Member[] = [],
   sources: Source[] = [],
@@ -106,6 +106,7 @@ export function domainContext(
     ...(files.length && { relevantFiles: files }),
     ...(tables.length && { tables }),
     channel: safe(channel, 60),
+    ...(scope.channelDescription && { channelDescription: safe(scope.channelDescription, 180) }),
     collaboration: safe(collaboration, 400),
   };
 }

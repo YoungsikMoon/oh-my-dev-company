@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
 import { taskPlan } from '../apps/server/taskPlan.ts';
+import { destinations } from '../apps/server/teamRouting.ts';
 import { visibleStream } from '../apps/server/taskPlanModel.ts';
 import { schema } from '../apps/server/schema.ts';
 import { migrateWorkspace } from '../apps/server/migration.ts';
@@ -167,6 +168,49 @@ test('의논과 프롬프트 요청은 실행 없이 합의된 대화와 공유�
     JSON.stringify(db.prepare('SELECT * FROM project_commands').all()),
     /엑셀|검색 결과/,
   );
+});
+
+test('기본 도메인은 이름을 전송하지 않고 업무 유형으로 선택하며 비공개 목적지가 여러 개면 묻는다', async (t) => {
+  const { project, calls, ask, domain } = fixture(t);
+  const development = project().boards.find((b) => b.workflow === 'development')!;
+  const result = await ask({ purpose: 'draft' }, async () => ({ text: JSON.stringify(draft) }));
+  assert.equal(result.draft?.boardId, development.id);
+  assert.deepEqual(JSON.parse(calls[0].prompt.split('\n').at(-1)!).channels, [{ ref: 'C1' }]);
+  domain('다른 비공개 업무', false);
+  await assert.rejects(ask(), /도메인이나 채널을 선택/);
+  assert.equal(calls.length, 1);
+});
+
+test('협업 후보는 현재 프로젝트의 활성 공유 채널만 별칭으로 공개한다', (t) => {
+  const { project, db, domain } = fixture(t);
+  const privateId = domain('비밀 업무', false);
+  const first = domain('신청', true);
+  const second = domain('심사', true);
+  const old = domain('작년', true);
+  const board = (domainId: string, workflow = 'general') =>
+    project().boards.find((b) => b.domainId === domainId && b.workflow === workflow)!;
+  const origin = board(second);
+  const disabled = board(first, 'development');
+  const other = project('b').boards[0];
+  db.prepare('UPDATE boards SET active=0 WHERE id=?').run(disabled.id);
+  db.prepare('UPDATE domains SET archived=1 WHERE id=?').run(old);
+  db.prepare(
+    "UPDATE domains SET settings=json_set(settings,'$.share',json('true')) WHERE id=?",
+  ).run(other.domainId!);
+  db.prepare("UPDATE boards SET description='상신 업무 접수' WHERE id=?").run(board(first).id);
+  const routing = destinations(db, 'a', {}, { boardId: origin.id, postId: 'new' });
+  const serialized = JSON.stringify(routing.choices('신청', project().members));
+  assert.match(serialized, /상신 업무 접수/);
+  assert.doesNotMatch(serialized, /비밀 업무|작년|심사 지침/);
+  assert.equal(routing.options.length, 3);
+  assert.equal(routing.resolve('C1').route.boardId, origin.id);
+  for (const key of [origin.id, privateId, other.id, 'C4', 'constructor', undefined]) {
+    if (key) assert.ok(!serialized.includes(key));
+    assert.throws(() => routing.resolve(key), { statusCode: 409 });
+  }
+  assert.throws(() => destinations(db, 'a', {}, { boardId: other.id, postId: 'new' }), {
+    statusCode: 409,
+  });
 });
 
 test('선택한 도메인과 채널을 유지하고 비공개 채널은 전송 없이 업무 유형으로 찾는다', async (t) => {
