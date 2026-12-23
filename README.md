@@ -16,11 +16,13 @@ In **Team Portal → Surveys → Feature development**, you can focus on request
 | Domain | **설문** (Surveys) | 3 survey feature requests and 1 survey bug |
 | Channel | **기능 개발** (Feature development) | Only the 3 survey feature requests |
 
-The conversation on the right shows who the AI technical director assigned, what the team changed and what a separate reviewer checked. Review changes in an isolated Git workspace and decide what goes into your local branch.
+Describe the outcome once. The AI technical director can route parts of the task to other channels, pass results to a reviewer and report back in the original conversation. Follow the work in the live graph, inspect changes in an isolated Git workspace and decide what goes into your local branch or to GitHub.
 
 [Set up domains and channels](#how-it-works) · [Try the demo](#try-the-demo) · [Use a real project](#use-a-real-project) · [Privacy](SECURITY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Run on Windows
+
+**Version status** · The Windows download and [screenshots](docs/tour.md) are for **0.5.0-alpha.1**. This checkout contains **0.6.0-alpha.1**, an **unreleased** development version. To try cross-domain collaboration or GitHub integration, [build this checkout](#2-build-from-source). The demo simulates work and disables external repository access.
 
 1. Download **OMDC-0.5.0-alpha.1-windows-x64.zip** under [Releases](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest). Use the matching `.sha256` file to verify the archive. This preview is unsigned and Windows may display a warning.
 2. Extract the **entire ZIP** to a new local folder and double-click **omdc.exe**. Keep its companion files together. The ZIP includes Node.js. You need [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), Git for development and a compatible Microsoft Store Codex app for live AI work.
@@ -32,17 +34,20 @@ Windows ZIP builds share private data in `%LOCALAPPDATA%\Oh My Dev Company\ai-of
 
 ## How it works
 
-Start with a single General channel for a small project. As it grows, use **＋ → 도메인 추가** (add domain) next to the project and choose channels for each domain. Forum and Surveys can each have their own Feature development channel with separate conversations and reports.
+New projects place the channels you select in an editable **기본** (Default) domain. Start with General, or use **＋ → 도메인 추가** (add domain) next to the project to create new areas. Forum and Surveys can each have a Feature development channel.
 
-Existing channels stay at the project root after an upgrade. Drag a channel into a domain or choose **⋯ → 채널 이동** (move channel) to move it within the project. Its tasks, conversations, attachments and reports move with it. You can also [preview an AI suggestion](docs/images/domain-review.jpg). Review the material before sending it to OpenAI, then edit the suggestions and add only the domains and channels you want.
+On upgrade, OMDC backs up the older database. Channels without a domain move to a new private Default domain, keeping their IDs and task history. Existing domains keep their channels and permissions. Drag a channel into another domain or choose **⋯ → 채널 이동** (move channel). Its tasks, conversations, attachments and reports move with it. You can also [preview an AI suggestion](docs/images/domain-review.jpg). Review the material before sending it to OpenAI, then edit the suggestions and add only the domains and channels you want.
 
-Domain sharing starts **off**. When enabled, permitted work can use domain guidance, role and skill preferences and up to three relevant, reviewed notes. Path hints never grant access. A director can draft a note from the latest completed report after you review what will be sent. Review the draft before saving. See the [domain guide and database migration notes](docs/domains.md) and [demo workspace](docs/images/domain-workspace.jpg).
+Domain sharing starts **off**. To let the director assign work across domains, enable **도메인 설정 → AI 작업 환경 → AI 맥락 공유 허용** for each participating domain. Each channel can open the same task. The original conversation keeps the full history and final report.
+
+Permitted work can use domain guidance, role and skill preferences and up to three relevant, reviewed notes. Path hints never grant access. A director can draft a note from the latest completed report after you review what will be sent. Review the draft before saving. See the [domain guide and database migration notes](docs/domains.md) and [demo workspace](docs/images/domain-workspace.jpg).
 
 | Stage | What you control |
 | --- | --- |
 | Assign | Check the task’s location and scope. **Analysis** is read-only. **Development** prepares a proposed change in a separate local Git repository. |
 | Follow | Open a team message to see its node in the workflow. Inspect the assignment, dependencies, tool results and checks. Replay the recorded events at any time. |
-| Review | Open a source citation to see all verified lines for that file and round. Review the diff and final report. You decide whether to apply an eligible change to the original local branch. The app never pushes or deploys it. |
+| Review | Open a source citation to see all verified lines for that file and round. Review the diff, tests and QA results. Decide whether to apply the exact commit to the original local branch. |
+| GitHub (optional) | Check the repository, branch, commit and deployment impact before approving a push. Follow GitHub Actions and required checks for that commit in the same task. |
 
 Open a closed task and choose **⋯ → 업무 삭제** to delete it. Deletion removes all rounds, messages, attachments, reports, linked domain notes and isolated development copies. Pending changes are discarded. Original files, Git history and previously applied changes are preserved.
 
@@ -129,6 +134,12 @@ Start with no extra tools. Review sources in **전역 설정** (global settings)
 - Development needs Git at `C:\Program Files\Git\cmd\git.exe` and a standalone SHA-1 repository on a local branch. A work copy can include **all tracked files at the base commit**. Automated checks focus on JavaScript and TypeScript. Inspect the branch, diff and tests before choosing **승인 및 원본 반영** (approve and apply), then confirm the target branch. Run your project's full tests before shipping.
 - Use a trusted single-user PC. Keep the server on loopback. It has no multi-user authentication. Live mode keeps plaintext records, review copies, backups and the dedicated `codex-home` in `../ai-office-os-data/`. Keep this directory out of Git and exclude credentials from backups. Deleting project records leaves review copies and backups on disk.
 - Press Ctrl+K to search projects, channels and tasks. Search text can appear in local URLs. Unsent drafts are lost on refresh. If a reply is lost, check the outcome before submitting again.
+
+### Optional GitHub delivery
+
+GitHub delivery starts **off**. In the native app, open **프로젝트 설정 → GitHub · Actions** and use your existing GitHub CLI login. Configure each target remote, branch, workflow file and required job names. Check the repository and any external services before recording whether a push can trigger a deployment. OMDC relies on the setting you choose. Use a pull request for a protected branch.
+
+Local approval alone does not authorize a push. Approve GitHub separately or explicitly approve both actions for the reviewed commit. Check the status of each target and its workflow in the task. If the connection drops, compare the recorded remote commit and CI status before considering another attempt. [GitHub setup, approval and recovery](docs/github-delivery.md)
 
 ## Troubleshooting
 
