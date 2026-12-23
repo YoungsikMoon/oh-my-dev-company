@@ -91,6 +91,15 @@ pub(super) fn reserve(db: &mut Connection, s: Value, key: String, approval: Stri
         "GitHub 반영을 승인했습니다."
     };
     stage(&mut d, "approval", "succeeded", "대표 승인", action);
+    if s["allowRepair"] == true {
+        stage(
+            &mut d,
+            "approval",
+            "succeeded",
+            "CI 보완 1회 허용",
+            "코드·테스트 실패 시 같은 자료 범위에서만 새 회차를 시작합니다. 변경된 커밋은 다시 승인해야 합니다.",
+        );
+    }
     tx.execute("INSERT INTO github_runs(runId,projectId,state,revision,data) VALUES(?,?,'applying',?,?) ON CONFLICT(runId) DO UPDATE SET state='applying',revision=excluded.revision,data=excluded.data",params![id,p,rev,d.to_string()])?;
     notify(&tx, &d, false)?;
     tx.commit()?;
@@ -130,7 +139,8 @@ fn persist(db: &mut Connection, d: &Value, state: &str) -> Result<()> {
     {
         return Err(bad("다른 처리기가 먼저 진행했습니다."));
     }
-    let end = matches!(state, "failed" | "cancelled" | "succeeded");
+    let end = matches!(state, "failed" | "cancelled" | "succeeded")
+        && !matches!(d["repair"]["state"].as_str(), Some("started" | "blocked"));
     if end || state == "pushing" || d["next"] == 0 || state == "unknown" {
         notify(&tx, d, end)?;
     }
@@ -168,12 +178,20 @@ fn finish(d: &mut Value, status: &str, message: &str) {
             .as_str()
             .is_some_and(|v| matches!(v, "코드 결함" | "테스트 실패")))
     .into();
+    let repair = d["canRemediate"] == true
+        && d["scope"]["allowRepair"] == true
+        && d["results"][idx]["event"] == "push";
+    if repair {
+        d["repair"] = json!({"state":"queued"});
+    }
     stage(
         d,
         "decision",
         status,
         if status == "succeeded" {
             "GitHub 최종 보고"
+        } else if repair {
+            "검사 실패 · 보완 배정 대기"
         } else {
             "대표 확인 필요"
         },
@@ -432,7 +450,8 @@ fn pending(db: &mut Connection) -> Result<Option<(String, Value)>> {
     let row = db
         .query_row(
             "SELECT state,data FROM github_runs
-       WHERE state IN ('applying','pushing','checking','unknown')
+       WHERE (state IN ('applying','pushing','checking','unknown')
+             OR (state='failed' AND json_extract(data,'$.repair.state')='queued'))
          AND coalesce(json_extract(data,'$.paused'),0)=0
          AND coalesce(json_extract(data,'$.next'),0)<=?
        ORDER BY json_extract(data,'$.updatedAt') LIMIT 1",
@@ -442,6 +461,54 @@ fn pending(db: &mut Connection) -> Result<Option<(String, Value)>> {
         .optional()?;
     row.map(|(s, raw)| Ok((s, serde_json::from_str(&raw)?)))
         .transpose()
+}
+// The regular follow-up command is idempotent. Even on a lost worker reply,
+// consult its SQLite receipt before indicating that an operator is needed.
+fn repair_receipt(db: &Connection, d: &Value, key: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT c.runId FROM commands c JOIN runs child ON c.runId=child.id
+        JOIN runs parent ON child.postId=parent.postId AND child.round=parent.round+1
+        WHERE c.key=? AND parent.id=? AND c.postId=?
+          AND json_extract(child.settings,'$.ciRepair')=parent.id",
+            params![
+                key,
+                string(&d["scope"]["context"], "run")?,
+                string(&d["scope"]["context"], "postId")?
+            ],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+async fn repair(o: &Arc<Office>, mut d: Value) -> Result<()> {
+    let id = string(&d["scope"]["context"], "run")?.to_owned();
+    let key = format!("ci-repair-{}", string(&d, "approval")?);
+    let check = |d: Value, key: String| o.sql(move |db| repair_receipt(db, &d, &key));
+    let mut child = check(d.clone(), key.clone()).await?;
+    if child.is_none() && d["scope"]["allowRepair"] == true && d["canRemediate"] == true {
+        let _ = bridge::request(o, "ci-repair", &id, &key, &json!({})).await;
+        child = check(d.clone(), key).await?;
+    }
+    if let Some(run) = child {
+        d["repair"] = json!({"state":"started","runId":run});
+        stage(
+            &mut d,
+            "decision",
+            "succeeded",
+            "보완 회차 접수",
+            "직전 검사 실패를 기술이사에게 전달했습니다. 새 커밋의 자동 반영은 허용하지 않습니다.",
+        );
+    } else {
+        d["repair"] = json!({"state":"blocked"});
+        stage(
+            &mut d,
+            "decision",
+            "waiting",
+            "보완 범위 재확인",
+            "작업 환경과 전송 자료를 검토한 뒤 직접 보완을 요청하세요.",
+        );
+    }
+    save_step(o, &mut d, "failed", 0).await
 }
 pub(crate) async fn monitor(o: Arc<Office>) {
     if o.demo {
@@ -453,8 +520,9 @@ pub(crate) async fn monitor(o: Arc<Office>) {
          _=done.changed()=>break,
          _=async{
            sleep(Duration::from_secs(2)).await;
-           if let Ok(Some((state,d)))=o.sql(pending).await&&advance(&o,&state,d).await.is_err(){
-             eprintln!("GitHub 작업을 저장하지 못했습니다. 이전 상태를 다시 확인합니다.");
+           if let Ok(Some((state,d)))=o.sql(pending).await{
+             let result=if state=="failed"{repair(&o,d).await}else{advance(&o,&state,d).await};
+             if result.is_err(){eprintln!("GitHub 작업을 저장하지 못했습니다. 이전 상태를 다시 확인합니다.");}
            }
          }=>{}
         }
@@ -463,6 +531,62 @@ pub(crate) async fn monitor(o: Arc<Office>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn repair_recovery_consumes_only_the_approved_child_receipt() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("office.sqlite");
+        let mut db = crate::db::open(&path, false)?;
+        db.execute_batch(
+            r#"
+          INSERT INTO posts(id,projectId,boardId,title,instruction,mode,createdAt,updatedAt)
+          SELECT 'test',projectId,id,'개발','기능 검증','development','1','2'
+          FROM boards WHERE projectId='p-demo' AND position=0;
+          INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt,closedAt,settings,plan)
+          VALUES ('original','test',1,'수정','development','succeeded','1','2',
+            '{"live":{"auto":true,"turns":6}}',
+            '{"delivery":{"sourceDigest":"fixture","paths":["price.js"]}}');
+          INSERT INTO github_settings VALUES('p-demo',1,'{"version":1,"enabled":true}');"#,
+        )?;
+        let x = context(&db, "original")?;
+        assert_eq!(x["repairOffer"], json!({"turns":6,"paths":["price.js"]}));
+        let s = json!({"context":x,"allowRepair":true,"delivery":{"commit":"c","applied":true},"targets":[{"head":"b"}]});
+        reserve(&mut db, s, "nonce".into(), "one".into())?;
+        let (_, mut d) = pending(&mut db)?.unwrap();
+        let result = json!({"status":"failed","event":"push","category":"코드 결함"});
+        d["results"][0] = result;
+        let mut denied = d.clone();
+        denied["scope"]["allowRepair"] = false.into();
+        finish(&mut denied, "failed", "CI 실패");
+        assert!(denied.get("repair").is_none());
+        let mut infra = d.clone();
+        infra["results"][0]["category"] = "권한 오류".into();
+        finish(&mut infra, "failed", "권한 오류");
+        assert!(infra.get("repair").is_none());
+        finish(&mut d, "failed", "CI 실패");
+        d["revision"] = 2.into();
+        persist(&mut db, &d, "failed")?;
+        assert_eq!(d["repair"]["state"], "queued");
+        db.execute_batch(
+            r#"
+          INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt,settings)
+          VALUES('child','test',2,'보완','development','queued','3','{"ciRepair":"original"}');
+          INSERT INTO commands VALUES('ci-repair-one','hash','test','child',NULL);"#,
+        )?;
+        assert!(repair_receipt(&db, &d, "ci-repair-other")?.is_none());
+        drop(db);
+        let db = crate::db::open(&path, false)?;
+        let (_tx, done) = tokio::sync::watch::channel(false);
+        let office = crate::runtime::test_office(dir.path().to_owned(), path, db, false, done);
+        let (phase, snapshot) = office.sql(pending).await?.unwrap();
+        assert_eq!(phase, "failed");
+        repair(&office, snapshot).await?;
+        let record = get(&office, "original").await?;
+        assert_eq!(record["repair"]["state"], "started");
+        assert_eq!(record["repair"]["runId"], "child");
+        assert_eq!(record["status"], "failed");
+        assert!(office.sql(pending).await?.is_none());
+        Ok(())
+    }
     #[test]
     fn stale_approval_and_second_writer_cannot_repeat_side_effects() -> Result<()> {
         let dir = tempfile::tempdir()?;

@@ -16,6 +16,7 @@ import { LineStats, FileKind } from './DeliveryReview';
 import './github.css';
 
 type Preview = {
+  repairOffer?: { turns: number; paths: string[] };
   approval: string;
   project: string;
   targets: TargetReview[];
@@ -122,6 +123,7 @@ export function GitHubDelivery({
   const [preview, show] = useState<Preview>();
   const [pending, busy] = useState(false);
   const [deploy, confirm] = useState(false);
+  const [repair, allowRepair] = useState(false);
   const [error, notice] = useState('');
   const { review, parsed } = delivery;
   const status = run?.status;
@@ -140,8 +142,13 @@ export function GitHubDelivery({
       </p>
     );
   if (!run || (!run.enabled && run.status === 'idle')) return null;
+  const automatic = run.repair?.state === 'queued' || run.repair?.state === 'started';
   const canReview =
-    eligible && review && run.enabled && ['idle', 'failed', 'cancelled'].includes(run.status);
+    eligible &&
+    !automatic &&
+    review &&
+    run.enabled &&
+    ['idle', 'failed', 'cancelled'].includes(run.status);
   const valid =
     preview &&
     review &&
@@ -168,6 +175,7 @@ export function GitHubDelivery({
       const path = runUrl(id) + '/' + action;
       if (action === 'preview') {
         confirm(false);
+        allowRepair(false);
         show(await api<Preview>(path, opts));
       } else {
         const result = await api<GitHubRun>(path, opts);
@@ -242,8 +250,18 @@ export function GitHubDelivery({
           원격 커밋 다시 대조
         </button>
       )}
-      {failed && <p>{remediation}</p>}
+      {run.repair && (
+        <p role="status">
+          {run.repair.state === 'started'
+            ? '기술이사에게 보완을 맡겼습니다. 새 커밋은 다시 승인해야 합니다.'
+            : run.repair.state === 'queued'
+              ? '보완 작업의 자료와 권한을 다시 확인하고 있습니다.'
+              : '자동 보완을 진행할 수 없습니다. 전송할 자료와 권한을 확인하세요.'}
+        </p>
+      )}
+      {failed && !automatic && <p>{remediation}</p>}
       {eligible &&
+        !automatic &&
         run.canRemediate &&
         failed &&
         (failed.category === '코드 결함' || failed.category === '테스트 실패') && (
@@ -315,6 +333,36 @@ export function GitHubDelivery({
             연결 설정에 등록한 워크플로만 확인합니다. 다른 Actions와 외부 배포 연동은 자동으로
             감지하지 않습니다.
           </small>
+          {preview.repairOffer && (
+            <>
+              <label className="gh-risk">
+                <input
+                  type="checkbox"
+                  checked={repair}
+                  onChange={(e) => allowRepair(e.target.checked)}
+                />
+                코드 결함이나 테스트 실패 시 보완 1회 자동 시작 · 선택
+              </label>
+              <details>
+                <summary>
+                  보완 시 OpenAI에 다시 보낼 자료 {preview.repairOffer.paths.length}개 · 최대{' '}
+                  {preview.repairOffer.turns}회 호출
+                </summary>
+                <p>
+                  아래 파일의 승인한 커밋 내용, 허용된 업무 지침과 실패 분류를 사용합니다. 계정
+                  사용량이 발생하며 수정 결과는 다시 승인해야 합니다. 범위가 달라지면 수동 확인을
+                  요청합니다.
+                </p>
+                <ul>
+                  {preview.repairOffer.paths.map((path) => (
+                    <li key={path}>
+                      <code>{path}</code>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </>
+          )}
           {risk && (
             <label className="gh-risk">
               <input type="checkbox" checked={deploy} onChange={(e) => confirm(e.target.checked)} />
@@ -340,6 +388,7 @@ export function GitHubDelivery({
                   approval: preview.approval,
                   apply: !review.applied,
                   deploy: !!risk && deploy,
+                  ...(repair && preview.repairOffer ? { allowRepair: true } : {}),
                 })
               }
             >

@@ -49,7 +49,19 @@ fn config(db: &Connection, p: &str) -> Result<Value> {
     })
 }
 fn project(db: &Connection, p: &str) -> Result<Value> {
-    db.query_row("SELECT name,version,json_extract(folder,'$.path') FROM projects WHERE id=? AND archived=0",[p],|r|Ok(json!({"name":r.get::<_,String>(0)?,"version":r.get::<_,i64>(1)?,"path":r.get::<_,Option<String>>(2)?}))).optional()?.ok_or_else(||bad("사용 중인 프로젝트를 선택하세요."))
+    db.query_row(
+        "SELECT name,version,json_extract(folder,'$.path') FROM projects WHERE id=? AND archived=0",
+        [p],
+        |r| {
+            Ok(json!({
+                "name":r.get::<_,String>(0)?,
+                "version":r.get::<_,i64>(1)?,
+                "path":r.get::<_,Option<String>>(2)?
+            }))
+        },
+    )
+    .optional()?
+    .ok_or_else(|| bad("사용 중인 프로젝트를 선택하세요."))
 }
 pub(crate) async fn settings(o: &Arc<Office>, id: &str) -> Result<Value> {
     let p = id.to_owned();
@@ -58,7 +70,15 @@ pub(crate) async fn settings(o: &Arc<Office>, id: &str) -> Result<Value> {
     Ok(c)
 }
 fn busy(db: &Connection, p: &str) -> Result<()> {
-    if db.query_row("SELECT EXISTS(SELECT 1 FROM github_runs WHERE projectId=? AND state IN ('applying','pushing','checking','unknown'))",[p],|r|r.get::<_,bool>(0))?{return Err(bad("이 프로젝트의 GitHub 반영이 진행 중입니다."))}
+    if db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM github_runs WHERE projectId=?
+         AND (state IN ('applying','pushing','checking','unknown')
+              OR json_extract(data,'$.repair.state')='queued'))",
+        [p],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Err(bad("이 프로젝트의 GitHub 반영이 진행 중입니다."));
+    }
     Ok(())
 }
 pub(crate) async fn save(o: &Arc<Office>, p: String, b: Value) -> Result<Value> {
@@ -92,33 +112,91 @@ pub(crate) async fn save(o: &Arc<Office>, p: String, b: Value) -> Result<Value> 
             connections.push(c);
         }
     }
-    let data = json!({"enabled":enabled,"version":v+1,"targets":if enabled{b["targets"].clone()}else{json!([])},"connections":connections});
-    o.sql(move|db|{
-  let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-  busy(&tx,&p)?;
-  if project(&tx,&p)?!=proj||config(&tx,&p)?["version"]!=v{return Err(bad("프로젝트 설정이 변경되었습니다. 다시 여세요."))}
-  tx.execute("INSERT INTO github_settings VALUES (?,?,?) ON CONFLICT(projectId) DO UPDATE SET version=excluded.version,data=excluded.data",params![p,v+1,data.to_string()])?;
-  tx.commit()?;Ok(data)
- }).await
+    let targets = if enabled {
+        b["targets"].clone()
+    } else {
+        json!([])
+    };
+    let data = json!({"enabled":enabled,"version":v+1,"targets":targets,"connections":connections});
+    o.sql(move |db| {
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        busy(&tx, &p)?;
+        if project(&tx, &p)? != proj || config(&tx, &p)?["version"] != v {
+            return Err(bad("프로젝트 설정이 변경되었습니다. 다시 여세요."));
+        }
+        tx.execute(
+            "INSERT INTO github_settings VALUES (?,?,?)
+                ON CONFLICT(projectId) DO UPDATE SET version=excluded.version,data=excluded.data",
+            params![p, v + 1, data.to_string()],
+        )?;
+        tx.commit()?;
+        Ok(data)
+    })
+    .await
 }
 pub(crate) async fn get(o: &Arc<Office>, id: &str) -> Result<Value> {
     let id = id.to_owned();
-    o.sql(move|db|{
-  let (enabled,raw)=db.query_row("SELECT coalesce(json_extract(s.data,'$.enabled'),0),g.data FROM runs r JOIN posts p ON r.postId=p.id LEFT JOIN github_settings s ON s.projectId=p.projectId LEFT JOIN github_runs g ON g.runId=r.id WHERE r.id=?",[id],|r|Ok((r.get::<_,bool>(0)?,r.get::<_,Option<String>>(1)?))).optional()?.ok_or_else(||bad("업무를 찾을 수 없습니다."))?;
-  let mut data=match raw{Some(s)=>serde_json::from_str(&s)?,None=>json!({"status":"idle","revision":0,"results":[],"stages":[]})};
-  if let Some(obj)=data.as_object_mut(){obj.retain(|k,_|!matches!(k.as_str(),"scope"|"key"|"approval"|"next"|"attempts"));}
-  data["enabled"]=enabled.into();Ok(data)
- }).await
+    o.sql(move |db| {
+        let (enabled, raw) = db
+            .query_row(
+                "SELECT coalesce(json_extract(s.data,'$.enabled'),0),g.data
+             FROM runs r JOIN posts p ON r.postId=p.id
+             LEFT JOIN github_settings s ON s.projectId=p.projectId
+             LEFT JOIN github_runs g ON g.runId=r.id WHERE r.id=?",
+                [id],
+                |r| Ok((r.get::<_, bool>(0)?, r.get::<_, Option<String>>(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| bad("업무를 찾을 수 없습니다."))?;
+        let mut data = match raw {
+            Some(s) => serde_json::from_str(&s)?,
+            None => json!({"status":"idle","revision":0,"results":[],"stages":[]}),
+        };
+        // Never include local paths or authorization material from the ledger.
+        if let Some(obj) = data.as_object_mut() {
+            obj.retain(|k, _| {
+                matches!(
+                    k.as_str(),
+                    "status"
+                        | "revision"
+                        | "results"
+                        | "stages"
+                        | "history"
+                        | "commit"
+                        | "startedAt"
+                        | "updatedAt"
+                        | "report"
+                        | "canRemediate"
+                        | "paused"
+                        | "repair"
+                )
+            });
+        }
+        data["enabled"] = enabled.into();
+        Ok(data)
+    })
+    .await
 }
 fn context(db: &Connection, id: &str) -> Result<Value> {
     let mut x=db.query_row("SELECT p.projectId,p.id,coalesce(g.revision,0),json_extract(r.settings,'$.route'),
  (SELECT json_extract(payload,'$.deliveryRoute') FROM events WHERE runId=r.id AND json_extract(payload,'$.deliveryRoute') IS NOT NULL ORDER BY seq DESC LIMIT 1),
- (SELECT json_extract(payload,'$.ciRoute') FROM events WHERE runId=r.id AND json_extract(payload,'$.ciRoute') IS NOT NULL ORDER BY seq DESC LIMIT 1)
+ (SELECT json_extract(payload,'$.ciRoute') FROM events WHERE runId=r.id AND json_extract(payload,'$.ciRoute') IS NOT NULL ORDER BY seq DESC LIMIT 1),
+ p.version,
+ CASE WHEN json_type(r.settings,'$.live.auto')='true'
+   AND json_extract(r.settings,'$.ciRepair') IS NULL
+   AND json_type(r.plan,'$.delivery.sourceDigest')='text'
+   AND json_extract(r.settings,'$.live.framesId') IS NULL
+   AND json_extract(r.settings,'$.live.sourceStamp') IS NULL
+   AND coalesce(json_array_length(r.settings,'$.live.excluded'),0)=0
+   AND coalesce(json_array_length(r.plan,'$.delivery.added'),0)=0
+   AND json_array_length(r.plan,'$.delivery.paths')>0
+ THEN json_object('turns',json_extract(r.settings,'$.live.turns'),'paths',json_extract(r.plan,'$.delivery.paths')) END
  FROM runs r JOIN posts p ON p.id=r.postId LEFT JOIN github_runs g ON g.runId=r.id
  WHERE r.id=? AND r.status='succeeded' AND r.mode='development' AND r.closedAt IS NOT NULL AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.postId=p.id AND n.round>r.round)",[id],|r|{
  let route=|i|r.get::<_,Option<String>>(i).map(|s|s.and_then(|r|serde_json::from_str::<Value>(&r).ok()));
  let home=route(3)?;
- Ok(json!({"run":id,"projectId":r.get::<_,String>(0)?,"postId":r.get::<_,String>(1)?,"revision":r.get::<_,u64>(2)?,"route":route(4)?.or_else(||home.clone()),"ciRoute":route(5)?.or_else(||home.clone()),"home":home}))
+ Ok(json!({"run":id,"projectId":r.get::<_,String>(0)?,"postId":r.get::<_,String>(1)?,"revision":r.get::<_,u64>(2)?,"route":route(4)?.or_else(||home.clone()),"ciRoute":route(5)?.or_else(||home.clone()),"home":home,
+ "postVersion":r.get::<_,u64>(6)?,"repairOffer":route(7)?}))
  }).optional()?.ok_or_else(||bad("최신 개발 보고만 승인할 수 있습니다."))?;
     let p = string(&x, "projectId")?.to_owned();
     let c = config(db, &p)?;
@@ -256,17 +334,30 @@ pub(crate) async fn action(
             fields(&b, &[])?;
             let s = review(o, &id).await?;
             Ok(
-                json!({"approval":fingerprint(o,&s),"targets":s["targets"],"project":s["context"]["project"]["name"],"delivery":s["delivery"]}),
+                json!({"approval":fingerprint(o,&s),"targets":s["targets"],"project":s["context"]["project"]["name"],"delivery":s["delivery"],"repairOffer":s["context"]["repairOffer"]}),
             )
         }
         "approve" => {
-            fields(&b, &["approval", "apply", "deploy"])?;
+            fields(&b, &["approval", "apply", "deploy", "allowRepair"])?;
             let run = id.clone();
             let hash = digest(&json!([key, b]).to_string());
             let h = hash.clone();
-            if o.sql(move|db|Ok(db.query_row("SELECT EXISTS(SELECT 1 FROM github_runs WHERE runId=? AND json_extract(data,'$.key')=?)",params![run,h],|r|r.get::<_,bool>(0))?)).await?{return get(o,&id).await}
-            let s = review(o, &id).await?;
+            let repeated=o.sql(move|db|Ok(db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM github_runs WHERE runId=? AND json_extract(data,'$.key')=?)",
+                params![run,h],|r|r.get::<_,bool>(0)
+            )?)).await?;
+            if repeated {
+                return get(o, &id).await;
+            }
+            let mut s = review(o, &id).await?;
             let token = fingerprint(o, &s);
+            let allow = b["allowRepair"] == true;
+            if b.get("allowRepair").is_some_and(|v| !v.is_boolean())
+                || allow && !s["context"]["repairOffer"].is_object()
+            {
+                return Err(bad("이 범위에서는 CI 보완 작업을 미리 승인할 수 없습니다."));
+            }
+            s["allowRepair"] = allow.into();
             let deploy = s["targets"].as_array().is_some_and(|a| {
                 a.iter()
                     .any(|t| t["already"] == false && t["deployment"] != "none")

@@ -98,7 +98,7 @@ pub async fn request(
     }
     let _account = match op {
         "create" | "follow" | "connect" | "save" | "discover" | "mcp" | "director-setting"
-        | "delete-post" => Some(office.account.try_read().map_err(|_| {
+        | "delete-post" | "ci-repair" => Some(office.account.try_read().map_err(|_| {
             Error::new(
                 409,
                 "계정 변경, 기술이사 대화 또는 스킬 실행이 진행 중입니다.",

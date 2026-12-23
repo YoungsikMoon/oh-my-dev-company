@@ -61,6 +61,7 @@ export type GitHubRun = {
   decision?: string;
   canRemediate?: boolean;
   paused?: boolean;
+  repair?: { state: 'queued' | 'started' | 'blocked'; runId?: string };
 };
 export const runUrl = (id: string) => '/runs/' + encodeURIComponent(id) + '/github';
 export function useGitHubRun(runId?: string): GitHubRun | undefined {
@@ -73,7 +74,9 @@ export function useDeliveryQuery(runId?: string) {
     staleTime: 0,
     queryFn: ({ signal }) => api<GitHubRun>(runUrl(runId!), { signal }),
     refetchInterval: (q) =>
-      !q.state.data?.paused && ['running', 'unknown'].includes(q.state.data?.status ?? '')
+      !q.state.data?.paused &&
+      (['running', 'unknown'].includes(q.state.data?.status ?? '') ||
+        q.state.data?.repair?.state === 'queued')
         ? 3000
         : false,
   });

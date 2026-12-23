@@ -516,7 +516,13 @@ function RoundResults(props: Props) {
   const github = useGitHubRun(
     props.report?.actual && props.report.mode === 'development' ? run.id : undefined,
   );
-  if (github && (github.status === 'running' || github.status === 'unknown'))
+  if (
+    github &&
+    (github.status === 'running' ||
+      github.status === 'unknown' ||
+      github.repair?.state === 'queued' ||
+      github.repair?.state === 'started')
+  )
     props = { ...props, blocked: true };
   const delivery = useDelivery(props);
   const data = useMemo(() => resultData(run), [run]);
