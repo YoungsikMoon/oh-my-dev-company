@@ -8,6 +8,7 @@ import { aiSettings, projectInfo } from './aiSettings.ts';
 import { digest, ready } from './analysisPolicy.ts';
 import { sharedDomain } from './domainContext.ts';
 import { destinations } from './teamRouting.ts';
+import { ciRevision } from './ciRevision.ts';
 import { analyze, type Ticket, type Tick, type Runner } from './team.ts';
 import {
   defaultTurnBudget,
@@ -244,6 +245,7 @@ export class LiveQueue {
       const result = await analyze(ticket, {
         ...config,
         scope,
+        revision: ciRevision(this.db, ticket),
         // A private origin stays in its own channel. A ticket from before the
         // route snapshot existed must not silently expand its sharing scope.
         ...(ticket.settings.live.auto &&

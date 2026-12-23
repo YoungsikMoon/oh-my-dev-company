@@ -1,6 +1,7 @@
 import { runAutomatic, type Unit, type Proposal, type Submission } from './autoTeam.ts';
 import { assignmentPrompt, teamOutput, validatePlan } from './teamPlan.ts';
 import { stageRoutes, staffCapabilities, type Routing } from './teamRouting.ts';
+import { revisionGuidance, type ciRevision } from './ciRevision.ts';
 import { parallelTeam } from '../../packages/contracts/index.ts';
 import type {
   ExecutionDetail,
@@ -60,6 +61,7 @@ export interface Ticket {
   settings: RunSettings & { live: LiveChoice & { stamp: string } };
 }
 interface Dependencies {
+  revision?: ReturnType<typeof ciRevision>;
   scope?: DomainScope;
   routing?: Routing;
   images?: string[];
@@ -192,6 +194,9 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         data.project.localChecks === true ? { signal, check } : undefined,
       )
     : undefined;
+  const revision = deps.revision?.(paths, assistants, routing, dev?.base);
+  if (revision)
+    scopeNote.push('이전 CI 보완 · ' + revision.category + ' 분류 참고 · 원격 재검증 전');
   let omitted = false;
   let count = 0;
   let mcpCalls = 0;
@@ -536,6 +541,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           job: member.responsibility,
           ...(stage === 'lead' ? { sourceFiles: paths } : {}),
           ...(autoLead && routing && { channels: routing.choices(task, members), capabilities }),
+          ...(autoLead && revision && { ciRevision: revision }),
           ...(destination && { channelWorkflow: destination.workflow }),
           title,
           instruction,
@@ -626,6 +632,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           : '';
         const basePrompt =
           (domain ? domainGuidance + '\n' : '') +
+          (autoLead && revision ? revisionGuidance + '\n' : '') +
           skillGuidance +
           guidance +
           (dev && !support

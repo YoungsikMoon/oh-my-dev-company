@@ -15,7 +15,10 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { createOffice } from '../apps/server/server.ts';
+import { ciRevision } from '../apps/server/ciRevision.ts';
+import { revisionPrefix } from '../apps/web/src/chatTimeline.ts';
 import { digest } from '../apps/server/analysisPolicy.ts';
 import { teamChoice } from '../apps/web/src/execution.ts';
 import { projectFlow } from '../apps/web/src/graphLayout.ts';
@@ -2468,6 +2471,137 @@ test('담당자의 필수 스킬 확인 실패 후 빈 자리가 나도 대기 �
   assert.equal(run.status, 'failed', summary);
   assert.deepEqual(started, ['lead', 'front']);
   assert.ok(run.events.some((e) => e.add?.some((n) => n.role === 'security')));
+});
+
+test('직전 CI 실패 보완 시 검증한 분류·이번 공유 파일·현재 채널만 기술이사에게 인계하고 새 승인을 요구한다', async (t) => {
+  let revising = false;
+  const write = implementation();
+  const f = await fixture(t, async (req) => {
+    const result = await write(req);
+    const { role } = autoContext(req);
+    if (role === 'lead') {
+      return response(result, {
+        ...stageChannels,
+        assignments: [{ ...job('dev', [], ['sum.ts']), readFiles: [], channel: 'C2' }],
+      });
+    }
+    if (role === 'qa') return response(result, { status: 'done' });
+    return revising
+      ? response(result, {
+          tests: [
+            {
+              name: '명시적 취소 제외',
+              expression: 'load("sum.ts").total([{amount:1,cancelled:"yes"}])===1',
+            },
+          ],
+        })
+      : result;
+  });
+  collaboration(f);
+  const head = repository(f.path);
+  const { projectId } = f.input;
+  const live = { version: f.input.live!.version, ...teamChoice() };
+  const first = f.store.create(randomUUID(), { ...f.input, live, mode: 'development' });
+  const { run, summary } = await finishAuto(f, first);
+  assert.equal(run.status, 'succeeded', summary);
+  const { postId } = first;
+  const { base, commit, tree, reportId } = f.store.delivery(run.id);
+  const approval = { base, commit, tree, reportId };
+  const db = new DatabaseSync(join(f.path, '..', 'test.sqlite'));
+  const request = {
+    projectId,
+    postId,
+    round: 2,
+    instruction: revisionPrefix + '취소값이 true인 경우만 제외하세요.',
+    settings: { live },
+  };
+  try {
+    const failure = {
+      status: 'failed',
+      event: 'push',
+      category: '테스트 실패',
+      jobs: [{ name: 'raw-job', step: '외부입력금지' }],
+      target: { branch: 'untrusted-branch' },
+    };
+    const data = {
+      commit,
+      status: 'failed',
+      canRemediate: true,
+      index: 1,
+      results: [{ status: 'succeeded' }, failure],
+      report: '외부입력금지',
+      scope: {
+        context: { run: run.id, projectId, postId, ciRoute: { boardName: '외부입력금지' } },
+        delivery: { ...approval, files: ['취약한외부경로'] },
+      },
+    };
+    const save = (updates: object = {}) =>
+      db
+        .prepare(
+          "INSERT INTO github_runs VALUES(?,?,'failed',1,?) ON CONFLICT(runId) DO UPDATE SET data=excluded.data",
+        )
+        .run(run.id, projectId, JSON.stringify({ ...data, ...updates }));
+    save();
+    assert.equal(ciRevision(db, request), undefined);
+    assert.equal(f.store.apply(randomUUID(), run.id, approval).applied, true);
+    for (const bad of [
+      { commit: base },
+      { canRemediate: false },
+      { index: 0 },
+      { results: [{}, { ...failure, event: 'pull_request' }] },
+      { results: [{}, { ...failure, category: '외부입력금지' }] },
+      { results: [{}, { ...failure, category: '권한 오류' }] },
+    ]) {
+      save(bad);
+      assert.equal(ciRevision(db, request), undefined);
+    }
+    save();
+    for (const other of [
+      { instruction: '추가 지시' },
+      { round: 3 },
+      { projectId: 'another' },
+      { postId: 'another' },
+    ])
+      assert.equal(ciRevision(db, { ...request, ...other }), undefined);
+    const hint = ciRevision(db, request)!;
+    assert.equal(hint(['sum.ts'], ['dev'], undefined, base), undefined);
+    assert.deepEqual(hint(['other.ts'], ['dev'], undefined, commit), {
+      category: '테스트 실패',
+      files: [],
+      owners: [],
+    });
+  } finally {
+    db.close();
+  }
+  revising = true;
+  const follow = f.store.followUp(randomUUID(), postId, {
+    reportId,
+    expectedVersion: f.store.detail(postId).version,
+    expectedRound: 1,
+    live,
+    mode: 'development',
+    instruction: request.instruction,
+  });
+  f.poll();
+  await until(() => ['failed', 'succeeded'].includes(f.store.run(follow.runId!).status), 120000);
+  const second = f.store.run(follow.runId!);
+  const body = second.events.at(-1)!.report!.summary;
+  assert.doesNotMatch(f.calls.join(' '), /외부입력금지|raw-job|untrusted-branch|취약한외부경로/);
+  const lead = JSON.parse(f.calls[3].split('\n').find((line) => line.startsWith('{'))!);
+  assert.deepEqual(lead.ciRevision, {
+    category: '테스트 실패',
+    files: ['sum.ts'],
+    qaChannel: 'C5',
+    owners: [{ role: 'dev', channel: 'C2', files: ['sum.ts'] }],
+  });
+  assert.match(f.calls[3], /회귀 검사와 독립 QA/);
+  assert.doesNotMatch(f.calls.slice(4).join(' '), /ciRevision/);
+  assert.equal(second.status, 'succeeded', body);
+  assert.match(body, /이전 CI 보완 · 테스트 실패/);
+  assert.notEqual(f.store.delivery(second.id).commit, commit);
+  assert.equal(f.store.delivery(second.id).applied, false);
+  assert.throws(() => f.store.apply(randomUUID(), second.id, approval), { statusCode: 409 });
+  assert.equal(head(), commit);
 });
 
 test('자동 개발도 QA 반려 후 한 번 보완하고 최신 변경본을 재검토한다', async (t) => {
