@@ -130,6 +130,11 @@ fn verify(source: &Connection, path: &Path) -> Result<()> {
         "members",
         "boards",
         "project_commands",
+        "domains",
+        "domain_memories",
+        "task_routes",
+        "github_settings",
+        "github_runs",
     ] {
         if !source
             .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?")?
@@ -165,7 +170,7 @@ fn verify(source: &Connection, path: &Path) -> Result<()> {
 fn backup_legacy(path: &Path) -> Result<()> {
     let source = read_only(path)?;
     let original = version(&source)?;
-    if !matches!(original, 0 | 2) {
+    if !matches!(original, 0 | 2 | 3) {
         return Err(Error::new(500, UNSUPPORTED));
     }
     integrity(&source)?;
@@ -212,7 +217,7 @@ fn migrate(db: &Connection) -> Result<()> {
         .query_map([], |r| r.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for (i, id) in ids.iter().enumerate() {
-        projects::initialize(db, id, &types)?;
+        projects::initialize(db, id, &types, None)?;
         db.execute(
             "UPDATE projects SET color=? WHERE id=?",
             params![colors[i % colors.len()], id],
@@ -285,8 +290,8 @@ pub fn open(path: &Path, seed: bool) -> Result<Connection> {
     let fresh = !exists && !has_projects && version == 0;
     match version {
         0 if fresh => {}
-        0 | 2 if has_projects => backup_legacy(&path)?,
-        3 if has_projects => {}
+        0 | 2 | 3 if has_projects => backup_legacy(&path)?,
+        4 if has_projects => {}
         _ => return Err(Error::new(500, UNSUPPORTED)),
     }
     tx.execute_batch(SCHEMA)?;
@@ -305,6 +310,9 @@ pub fn open(path: &Path, seed: bool) -> Result<Connection> {
     }
     if version < 3 {
         tx.execute_batch(include_str!("../../../packages/contracts/migrate-v3.sql"))?;
+    }
+    if version < 4 {
+        tx.execute_batch(include_str!("../../../packages/contracts/migrate-v4.sql"))?;
         if tx.prepare("PRAGMA foreign_key_check")?.exists([])? {
             return Err(Error::new(
                 500,
@@ -312,6 +320,7 @@ pub fn open(path: &Path, seed: bool) -> Result<Connection> {
             ));
         }
     }
+    tx.execute_batch(include_str!("../../../packages/contracts/task-routes.sql"))?;
     if seed && fresh {
         commands::seed(&tx)?;
     }
@@ -350,7 +359,7 @@ mod tests {
         let original = legacy(&path)?;
         assert!(dir.path().join("office.sqlite-wal").exists());
         let upgraded = open(&path, true)?;
-        assert_eq!(version(&upgraded)?, 3);
+        assert_eq!(version(&upgraded)?, 4);
         assert_eq!(queries::cursor(&upgraded)?, 42);
         assert_eq!(queries::list(&upgraded, &json!({}))?["total"], 1);
         let run = queries::run(&upgraded, "r", &json!({}))?;
@@ -389,6 +398,55 @@ mod tests {
     }
 
     #[test]
+    fn upgrade_v3_backs_up_assigned_and_unassigned_channels_once() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("office.sqlite");
+        let original = legacy(&path)?;
+        migrate(&original)?;
+        original.execute_batch("BEGIN IMMEDIATE")?;
+        original.execute_batch(include_str!("../../../packages/contracts/migrate-v3.sql"))?;
+        original.execute_batch(
+            r#"INSERT INTO domains VALUES('shared','p','기본',0,0,'{"share":true}');
+            UPDATE boards SET domainId='shared' WHERE position=1;
+            INSERT INTO domain_memories(id,domainId,text,updatedAt) VALUES('m','shared','자료','1');
+            COMMIT"#,
+        )?;
+        let upgraded = open(&path, false)?;
+        assert_eq!(version(&upgraded)?, 4);
+        assert!(
+            !upgraded
+                .prepare("SELECT 1 FROM boards WHERE domainId IS NULL")?
+                .exists([])?
+        );
+        assert!(
+            upgraded
+                .prepare("SELECT 1 FROM boards WHERE position=1 AND domainId='shared'")?
+                .exists([])?
+        );
+        assert!(upgraded.prepare("SELECT 1 FROM boards b JOIN domains d ON d.id=b.domainId WHERE b.position=0 AND json_extract(d.settings,'$.share')=0")?.exists([])?);
+        assert!(
+            upgraded
+                .execute("UPDATE boards SET domainId=NULL", [])
+                .is_err()
+        );
+        drop(upgraded);
+        integrity(&open(&path, false)?)?;
+        let backups = fs::read_dir(dir.path().join("backups"))?.collect::<io::Result<Vec<_>>>()?;
+        assert_eq!(backups.len(), 1);
+        let copy = read_only(&backups[0].path())?;
+        assert_eq!(version(&copy)?, 3);
+        assert!(
+            copy.prepare("SELECT 1 FROM boards WHERE domainId IS NULL")?
+                .exists([])?
+        );
+        assert!(
+            copy.prepare("SELECT 1 FROM domain_memories WHERE domainId='shared'")?
+                .exists([])?
+        );
+        Ok(())
+    }
+
+    #[test]
     fn upgrade_v2_keeps_channels_and_settings_and_rolls_back_a_failed_rebuild() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("office.sqlite");
@@ -401,13 +459,17 @@ mod tests {
         assert!(original.prepare("SELECT domainId FROM boards").is_err());
         original.execute_batch("DROP INDEX root_board_name")?;
         let upgraded = open(&path, false)?;
-        assert_eq!(version(&upgraded)?, 3);
+        assert_eq!(version(&upgraded)?, 4);
         assert!(
             upgraded
-                .prepare("SELECT 1 FROM boards WHERE domainId IS NULL AND id=?")?
+                .prepare("SELECT 1 FROM boards WHERE domainId IS NOT NULL AND id=?")?
                 .exists([snapshot["settings"]["boardId"].as_str().unwrap()])?
         );
-        assert!(!upgraded.prepare("SELECT 1 FROM domains")?.exists([])?);
+        assert!(
+            upgraded
+                .prepare("SELECT 1 FROM domains WHERE json_extract(settings,'$.share')=0")?
+                .exists([])?
+        );
         assert_eq!(queries::run(&upgraded, "r", &json!({}))?, snapshot);
         integrity(&upgraded)?;
         let backups = fs::read_dir(dir.path().join("backups"))?.collect::<io::Result<Vec<_>>>()?;
@@ -445,7 +507,9 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("office.sqlite");
         let db = open(&path, false)?;
-        db.execute_batch("DELETE FROM boards; DELETE FROM members; DELETE FROM projects")?;
+        db.execute_batch(
+            "DELETE FROM boards; DELETE FROM domains; DELETE FROM members; DELETE FROM projects",
+        )?;
         drop(db);
         let db = open(&path, true)?;
         assert!(!db.prepare("SELECT 1 FROM projects")?.exists([])?);

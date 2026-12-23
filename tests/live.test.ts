@@ -177,7 +177,7 @@ test('도메인 개발 승인 대기 중 이동·지식 등록을 차단하고 �
       version: project.version,
     });
   assert.throws(
-    () => configure({ op: 'move', boardId: input.boardId, targetId: null }),
+    () => configure({ op: 'move', boardId: input.boardId, targetId: project.domains![0].id }),
     /승인 대기/,
   );
   assert.throws(
@@ -841,7 +841,10 @@ test('도메인 지침과 허용 자료, 관련 지식은 기술이사·직원·
   assert.match(result.events.at(-1)!.report!.summary, /도메인 맥락 반영 · 관련 지식 3건/);
   assert.doesNotMatch(JSON.stringify(result.settings), /호환 유지|취소 합계 검산/);
   const queued = await create(project().version);
-  assert.throws(() => configure({ op: 'move', boardId, targetId: null }), /진행 중/);
+  assert.throws(
+    () => configure({ op: 'move', boardId, targetId: project().domains![0].id }),
+    /진행 중/,
+  );
   configure({ op: 'update', domainId, fields: { ...fields, share: false } });
   poll();
   await until(() => ['succeeded', 'failed'].includes(store.run(queued.runId!).status));

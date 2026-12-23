@@ -84,7 +84,10 @@ test('채널 프리셋과 개별 선택이 등록 후에도 미리 본 순서와
   for (const { label, channels } of channelPresets) {
     const input = { ...registration(label), presets: channels };
     const result = store.configure(label, 'create', undefined, input);
-    const { boards } = project(result.projectId);
+    const { boards, domains } = project(result.projectId);
+    assert.equal(domains?.length, 1);
+    assert.equal(domains[0].share, false);
+    assert.ok(boards.every((board) => board.domainId === domains[0].id));
     assert.deepEqual(
       boards.map(({ name, workflow, collaboration, icon }) => ({
         name,
@@ -192,7 +195,14 @@ test('맞춤 채널을 추가·정렬·보관하고 마지막 활성 메뉴를 �
     active: true,
     archived: false,
   };
-  const added = store.configure('add', 'boards', id, { ...extra, version: 1 });
+  assert.throws(() => store.configure('no-parent', 'boards', id, { ...extra, version: 1 }), {
+    statusCode: 422,
+  });
+  const added = store.configure('add', 'boards', id, {
+    ...extra,
+    domainId: general.domainId,
+    version: 1,
+  });
   const ids = [added.boardId!, development.id, general.id];
   store.configure('sort', 'order', id, { ids, version: added.version });
   const sorted = project(id);
@@ -208,7 +218,13 @@ test('맞춤 채널을 추가·정렬·보관하고 마지막 활성 메뉴를 �
   const archive = { ...editBoard(sorted.boards[0]), name: '제품 제안', archived: true };
   store.configure('archive', 'boards', id, { ...archive, version: sorted.version });
   assert.throws(
-    () => store.configure('duplicate', 'boards', id, { ...extra, name: archive.name, version: 4 }),
+    () =>
+      store.configure('duplicate', 'boards', id, {
+        ...extra,
+        domainId: general.domainId,
+        name: archive.name,
+        version: 4,
+      }),
     { statusCode: 409 },
   );
   assert.throws(() => store.create('archived', post(sorted.boards[0])), { statusCode: 409 });

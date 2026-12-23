@@ -75,9 +75,10 @@ test('v2 실사용 형식의 채널과 업무를 백업하고 중간 오류 시 
   assert.equal(db.prepare('SELECT id FROM boards').get()?.id, 'preserved');
   db.exec('DROP INDEX root_board_name');
   migrateWorkspace(db);
-  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 3);
-  assert.equal(db.prepare('SELECT domainId FROM boards').get()?.domainId, null);
-  assert.equal(db.prepare('SELECT id FROM domains').get(), undefined);
+  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 4);
+  const parent = db.prepare('SELECT * FROM domains').get()!;
+  assert.equal(db.prepare('SELECT domainId FROM boards').get()?.domainId, parent.id);
+  assert.equal(JSON.parse(String(parent.settings)).share, false);
   for (const table of [
     'posts',
     'runs',
@@ -95,6 +96,63 @@ test('v2 실사용 형식의 채널과 업무를 백업하고 중간 오류 시 
   assert.throws(() => db.exec("UPDATE runs SET settings='{}'"), /fixed snapshot/);
   assert.throws(() => db.exec("UPDATE posts SET boardId='other'"), /fixed scope/);
   assert.equal(db.prepare('PRAGMA foreign_key_check').get(), undefined);
+  assert.equal(await backupLegacy(path), null);
+});
+
+test('v3 직속 채널과 보관 채널을 새 비공개 도메인에 묶고 기존 공유 범위·업무 이력을 보존한다', async (t) => {
+  const { path, open } = fixture(t);
+  const db = open();
+  populate(db);
+  db.exec(readFileSync(new URL('../apps/native/src/migrate_v2.sql', import.meta.url), 'utf8'));
+  db.exec(`INSERT INTO boards(id,projectId,name,position,icon,workflow,collaboration)
+    VALUES('active','p','일반 업무',0,'folder','general','보고'),
+    ('archived','p','오래된 업무',1,'folder','general','보고');
+    UPDATE boards SET archived=1 WHERE id='archived';
+    UPDATE posts SET boardId='active';
+    UPDATE runs SET settings='{"boardId":"active"}';`);
+  db.exec('BEGIN IMMEDIATE');
+  db.exec(readFileSync(new URL('../packages/contracts/migrate-v3.sql', import.meta.url), 'utf8'));
+  db.exec('COMMIT');
+  db.exec(`INSERT INTO domains VALUES ('shared','p','기본',0,0,'{"share":true}');
+    INSERT INTO domain_memories(id,domainId,text,updatedAt) VALUES ('m','shared','업무 지식','t1');
+    INSERT INTO boards(id,projectId,domainId,name,position,icon,workflow,collaboration)
+    VALUES('owned','p','shared','일반 업무',2,'folder','general','보고');`);
+  const backup = await backupLegacy(path);
+  assert.ok(backup?.includes('office-v3-'));
+  const copy = open(backup!);
+  assert.equal(copy.prepare("SELECT domainId FROM boards WHERE id='active'").get()!.domainId, null);
+  db.exec('CREATE TRIGGER require_board_domain BEFORE INSERT ON boards BEGIN SELECT 1; END');
+  assert.throws(() => migrateWorkspace(db), /require_board_domain/);
+  assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 3);
+  assert.equal(db.prepare('SELECT count(*) n FROM domains').get()?.n, 1);
+  db.exec('DROP TRIGGER require_board_domain');
+  migrateWorkspace(db);
+  migrateWorkspace(db);
+  const parents = db.prepare('SELECT * FROM domains ORDER BY position').all();
+  assert.equal(parents.length, 2);
+  assert.deepEqual(parents[0], copy.prepare('SELECT * FROM domains').get());
+  assert.equal(JSON.parse(String(parents[1].settings)).share, false);
+  assert.deepEqual(
+    db
+      .prepare('SELECT domainId FROM boards ORDER BY position')
+      .all()
+      .map((b) => b.domainId),
+    [parents[1].id, parents[1].id, 'shared'],
+  );
+  for (const table of ['posts', 'comments', 'runs', 'events', 'domain_memories', 'projects']) {
+    const sql = 'SELECT rowid,* FROM ' + table + ' ORDER BY rowid';
+    assert.deepEqual(db.prepare(sql).all(), copy.prepare(sql).all());
+  }
+  const sql = 'SELECT rowid,id,projectId,name,position,archived FROM boards ORDER BY rowid';
+  assert.deepEqual(db.prepare(sql).all(), copy.prepare(sql).all());
+  assert.throws(() => db.exec('UPDATE boards SET domainId=NULL'), /missing board domain/);
+  assert.throws(
+    () =>
+      db.exec(
+        "INSERT INTO boards(id,projectId,name,position,icon,workflow,collaboration) VALUES('bad','p','오류',4,'folder','general','')",
+      ),
+    /missing board domain/,
+  );
   assert.equal(await backupLegacy(path), null);
 });
 

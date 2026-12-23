@@ -9,7 +9,12 @@ import {
 } from '../../packages/contracts/index.ts';
 import { defaultTeam } from '../../packages/contracts/team.ts';
 
-export function initializeWorkspace(db: DatabaseSync, id: string, workflows: Workflow[]) {
+export function initializeWorkspace(
+  db: DatabaseSync,
+  id: string,
+  workflows: Workflow[],
+  legacy = false,
+) {
   const member = db.prepare('INSERT INTO members(id,projectId,role,profile) VALUES(?,?,?,?)');
   for (const [role, profile] of Object.entries(defaultTeam)) {
     member.run(
@@ -24,12 +29,20 @@ export function initializeWorkspace(db: DatabaseSync, id: string, workflows: Wor
       }),
     );
   }
+  // During v0 -> v2 the domain table doesn't exist yet. v4 attaches its channels.
+  const parent = legacy ? [] : [randomUUID()];
+  if (!legacy)
+    db.prepare(
+      readFileSync(new URL('../../packages/contracts/default-domain.sql', import.meta.url), 'utf8'),
+    ).run(parent[0], id);
   const add = db.prepare(
-    'INSERT INTO boards(id,projectId,name,position,icon,workflow,collaboration) VALUES(?,?,?,?,?,?,?)',
+    legacy
+      ? 'INSERT INTO boards(id,projectId,name,position,icon,workflow,collaboration) VALUES(?,?,?,?,?,?,?)'
+      : 'INSERT INTO boards(id,projectId,name,position,icon,workflow,collaboration,domainId) VALUES(?,?,?,?,?,?,?,?)',
   );
   workflows.forEach((flow, i) => {
     const p = presets[flow];
-    add.run(randomUUID(), id, p.name, i, p.icon, flow, p.collaboration);
+    add.run(randomUUID(), id, p.name, i, p.icon, flow, p.collaboration, ...parent);
   });
 }
 export function roster(db: DatabaseSync, id?: string): Member[] {
@@ -53,12 +66,21 @@ export function migrateWorkspace(db: DatabaseSync) {
     return;
   }
   const v = db.prepare('PRAGMA user_version').get()!.user_version;
-  if (v === 3) return;
-  if (v === 0) migrateLegacy(db);
-  else if (v !== 2) throw new Error('이 앱에서 지원하지 않는 저장 형식입니다.');
-  db.exec(
-    readFileSync(new URL('../../packages/contracts/migrate-v3.sql', import.meta.url), 'utf8'),
+  const routes = readFileSync(
+    new URL('../../packages/contracts/task-routes.sql', import.meta.url),
+    'utf8',
   );
+  if (v === 4) return db.exec(routes);
+  if (v === 0) migrateLegacy(db);
+  else if (v !== 2 && v !== 3) throw new Error('이 앱에서 지원하지 않는 저장 형식입니다.');
+  if (v !== 3)
+    db.exec(
+      readFileSync(new URL('../../packages/contracts/migrate-v3.sql', import.meta.url), 'utf8'),
+    );
+  db.exec(
+    readFileSync(new URL('../../packages/contracts/migrate-v4.sql', import.meta.url), 'utf8'),
+  );
+  db.exec(routes);
   if (db.prepare('PRAGMA foreign_key_check').get())
     throw new Error('기존 채널과 업무의 연결을 확인할 수 없습니다.');
 }
@@ -113,7 +135,7 @@ function migrateLegacy(db: DatabaseSync) {
   const colors = ['#4f46e5', '#008674', '#bf6312'];
   for (const [i, row] of db.prepare('SELECT id FROM projects ORDER BY rowid').all().entries()) {
     const id = String(row.id);
-    initializeWorkspace(db, id, Object.keys(presets) as Workflow[]);
+    initializeWorkspace(db, id, Object.keys(presets) as Workflow[], true);
     db.prepare('UPDATE projects SET color=? WHERE id=?').run(colors[i % colors.length], id);
     const board = db
       .prepare('SELECT id,name FROM boards WHERE projectId=? AND position=0')

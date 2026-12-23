@@ -20,7 +20,7 @@ test('표시 순서만 바꿀 때는 동시 수정 버전만 증가하고 실행
   }).domainId!;
   const boardId = project().boards[0].id;
   const revision = version();
-  change({ op: 'move', boardId, targetId: null });
+  change({ op: 'move', boardId, targetId: project().boards[0].domainId });
   change({
     op: 'order',
     ids: project()
@@ -136,7 +136,9 @@ test('개별 업무 삭제는 모든 차수와 첨부·연결 지식만 정리�
       name,
     );
   assert.deepEqual(
-    project().domains![0].memories.map((m) => m.text),
+    project()
+      .domains!.find((d) => d.id === domainId)!
+      .memories.map((m) => m.text),
     ['직접 작성'],
   );
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM project_commands').all()).includes(postId));
@@ -153,7 +155,7 @@ test('일괄 생성·관련 도메인·프리셋을 한 번만 저장하고 누�
       { name: '회원', presets: [] },
     ],
   };
-  assert.deepEqual(project().domains, []);
+  assert.equal(project().domains?.length, 1);
   assert.throws(() => change({ op: 'create', items: [input.items[0]] }), { statusCode: 404 });
   assert.throws(() => change({ op: 'create', items: [{ name: 'API' }, { name: 'api' }] }), {
     statusCode: 409,
@@ -172,18 +174,18 @@ test('일괄 생성·관련 도메인·프리셋을 한 번만 저장하고 누�
     store.changes(cursor).map((c) => c.kind),
     ['project.changed'],
   );
-  const [survey, member] = project().domains!;
+  const [base, survey, member] = project().domains!;
   assert.equal(survey.id, saved.domainId);
   assert.equal(survey.share, false);
   assert.deepEqual(survey.paths, ['src/survey']);
   assert.deepEqual(survey.relatedIds, [member.id]);
   assert.deepEqual(
     project()
-      .boards.filter((b) => b.domainId)
+      .boards.filter((b) => b.domainId !== base.id)
       .map((b) => b.workflow),
     ['general'],
   );
-  change({ op: 'order', ids: [member.id, survey.id] });
+  change({ op: 'order', ids: [member.id, survey.id, base.id] });
   assert.throws(() => change({ op: 'order', ids: [member.id] }), { statusCode: 422 });
   assert.throws(
     () =>
@@ -220,9 +222,9 @@ test('같은 부모의 이름만 중복을 막고 이동·삭제 시 기존 채�
       { name: '자재', presets: [] },
     ],
   });
-  const [survey, board, material] = project().domains!;
+  const [base, survey, board, material] = project().domains!;
   const [general, analysis] = project().boards.filter((b) => b.domainId === survey.id);
-  const root = project().boards.find((b) => !b.domainId)!;
+  const root = project().boards.find((b) => b.domainId === base.id)!;
   const work = create(general.id);
   const move = { op: 'move', boardId: general.id, targetId: material.id };
   assert.throws(() => change(move), { statusCode: 409 });
@@ -240,7 +242,8 @@ test('같은 부모의 이름만 중복을 막고 이동·삭제 시 기존 채�
   assert.throws(() => store.list({ ...scope, boardId: root.id }), { statusCode: 404 });
   assert.throws(() => store.list({ domainId: survey.id }), { statusCode: 422 });
   assert.throws(() => change({ ...move, targetId: board.id }), { statusCode: 409 });
-  assert.throws(() => change({ ...move, targetId: null }), { statusCode: 409 });
+  assert.throws(() => change({ ...move, targetId: base.id }), { statusCode: 409 });
+  assert.throws(() => change({ ...move, targetId: null }), { statusCode: 422 });
   assert.throws(() => change({ ...move, beforeId: root.id }), { statusCode: 404 });
   change({ op: 'move', boardId: analysis.id, targetId: survey.id, beforeId: general.id });
   assert.deepEqual(
@@ -268,9 +271,10 @@ test('같은 부모의 이름만 중복을 막고 이동·삭제 시 기존 채�
   assert.throws(() => change({ ...remove, confirmName: '실수' }), { statusCode: 422 });
   assert.throws(() => change({ ...remove, targetId: board.id }), { statusCode: 409 });
   assert.equal(project().boards.find((b) => b.id === analysis.id)!.domainId, survey.id);
+  assert.throws(() => change({ ...remove, targetId: null }), { statusCode: 422 });
   change(remove);
-  assert.equal(project().domains!.length, 2);
-  assert.deepEqual(project().domains![0].relatedIds, []);
+  assert.equal(project().domains!.length, 3);
+  assert.deepEqual(project().domains!.find((d) => d.id === board.id)!.relatedIds, []);
   assert.deepEqual(
     project()
       .boards.filter((b) => b.domainId === material.id)
@@ -305,7 +309,8 @@ test('다른 프로젝트의 채널·도메인·지식 연결과 보관된 도�
       ...(boardId ? { boardId } : {}),
     });
   const boardId = add(own).boardId!;
-  add(null);
+  assert.throws(() => add(null), { statusCode: 422 });
+  add(project().domains![0].id);
   assert.throws(() => add(own), { statusCode: 409 });
   assert.throws(() => add(null, boardId), { statusCode: 409 });
   assert.throws(() => add(other), { statusCode: 404 });
@@ -325,16 +330,16 @@ test('다른 프로젝트의 채널·도메인·지식 연결과 보관된 도�
   assert.throws(() => add(own), { statusCode: 409 });
   assert.throws(() => change({ op: 'move', boardId, targetId: null }), { statusCode: 409 });
   change({ op: 'archive', domainId: own, archived: false });
-  const root = project().boards.find((b) => !b.domainId && b.workflow === 'bug')!;
+  const root = project().boards.find((b) => b.workflow === 'bug')!;
   change({ op: 'move', boardId: root.id, targetId: own });
-  change({ op: 'move', boardId: root.id, targetId: null });
-  assert.equal(project().boards.find((b) => b.id === root.id)!.domainId, null);
+  change({ op: 'move', boardId: root.id, targetId: root.domainId });
+  assert.equal(project().boards.find((b) => b.id === root.id)!.domainId, root.domainId);
 });
 
 test('근거 보고와 모의 실행 표시를 유지하고 오래된 지식은 재검토 대상으로 구분한다', (t) => {
   const { store, project, change, create, finish, db } = fixture(t);
   change({ op: 'create', items: [{ name: '설문' }, { name: '사용자', presets: [] }] });
-  const [a, b] = project().domains!;
+  const [, a, b] = project().domains!;
   const boardId = project().boards.find((b) => b.domainId === a.id)!.id;
   const work = create(boardId);
   const save = {
@@ -349,7 +354,7 @@ test('근거 보고와 모의 실행 표시를 유지하고 오래된 지식은 
   assert.throws(() => change({ ...save, domainId: b.id }), { statusCode: 409 });
   change(save);
   assert.throws(() => change(save), { statusCode: 409 });
-  const memory = () => project().domains![0].memories[0];
+  const memory = () => project().domains!.find((d) => d.id === a.id)!.memories[0];
   assert.equal(memory().title, '업무 예시');
   assert.equal(memory().synthetic, true);
   assert.equal(memory().stale, false);

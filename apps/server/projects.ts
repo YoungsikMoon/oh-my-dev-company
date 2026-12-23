@@ -210,7 +210,8 @@ function boardSave(db: DatabaseSync, id: string, b: Record<string, unknown>) {
         : str(b.domainId);
   if (existing && existing.domainId !== domainId)
     conflict('채널 위치는 이동 메뉴에서 변경해 주세요.');
-  if (domainId) requireDomain(db, id, domainId);
+  if (!domainId) reject('채널이 속할 도메인을 선택해 주세요.');
+  requireDomain(db, id, domainId);
   if (
     db
       .prepare('SELECT 1 FROM boards WHERE projectId=? AND name=? AND id<>? AND domainId IS ?')
@@ -442,8 +443,8 @@ export function activeBoard(db: DatabaseSync, projectId: string, boardId?: strin
   const board = db
     .prepare(
       `SELECT b.id,b.domainId,b.name,b.workflow,b.collaboration,b.active,b.archived,
-      (p.archived OR coalesce(d.archived,0)) AS inactive,p.folder FROM boards b
- JOIN projects p ON b.projectId=p.id LEFT JOIN domains d ON d.id=b.domainId
+      d.name AS domainName,(p.archived OR d.archived) AS inactive,p.folder FROM boards b
+ JOIN projects p ON b.projectId=p.id JOIN domains d ON d.id=b.domainId AND d.projectId=p.id
  WHERE p.id=? AND ${boardId !== undefined ? 'b.id=?' : 'b.position=0'}`,
     )
     .get(projectId, ...(boardId !== undefined ? [boardId] : []));
@@ -464,6 +465,12 @@ export function snapshot(
   return {
     boardId: String(board.id),
     boardName: String(board.name),
+    route: {
+      domainId: String(board.domainId),
+      domainName: String(board.domainName),
+      boardId: String(board.id),
+      boardName: String(board.name),
+    },
     workflow: flow,
     collaboration:
       flow === board.workflow ? String(board.collaboration) : presets[flow].collaboration,

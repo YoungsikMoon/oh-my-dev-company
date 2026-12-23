@@ -290,7 +290,7 @@ test(
     const created = await request(path, command, 200, 'native-domain');
     assert.deepEqual(await request(path, command, 200, 'native-domain'), created);
     await request(path, command, 409);
-    const [survey, member] = (await get()).domains!;
+    const [base, survey, member] = (await get()).domains!;
     assert.equal(survey.id, created.domainId);
     assert.equal(survey.share, false);
     assert.deepEqual(survey.memories, []);
@@ -320,6 +320,7 @@ test(
       domainId: survey.id,
       version: moved.version,
     };
+    await request('/projects/p-demo/boards', { ...add, domainId: null }, 422);
     const extra = await request('/projects/p-demo/boards', add);
     await request('/projects/p-demo/boards', { ...add, version: extra.version }, 409);
     await request('/projects/p-tools/boards', { ...add, version: 1 }, 404);
@@ -329,7 +330,7 @@ test(
       domainId: survey.id,
       text: '검증한 정보',
     });
-    const memories = (await get()).domains![0].memories;
+    const memories = (await get()).domains!.find((d) => d.id === survey.id)!.memories;
     assert.ok(Array.isArray(memories));
     assert.equal(memories[0].text, '검증한 정보');
     assert.equal(memories[0].stale, false);
@@ -346,11 +347,11 @@ test(
     await request(path, {
       op: 'delete',
       domainId: survey.id,
-      targetId: null,
+      targetId: base.id,
       confirmName: survey.name,
       version: restored.version,
     });
-    assert.equal((await get()).boards.find((b) => b.id === boardId)!.domainId, null);
+    assert.equal((await get()).boards.find((b) => b.id === boardId)!.domainId, base.id);
     assert.deepEqual(await request('/runs/r1'), sample);
     await request('/runs/r1' + scope, undefined, 404);
   },

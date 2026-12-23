@@ -101,6 +101,7 @@ function relocate(
   targetId: string | null,
   beforeId?: string,
 ) {
+  if (moving.length && !targetId) reject('채널을 옮길 도메인을 선택해 주세요.');
   if (targetId) requireDomain(db, projectId, targetId);
   const all = db
     .prepare('SELECT id,domainId,name FROM boards WHERE projectId=? ORDER BY position')

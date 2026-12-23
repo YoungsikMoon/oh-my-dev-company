@@ -49,7 +49,7 @@ test('도메인 설정 API를 재전송하고 새 업무·회차·이벤트를 �
   const saved = await post(path, 'create-group', payload, 200);
   assert.deepEqual(await post(path, 'create-group', payload, 200), saved);
   const project = store.projects().find((p) => p.id === 'p-tools')!;
-  const domainId = project.domains![0].id;
+  const domainId = project.domains!.find((domain) => domain.name === '회원')!.id;
   const boardId = project.boards.find((b) => b.domainId === domainId)!.id;
   const created = await post('/posts', 'scoped-task', { ...input, boardId });
   const scope = '?projectId=p-tools&domainId=' + domainId;

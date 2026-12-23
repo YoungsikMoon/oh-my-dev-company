@@ -58,7 +58,14 @@ function verify(source: DatabaseSync, path: string) {
       'commands',
       'sqlite_sequence',
       'sqlite_schema',
-      ...(version === 2 ? ['members', 'boards', 'project_commands'] : []),
+      'members',
+      'boards',
+      'project_commands',
+      'domains',
+      'domain_memories',
+      'task_routes',
+      'github_settings',
+      'github_runs',
       'ai_global',
       'ai_profiles',
       'ai_tool_contents',
@@ -93,8 +100,9 @@ export async function backupLegacy(path: string): Promise<string | null> {
   try {
     source.exec('PRAGMA trusted_schema=OFF; BEGIN');
     const version = source.prepare('PRAGMA user_version').get()!.user_version;
-    if (version === 3) return null;
-    if (version !== 0 && version !== 2) throw new Error('이 앱에서 지원하지 않는 저장 형식입니다.');
+    if (version === 4) return null;
+    if (version !== 0 && version !== 2 && version !== 3)
+      throw new Error('이 앱에서 지원하지 않는 저장 형식입니다.');
     const revision = source.prepare('PRAGMA data_version');
     const before = revision.get()!.data_version;
     checkIntegrity(source);

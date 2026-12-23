@@ -91,7 +91,7 @@ fn project_color(body: &Value) -> Result<&str> {
 }
 
 // Roles are stable across projects. Employee IDs and editable profiles are not shared.
-pub fn initialize(db: &Connection, id: &str, types: &[&str]) -> Result<()> {
+pub fn initialize(db: &Connection, id: &str, types: &[&str], parent: Option<&str>) -> Result<()> {
     let team = crate::CONTRACT["defaultTeam"]
         .as_object()
         .expect("generated team profiles");
@@ -104,20 +104,28 @@ pub fn initialize(db: &Connection, id: &str, types: &[&str]) -> Result<()> {
         profile["active"] = true.into();
         member.execute(params![uuid(), id, role, profile.to_string()])?;
     }
-    let mut board = db.prepare(
+    let mut board = db.prepare(if let Some(parent) = parent {
+        db.execute(include_str!("../../../packages/contracts/default-domain.sql"), [parent, id])?;
+        "INSERT INTO boards(id,projectId,name,position,icon,workflow,collaboration,domainId) VALUES(?,?,?,?,?,?,?,?)"
+    } else {
+        // The legacy v0 -> v2 step precedes domains. v4 assigns these channels.
         "INSERT INTO boards(id,projectId,name,position,icon,workflow,collaboration) VALUES(?,?,?,?,?,?,?)"
-    )?;
+    })?;
+    let count = board.parameter_count();
     for (index, &flow) in types.iter().enumerate() {
         let preset = &presets()[flow];
-        board.execute(params![
-            uuid(),
-            id,
-            preset["name"].as_str(),
-            index as i64,
-            preset["icon"].as_str(),
-            flow,
-            preset["collaboration"].as_str()
-        ])?;
+        board.execute(
+            &params![
+                uuid(),
+                id,
+                preset["name"].as_str(),
+                index as i64,
+                preset["icon"].as_str(),
+                flow,
+                preset["collaboration"].as_str(),
+                parent
+            ][..count],
+        )?;
     }
     Ok(())
 }
@@ -211,14 +219,14 @@ pub fn list(db: &Connection) -> Result<Value> {
 pub fn active_board(db: &Connection, project_id: &str, board_id: Option<&str>) -> Result<Value> {
     let board = db.query_row(
         "SELECT b.id,b.domainId,b.name,b.workflow,b.collaboration,b.active,b.archived,
-         (p.archived OR coalesce(d.archived,0)) AS inactive,p.folder
+         d.name AS domainName,(p.archived OR d.archived) AS inactive,p.folder
          FROM boards b JOIN projects p ON b.projectId=p.id
-         LEFT JOIN domains d ON d.id=b.domainId
+         JOIN domains d ON d.id=b.domainId AND d.projectId=p.id
          WHERE p.id=?1 AND (b.id=?2 OR (?2 IS NULL AND b.position=0))",
         params![project_id, board_id],
         |r| Ok(json!({
             "id":r.get::<_,String>("id")?, "name":r.get::<_,String>("name")?,
-            "domainId":r.get::<_,Option<String>>("domainId")?,
+            "domainId":r.get::<_,String>("domainId")?, "domainName":r.get::<_,String>("domainName")?,
             "workflow":r.get::<_,String>("workflow")?, "collaboration":r.get::<_,String>("collaboration")?,
             "active":r.get::<_,i64>("active")?, "archived":r.get::<_,i64>("archived")?,
             "inactive":r.get::<_,i64>("inactive")?, "folder":r.get::<_,Option<String>>("folder")?
@@ -256,6 +264,7 @@ pub fn snapshot(
     active.retain(|member| member["active"] == true);
     Ok(json!({
         "boardId":board["id"], "boardName":board["name"], "workflow":flow, "collaboration":collaboration,
+        "route":{"domainId":board["domainId"],"domainName":board["domainName"],"boardId":board["id"],"boardName":board["name"]},
         "criteria":input["criteria"].as_str().unwrap_or_default(),
         "restrictions":input["restrictions"].as_str().unwrap_or_default(), "members":active
     }))
@@ -363,18 +372,17 @@ fn save_board(db: &Connection, id: &str, b: &Value) -> Result<String> {
     if existing.is_some() && prior.as_deref() != domain_id {
         return Err(conflict("채널 위치는 이동 메뉴에서 변경해 주세요."));
     }
-    if let Some(domain_id) = domain_id {
-        let archived: bool = db
-            .query_row(
-                "SELECT archived FROM domains WHERE projectId=? AND id=?",
-                [id, domain_id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or_else(missing)?;
-        if archived {
-            return Err(conflict("보관된 도메인입니다. 복원한 뒤 변경해 주세요."));
-        }
+    let domain_id = domain_id.ok_or_else(|| invalid("채널이 속할 도메인을 선택해 주세요."))?;
+    let domain_archived: bool = db
+        .query_row(
+            "SELECT archived FROM domains WHERE projectId=? AND id=?",
+            [id, domain_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(missing)?;
+    if domain_archived {
+        return Err(conflict("보관된 도메인입니다. 복원한 뒤 변경해 주세요."));
     }
     if db
         .prepare("SELECT 1 FROM boards WHERE projectId=? AND name=? AND id<>? AND domainId IS ?")?
@@ -510,7 +518,7 @@ fn create(db: &Connection, id: &str, b: &Value, folder: Option<&Value>) -> Resul
         "INSERT INTO projects(id,name,description,folder,icon,color) VALUES(?,?,?,?,?,?)",
         params![id, name, description, folder.to_string(), icon, color],
     )?;
-    initialize(db, id, &types)?;
+    initialize(db, id, &types, Some(&uuid()))?;
     Ok(json!({"projectId":id,"version":1}))
 }
 
@@ -802,6 +810,10 @@ mod tests {
         let second = &p["boards"][1]["id"];
         assert!(active_board(&db, &id, None).is_err());
         let before = snapshot(&db, &id, first.as_str(), &json!({}))?;
+        assert_eq!(p["domains"][0]["share"], false);
+        assert_eq!(p["boards"][0]["domainId"], p["domains"][0]["id"]);
+        assert_eq!(before["route"]["domainId"], p["domains"][0]["id"]);
+        assert_eq!(before["route"]["boardId"], *first);
         let duplicate = json!({"ids":[first,first],"version":1});
         assert!(configure(&mut db, "order", "order", Some(&id), &duplicate, None).is_err());
         let reorder = json!({"ids":[second,first],"version":1});
