@@ -1,0 +1,89 @@
+.om-report .om-body:has(.om-changes, .om-changes-note) {
+  flex: 1;
+}
+.om-changes,
+.om-changes-note {
+  max-width: 736px;
+  margin-top: 12px;
+  font-size: 13px;
+}
+.om-changes {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.om-changes-heading,
+.om-changes-note,
+.om-changes-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.om-changes-heading {
+  background: var(--soft);
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.om-changes-heading > svg,
+.om-changes-note,
+.om-changes-status {
+  color: var(--muted);
+}
+.om-changes-note .rd-note {
+  margin: 0;
+}
+.om-changes-status {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.om-changes-heading .outline,
+.om-changes-note .outline {
+  min-height: 30px;
+  margin-left: auto;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.om-changes .om-changes-file,
+.om-changes .om-changes-more {
+  width: 100%;
+  min-height: 34px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 6px 12px;
+  text-align: start;
+}
+.om-changes-file bdi {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.om-changes-file:hover bdi {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.om-changes-more {
+  background: var(--soft);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-weight: 600;
+}
+.om-changes-more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.om-changes button:hover {
+  background: var(--hover);
+}
+.om-changes button:focus-visible {
+  outline-offset: -2px;
+}
+@container (max-width: 540px) {
+  .om-changes-heading > svg {
+    display: none;
+  }
+  .om-changes .om-changes-file,
+  .om-changes .om-changes-more {
+    min-height: 42px;
+  }
+}

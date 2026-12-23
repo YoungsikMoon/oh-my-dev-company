@@ -1,0 +1,52 @@
+.sr-frames {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+.sr-frames figure {
+  margin: 0;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.sr-frames img {
+  width: 100%;
+  display: block;
+  object-fit: contain;
+  aspect-ratio: 16/10;
+}
+.sr-zoom {
+  position: relative;
+  width: 100%;
+  display: block;
+}
+.sr-zoom:focus-visible {
+  outline-offset: -2px;
+}
+.sr-zoom svg {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 5px;
+  padding: 2px;
+}
+.sr-frames figure.sr-enlarged {
+  grid-column: 1/-1;
+}
+.sr-enlarged img {
+  aspect-ratio: auto;
+  max-height: 62vh;
+}
+.sr-frames figcaption {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  min-height: 31px;
+  padding-inline: 8px 3px;
+}

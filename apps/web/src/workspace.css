@@ -1,0 +1,307 @@
+.site {
+  padding-left: 12px;
+}
+.site .brand {
+  width: auto;
+  padding: 0 26px 0 3px;
+  flex-shrink: 0;
+}
+.site .live {
+  margin-left: auto;
+}
+.site .crumb {
+  min-width: 0;
+  white-space: nowrap;
+}
+.crumb button,
+.crumb b,
+.tree-name b,
+.tree-children button > span:first-of-type,
+.project-info > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crumb button:hover {
+  text-decoration: underline;
+}
+.nav-mobile,
+.office-nav button.close-nav {
+  display: none;
+}
+.site .demo {
+  white-space: nowrap;
+}
+.office-nav {
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  color: light-dark(#46566c, #d2d5e2);
+  font-size: 13px;
+}
+.office-nav button,
+.nav-caption,
+.nav-footer,
+.tree-title,
+.tree-name i,
+.tree-children em,
+.project-path {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.office-nav button,
+.tree-title {
+  border-radius: 6px;
+  min-height: 34px;
+  text-align: left;
+}
+.office-nav > button,
+.tree-children button,
+.nav-caption {
+  padding: 0 11px;
+}
+.office-nav button:hover,
+.nav-desktop:hover,
+.tree-title:hover {
+  background: var(--hover);
+}
+.office-nav button[aria-current='page'],
+.tree-title:has([aria-current='page']) {
+  color: var(--accent);
+  background: var(--tint);
+  font-weight: 700;
+}
+.nav-caption {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  min-height: 29px;
+  margin-bottom: 4px;
+}
+.nav-caption span,
+.folder-filter span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.office-nav .badge {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent);
+  color: #fff;
+  padding: 1px 5px;
+  border-radius: 9px;
+}
+.rail-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--soft);
+}
+.rail-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ccd3df transparent;
+}
+.tree-separator {
+  margin: 15px 8px 12px;
+  border-top: 1px solid var(--line);
+}
+.favorites-hint {
+  margin: 0 11px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.tree-project {
+  position: relative;
+  margin-bottom: 3px;
+}
+.tree-grip {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tree-name[data-movable] {
+    cursor: grab;
+    user-select: none;
+  }
+  .tree-name[data-movable]:hover i > :first-child {
+    display: none;
+  }
+  .tree-name:hover .tree-grip {
+    display: block;
+    color: var(--muted);
+  }
+}
+.office-nav:has([data-dragging]) .tree-project,
+.office-nav:has([data-dragging]) .tree-project button {
+  cursor: grabbing;
+  user-select: none;
+}
+.tree-project[data-dragging] {
+  opacity: 0.55;
+}
+.tree-project[data-drop] > .tree-title {
+  background: var(--tint);
+  color: var(--accent);
+}
+.tree-project[data-drop]::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.tree-project[data-drop='before']::after {
+  top: -2px;
+}
+.tree-project[data-drop='after']::after {
+  bottom: -2px;
+}
+.tree-title {
+  gap: 0;
+  min-width: 0;
+}
+.tree-name {
+  min-width: 0;
+  flex: 1;
+}
+.tree-title.chosen .tree-name {
+  color: var(--accent);
+}
+.tree-expand,
+.tree-add-channel,
+.tree-more {
+  min-width: 28px;
+  color: var(--muted);
+  justify-content: center;
+}
+.tree-project :is(.tree-add-channel, .tree-more):hover {
+  background: var(--hover);
+  color: var(--accent);
+}
+.tree-children {
+  position: relative;
+  padding: 3px 0 4px 21px;
+}
+.tree-children:before {
+  position: absolute;
+  content: '';
+  top: 2px;
+  bottom: 10px;
+  left: 13px;
+  border-left: 1px solid var(--border);
+}
+.tree-children button {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+}
+.tree-children em {
+  font-size: 11px;
+  font-style: normal;
+  gap: 3px;
+  margin-left: auto;
+  color: var(--accent);
+}
+.tree-children em + .badge {
+  margin-left: 0;
+}
+.office-nav .add-project {
+  margin-left: auto;
+  gap: 3px;
+  padding: 0 5px;
+  min-height: 29px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.board-title,
+.board-intro,
+.policy-note,
+.project-info,
+.task-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.board-intro {
+  white-space: pre-wrap;
+  line-height: 1.6;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 7px 0 0;
+}
+.status-select {
+  padding: 8px 11px;
+  min-height: 37px;
+  font-size: 13px;
+}
+.project-info {
+  display: grid;
+  gap: 2px;
+  line-height: 1.4;
+}
+.project-info small {
+  font-size: 12px;
+}
+.grid .project {
+  min-width: 0;
+}
+.form-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.form-pair > label {
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+  min-width: 0;
+}
+.form-pair select {
+  width: 100%;
+  font-weight: 400;
+}
+.form-pair .mode button {
+  min-width: 0;
+  margin-right: 4px;
+  min-height: 39px;
+}
+.policy-note {
+  margin-top: -10px;
+  white-space: pre-wrap;
+}
+.new-task summary {
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+.new-task details label {
+  margin-top: 12px;
+}
+.composer .form-pair {
+  margin: 6px 0 10px;
+  max-width: 630px;
+  align-items: start;
+}
+.task-note {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.task-note b {
+  color: var(--muted);
+  margin-right: 8px;
+}
+@media (max-width: 660px) {
+  .form-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

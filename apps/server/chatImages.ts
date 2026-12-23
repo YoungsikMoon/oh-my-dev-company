@@ -1,0 +1,41 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import { checkedImages } from './codex.ts';
+import { reject } from './projects.ts';
+
+export function chatImages(value: unknown) {
+  if (!Array.isArray(value) || !value.length) reject('첨부할 이미지를 선택하세요.');
+  try {
+    return checkedImages(value);
+  } catch {
+    return reject('첨부 이미지를 확인하세요. JPEG 최대 6장, 전체 2 MiB까지 가능합니다.');
+  }
+}
+
+// Store chat images outside message bodies, search, tool logs and replay payloads.
+// A local comment or instruction claims its upload in the same transaction.
+// AI answers can save the owner's attachments directly without staging.
+export function saveImages(db: DatabaseSync, postId: string, images: string[], commentId?: string) {
+  const id = randomUUID();
+  db.prepare(
+    'INSERT INTO chat_images(id,postId,commentId,imageCount,images,expiresAt) VALUES(?,?,?,?,?,?)',
+  ).run(
+    id,
+    postId,
+    commentId ?? null,
+    images.length,
+    JSON.stringify(images),
+    commentId ? null : Date.now() + 15 * 60_000,
+  );
+  return { id };
+}
+export function claimImages(db: DatabaseSync, postId: string, commentId: string, id?: string) {
+  if (id === undefined) return;
+  const result = db
+    .prepare(
+      'UPDATE chat_images SET commentId=?,expiresAt=NULL WHERE postId=? AND id=? AND commentId IS NULL AND expiresAt>?',
+    )
+    .run(commentId, postId, id, Date.now());
+  if (!result.changes)
+    reject('첨부 이미지가 만료되었거나 다른 대화에 속합니다. 이미지를 다시 첨부하세요.', 409);
+}

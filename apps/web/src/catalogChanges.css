@@ -1,0 +1,75 @@
+.catalog-history {
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.catalog-history.review,
+.catalog-history.ambiguous {
+  border-color: color-mix(in srgb, var(--warning) 34%, var(--line));
+}
+.ai-settings .catalog-history > summary {
+  font-size: 13px;
+  width: 100%;
+  color: var(--warning);
+}
+.ai-settings .catalog-history.retained > summary {
+  color: var(--success);
+}
+.catalog-history > p,
+.catalog-history-side p {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.catalog-history > p,
+.catalog-history small,
+.catalog-history-side small {
+  color: var(--muted);
+}
+.catalog-history .catalog-tool-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+}
+.catalog-history .catalog-tool-line > div {
+  flex: 1 1 205px;
+  min-width: 0;
+}
+.catalog-history .catalog-tool-line > div > small {
+  display: block;
+  margin-top: 3px;
+}
+.catalog-history .catalog-tool-line :is(button, summary) {
+  white-space: normal;
+  font-size: 12px;
+}
+.catalog-history code {
+  font-size: 12px;
+  user-select: text;
+}
+.catalog-history-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+}
+.catalog-history-side {
+  padding: 14px;
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+.catalog-history-side:last-child {
+  background: var(--tint);
+}
+.catalog-history-side strong {
+  display: block;
+  margin-block: 4px 8px;
+}

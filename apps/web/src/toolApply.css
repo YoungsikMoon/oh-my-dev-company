@@ -1,0 +1,62 @@
+.tool-apply .MuiDialogTitle-root {
+  font-size: 18px;
+  font-weight: 700;
+}
+.tool-apply fieldset {
+  gap: 14px;
+}
+.tool-apply h3 {
+  margin: 0;
+  font-size: 15px;
+  scroll-margin-block-start: 12px;
+}
+.tool-target {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.tool-target strong {
+  font-size: 15px;
+}
+.tool-target small,
+.tool-target p,
+.tool-scope dt {
+  color: var(--muted);
+}
+.tool-apply .tool-scope {
+  display: grid;
+  grid-template-columns: minmax(95px, 40%) 1fr;
+  gap: 8px 16px;
+}
+.tool-scope dd {
+  margin: 0;
+  font-weight: 600;
+}
+.tool-apply .ai-check {
+  padding: 8px 0;
+}
+.tool-apply :is(.problem, .tool-progress) {
+  margin: 0 24px 12px;
+  max-height: 24vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.tool-apply .problem .link {
+  display: block;
+}
+.tool-apply .mg-footer {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+@media (max-width: 520px) {
+  .tool-apply .MuiDialogTitle-root,
+  .tool-apply .MuiDialogContent-root {
+    padding-inline: 16px;
+  }
+  .tool-apply :is(.problem, .tool-progress) {
+    margin-inline: 16px;
+  }
+}

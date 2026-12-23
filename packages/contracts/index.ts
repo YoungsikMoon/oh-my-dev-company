@@ -1,0 +1,327 @@
+import type { Domain } from './domains.ts';
+export type { Domain, DomainFields, DomainMemory, DomainDraft, DomainCommand } from './domains.ts';
+export type Mode = 'analysis' | 'development';
+export const presets = {
+  general: {
+    name: '일반 업무',
+    icon: 'list',
+    collaboration: '기술이사 배정 → 담당자 수행 → 검토와 보고',
+  },
+  development: {
+    name: '기능 개발',
+    icon: 'code',
+    collaboration: '기획·설계 → 개발 → 품질 검증 → 보고',
+  },
+  bug: { name: '결함 관리', icon: 'bug', collaboration: '원인 분석 → 수정 → 회귀 검증 → 보고' },
+  analysis: {
+    name: '정적 분석',
+    icon: 'search',
+    collaboration: '개발·보안 병렬 분석 → 독립 검토 → 보고',
+  },
+  design: {
+    name: 'UI/UX',
+    icon: 'palette',
+    collaboration: '디자인 → 프런트엔드 → 사용성 검토 → 보고',
+  },
+  idea: { name: '아이디어', icon: 'light', collaboration: '기획 → 기술 타당성 검토 → 제안' },
+} as const;
+export type Workflow = keyof typeof presets;
+export const workflows: Record<Workflow, string> = {
+  general: '일반 업무',
+  development: '기능 개발',
+  bug: '결함 수정',
+  analysis: '정적 분석',
+  design: 'UI/UX',
+  idea: '아이디어',
+};
+export const icons = [
+  'folder',
+  'list',
+  'code',
+  'bug',
+  'search',
+  'palette',
+  'light',
+  'star',
+  'box',
+  'book',
+] as const;
+export type Role =
+  'lead' | 'pm' | 'pl' | 'front' | 'dev' | 'design' | 'qa' | 'security' | 'ops' | 'skills';
+export interface Member {
+  id: string;
+  projectId: string;
+  role: Role;
+  name: string;
+  position: string;
+  specialty: string;
+  responsibility: string;
+  manager: Role | null;
+  instructions: string;
+  skills: string[];
+  active: boolean;
+}
+export interface FolderInfo {
+  path: string;
+  gitRoot: string | null;
+  gitCommon: string | null;
+  branch: string | null;
+  guides: string[];
+  skills: string[];
+}
+export interface Board {
+  domainId?: string | null;
+  id: string;
+  projectId: string;
+  name: string;
+  description: string;
+  icon: string;
+  workflow: Workflow;
+  collaboration: string;
+  active: boolean;
+  archived: boolean;
+  position: number;
+  total: number;
+  running: number;
+  unread: number;
+  unreadReports: number;
+}
+export interface Project {
+  domains?: Domain[];
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string;
+  folder: FolderInfo | null;
+  archived: boolean;
+  version: number;
+  boards: Board[];
+  members: Member[];
+  total: number;
+  running: number;
+  unread: number;
+  unreadReports: number;
+}
+export const defaultTurnBudget = 12;
+export const maxTurnBudget = 14;
+export interface LiveChoice {
+  version: number;
+  // Compare the board's current project and domain settings before starting a new round.
+  projectVersion?: number;
+  // Older queued requests encode a fixed team in 3/4/5/6. Auto uses turns only as a ceiling.
+  auto?: true;
+  turns: number;
+  sourceStamp?: string;
+  excluded?: number[];
+  framesId?: string;
+}
+export function isTurnBudget(value: unknown, auto = false): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 3 &&
+    value <= (auto ? maxTurnBudget : 6)
+  );
+}
+export function parallelTeam(turns: LiveChoice['turns']) {
+  return turns === 4 || turns === 6;
+}
+export interface RunSettings {
+  live?: LiveChoice & { stamp: string };
+  boardId: string;
+  boardName: string;
+  workflow: Workflow;
+  collaboration: string;
+  criteria: string;
+  restrictions: string;
+  members: Member[];
+}
+export interface PolicyInput {
+  live?: LiveChoice;
+  workflow?: Workflow;
+  criteria?: string;
+  restrictions?: string;
+}
+export interface Managed {
+  domainId?: string;
+  projectId: string;
+  boardId?: string;
+  version: number;
+}
+export interface PostInput extends PolicyInput {
+  boardId?: string;
+  projectId: string;
+  title: string;
+  instruction: string;
+  mode: Mode;
+}
+export interface FollowInput extends PolicyInput {
+  chatImagesId?: string;
+  reportId: string;
+  expectedLastCommentId?: string;
+  expectedRound: number;
+  expectedVersion: number;
+  instruction: string;
+  mode: Mode;
+}
+export type PostAssignee = Pick<Member, 'id' | 'role' | 'name' | 'position'>;
+export type PostSort = 'updated' | 'created';
+export const postStatuses = [
+  'all',
+  'unread',
+  'running',
+  'done',
+  'stopped',
+  'queued',
+  'waiting',
+  'review',
+  'rework',
+  'approval',
+  'succeeded',
+  'cancelled',
+  'failed',
+] as const;
+export type PostStatus = (typeof postStatuses)[number];
+export interface Post extends PostInput {
+  actual?: number;
+  boardId: string;
+  workflow: Workflow;
+  criteria: string;
+  restrictions: string;
+  id: string;
+  number: number;
+  version: number;
+  round: number;
+  runId: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  commentCount: number;
+  unread: boolean;
+  preview: string;
+  previewAt: string;
+  assignees: PostAssignee[];
+  reviewing: boolean;
+  reworking: boolean;
+  waitingForAnswer: boolean;
+  // An unapplied reviewed manifest exists. Revalidate scope and Git state before applying.
+  approvalPending: boolean;
+}
+export interface Comment {
+  imageCount?: number;
+  director?: boolean;
+  actual?: number;
+  leadName?: string;
+  leadPosition?: string;
+  appliedAt?: string | null;
+  workflow?: Workflow;
+  mode: Mode;
+  id: string;
+  postId: string;
+  runId: string;
+  round: number;
+  parentId: string | null;
+  kind: 'note' | 'reply' | 'instruction' | 'report';
+  body: string;
+  createdAt: string;
+  read: boolean;
+}
+export interface PostDetail extends Post {
+  comments: Comment[];
+}
+export interface FlowNode {
+  id: string;
+  role: string;
+  title: string;
+  parents: string[];
+  state: string;
+}
+export interface ExecutionDetail {
+  skillReasons?: string[];
+  node: string;
+  model: string;
+  effort: string;
+  why: string;
+  skills: string[];
+  skipped: string[];
+  guides: string[];
+  tokens?: number;
+  elapsedMs?: number;
+  confirmed?: boolean;
+}
+export interface FlowEvent {
+  execution?: ExecutionDetail;
+  activity?: { node: string; names: string[]; state: string; tokens?: number };
+  seq: number;
+  kind: string;
+  status: string;
+  createdAt: string;
+  add?: FlowNode[];
+  changes?: Record<string, string>;
+  attempt?: { id: string; role: string; node: string };
+  finish?: string;
+  evidence?: string[];
+  message?: { from: string; to: string; kind: string; text: string };
+  report?: {
+    summary: string;
+    id?: string;
+    kind?: string;
+    source?: string;
+    owner?: string;
+    commit?: string;
+    evidence?: string[];
+  };
+  reworkOf?: string;
+  tree?: string;
+  verifiedTree?: string;
+  commit?: string;
+}
+export interface Delivery {
+  runId: string;
+  projectId: string;
+  postId: string;
+  reportId: string;
+  base: string;
+  branch: string;
+  commit: string;
+  tree: string;
+  diff: string;
+  checks: string[];
+  applied: boolean;
+}
+export interface Run {
+  mode?: Mode;
+  settings?: RunSettings;
+  id: string;
+  postId: string;
+  round: number;
+  title: string;
+  instruction: string;
+  projectId: string;
+  status: string;
+  seq: number;
+  events: FlowEvent[];
+  evidence: Record<string, string>;
+  createdAt: string;
+}
+export interface Change {
+  id: number;
+  projectId: string;
+  postId: string;
+  runId?: string | null;
+  seq?: number | null;
+  kind: string;
+}
+export interface ListResult {
+  items: Post[];
+  total: number;
+  counts: { all: number; running: number; done: number; unread: number; stopped: number };
+  statusCounts: Record<PostStatus, number>;
+  cursor: number;
+}
+export interface Result {
+  postId: string;
+  runId?: string;
+  commentId?: string;
+}

@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /scripts/windows-fixture
+    schedule:
+      interval: weekly
+    groups:
+      npm-compatible:
+        update-types: [minor, patch]
+        patterns: ['*']
+        group-by: dependency-name
+
+  - package-ecosystem: cargo
+    directories:
+      - /apps/native
+      - /apps/desktop
+    schedule:
+      interval: weekly
+    groups:
+      shared-crates:
+        patterns: ['*']
+        group-by: dependency-name
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

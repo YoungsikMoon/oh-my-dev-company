@@ -1,0 +1,434 @@
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Menu, MenuItem } from '@mui/material';
+import {
+  ArrowLeft,
+  Ellipsis,
+  Maximize2,
+  Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pin,
+  PinOff,
+  Square,
+  Trash2,
+  Users,
+  MessagesSquare,
+  Network,
+  Files,
+  GitCompareArrows,
+  FileCheck2,
+} from 'lucide-react';
+import type { Comment, PostDetail, Project, Run } from '../../../packages/contracts/index.ts';
+import { api, explain } from './api';
+import { People } from './Avatar';
+import { Status } from './Inbox';
+import { tabs, type TaskTab } from './inboxModel';
+import {
+  Conversation,
+  isClosed,
+  ReportReadContext,
+  type Draft,
+  type Composer,
+} from './Conversation';
+import type { Execution } from './execution';
+import type { View } from './Navigation';
+import { showsInbox, type Desk } from './DeskLayout';
+import { WorkResults } from './WorkResults';
+import { ChatFiles } from './ChatFiles';
+import { byDomain } from './domainView';
+import { LocationPath } from './LocationPath';
+const Flow = lazy(() => import('./Flow'));
+
+const sections = {
+  chat: ['대화', MessagesSquare],
+  flow: ['업무 흐름', Network],
+  artifacts: ['결과물', Files],
+  changes: ['코드 변경', GitCompareArrows],
+  report: ['최종 보고', FileCheck2],
+} as const;
+type Props = {
+  desk: Desk;
+  post: PostDetail;
+  activatePreview?: () => void;
+  obscured: boolean;
+  project?: Project;
+  view: View;
+  go: (v: View, replace?: boolean) => void;
+  pinned: boolean;
+  togglePin: () => void;
+  completed: boolean;
+  onComplete: (next: boolean) => void;
+  draft: Draft;
+  target?: Composer;
+  onChoose: (next?: Composer) => void;
+  updateDraft: (change: Partial<Draft>) => void;
+  execution: Execution;
+  online: boolean;
+  blocked: boolean;
+  busy: boolean;
+  setStop: (id: string) => void;
+  requestDelete: (post: PostDetail) => void;
+  send: (path: string, body: Record<string, unknown>) => void;
+};
+export function TaskRoom({
+  desk,
+  post,
+  activatePreview,
+  obscured,
+  project,
+  view,
+  go,
+  pinned,
+  togglePin,
+  completed,
+  onComplete,
+  draft,
+  target,
+  onChoose,
+  updateDraft,
+  execution,
+  online,
+  blocked,
+  busy,
+  setStop,
+  requestDelete,
+  send,
+}: Props) {
+  const tab = view.tab ?? 'chat';
+  const [anchor, menu] = useState<HTMLElement | null>(null);
+  const tabList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const strip = tabList.current;
+    if (!strip) return;
+    // On a phone the round selector can push the active tab out of view.
+    const reveal = () => {
+      const button = strip.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (button && strip.scrollWidth > strip.clientWidth)
+        button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    reveal();
+    return () => observer.disconnect();
+  }, [tab]);
+  const focusReport = useRef<string | null>(null);
+  const allowRead = online && !obscured && !anchor && !activatePreview;
+  const board = project?.boards.find((b) => b.id === post.boardId);
+  const reports = post.comments.filter((c) => c.kind === 'report');
+  const past = tab !== 'chat' && reports.find((c) => c.runId === view.roundRun);
+  const runId = past ? past.runId : post.runId;
+  const report = reports.find((c) => c.runId === runId);
+  const selected = useQuery({
+    queryKey: ['run', runId],
+    queryFn: ({ signal }) => api<Run>('/runs/' + encodeURIComponent(runId), { signal }),
+    refetchOnMount: 'always',
+  });
+  // Do not render data from a different task, including stale URL parameters.
+  const run = selected.data?.postId === post.id ? selected.data : undefined;
+  const readOnly = !!(
+    project?.archived ||
+    !board?.active ||
+    board.archived ||
+    (board.domainId && byDomain(project, board.domainId)?.archived !== false)
+  );
+  const disabled = blocked || readOnly;
+  function navigate(tab: TaskTab, roundRun?: string, node?: string) {
+    go({
+      ...view,
+      tab: tab === 'chat' ? undefined : tab,
+      roundRun: tab === 'chat' || roundRun === post.runId ? undefined : roundRun,
+      node,
+      comment: undefined,
+    });
+  }
+  function follow(comment: Comment, intent: 'follow' | 'revise') {
+    focusReport.current = comment.id;
+    onChoose({
+      type: 'follow',
+      target: comment,
+      version: post.version,
+      mode: comment.mode,
+      ...(intent === 'revise' ? { intent } : {}),
+    });
+    navigate('chat');
+  }
+  const activeRun = runId === post.runId;
+  const participants = activeRun
+    ? post.assignees
+    : (run?.settings?.members.filter((m) =>
+        run.events.some((e) => e.add?.some((n) => n.role === m.role)),
+      ) ?? []);
+  const closeList = () => {
+    if (desk.single)
+      go({
+        ...view,
+        post: undefined,
+        tab: undefined,
+        roundRun: undefined,
+        node: undefined,
+        comment: undefined,
+      });
+    else desk.change({ inboxHidden: !desk.layout.inboxHidden });
+  };
+  const listLabel = desk.single
+    ? '업무 목록으로'
+    : desk.layout.inboxHidden
+      ? '업무 목록 펼치기'
+      : '업무 목록 접기';
+  const ListIcon = desk.single
+    ? ArrowLeft
+    : desk.layout.inboxHidden
+      ? PanelLeftOpen
+      : PanelLeftClose;
+  const fullLabel = desk.full ? '전체 화면 닫기' : '전체 화면 보기';
+  const Heading = showsInbox(desk, true) ? 'h2' : 'h1';
+  function action(handler: () => void) {
+    return () => {
+      menu(null);
+      handler();
+    };
+  }
+
+  let content: ReactNode;
+  if (tab === 'chat') {
+    content = (
+      <Conversation
+        key={post.id}
+        post={post}
+        focusReport={focusReport}
+        project={project}
+        execution={execution}
+        draft={draft}
+        target={target}
+        visible={online}
+        blocked={disabled}
+        busy={busy}
+        graph={(id, node) => navigate('flow', id, node)}
+        setStop={setStop}
+        onChoose={onChoose}
+        updateDraft={updateDraft}
+        send={send}
+        online={online}
+        run={run}
+        linkedComment={view.comment}
+        showReport={(id) => navigate('report', id)}
+        showChanges={(id) => navigate('changes', id)}
+        openSettings={() => go({ project: post.projectId, panel: 'ai', edit: 'start' })}
+      />
+    );
+  } else if (!run) {
+    content = (
+      <p className="wait" role="status">
+        {selected.isPending
+          ? '업무 기록을 불러오고 있습니다.'
+          : '이 회차의 기록을 확인할 수 없습니다.'}
+      </p>
+    );
+  } else if (tab === 'flow') {
+    content = (
+      <div className="room-flow">
+        <Suspense fallback={<p className="wait">업무 흐름을 준비하고 있습니다.</p>}>
+          <Flow
+            key={run.id + ':' + (view.node ?? '')}
+            run={run}
+            embedded
+            onBack={() => navigate('chat')}
+          />
+        </Suspense>
+      </div>
+    );
+  } else {
+    content = (
+      <WorkResults
+        key={tab + run.id}
+        tab={tab}
+        post={post}
+        project={project}
+        run={run}
+        report={report}
+        execution={execution}
+        blocked={disabled || selected.isError}
+        visible={online}
+        send={send}
+        navigate={(next) => navigate(next, run.id)}
+        openEditor={(edit) => go({ ...view, project: post.projectId, panel: 'boards', edit })}
+        follow={follow}
+        completed={activeRun && completed}
+        onComplete={activeRun ? onComplete : undefined}
+      />
+    );
+  }
+  return (
+    <section className="task-room" aria-label="업무 상세">
+      <header className="room-head">
+        <div className="room-meta">
+          {!desk.full && (
+            <button
+              className="desk-icon"
+              title={listLabel}
+              aria-label={listLabel}
+              onClick={closeList}
+            >
+              <ListIcon size={17} />
+            </button>
+          )}
+          <LocationPath compact project={project} boardId={post.boardId} task={post} go={go} />
+          <People members={participants} size={desk.width < 440 ? 21 : 25} />
+          <button
+            className="desk-icon"
+            aria-label={fullLabel}
+            title={fullLabel}
+            aria-pressed={desk.full}
+            onClick={() => desk.focus(!desk.full)}
+          >
+            {desk.full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </button>
+          <button
+            className="desk-icon"
+            aria-label="업무 관리 메뉴"
+            title="업무 관리"
+            aria-haspopup="menu"
+            onClick={(e) => menu(e.currentTarget)}
+          >
+            <Ellipsis size={19} />
+          </button>
+        </div>
+        <div className="room-name">
+          <Heading title={post.title}>{post.title}</Heading>
+          <Status post={post} completed={completed} />
+        </div>
+        <div className="tab-row">
+          <div className="desk-tabs" role="tablist" aria-label="업무 보기" ref={tabList}>
+            {tabs.map((name, index) => {
+              const [text, Icon] = sections[name];
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  id={'task-tab-' + name}
+                  role="tab"
+                  aria-selected={tab === name}
+                  aria-controls="task-content"
+                  tabIndex={tab === name ? 0 : -1}
+                  onClick={() => {
+                    if (name !== tab) navigate(name, runId);
+                  }}
+                  onKeyDown={(e) => {
+                    const next: Record<string, number> = {
+                      Home: 0,
+                      End: tabs.length - 1,
+                      ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                      ArrowRight: (index + 1) % tabs.length,
+                    };
+                    if (!Object.hasOwn(next, e.key)) return;
+                    e.preventDefault();
+                    const dest = tabList.current?.querySelectorAll('button')[next[e.key]];
+                    dest?.focus();
+                    dest?.click();
+                  }}
+                >
+                  <Icon size={15} />
+                  {text}
+                </button>
+              );
+            })}
+          </div>
+          {tab !== 'chat' && post.round > 1 && (
+            <select
+              aria-label="업무 회차"
+              value={runId}
+              onChange={(e) => navigate(tab, e.target.value)}
+            >
+              <option value={post.runId}>{post.round}차 · 최신</option>
+              {reports
+                .filter((r) => r.runId !== post.runId)
+                .reverse()
+                .map((r) => (
+                  <option key={r.runId} value={r.runId}>
+                    {r.round}차
+                  </option>
+                ))}
+            </select>
+          )}
+        </div>
+      </header>
+      {readOnly && (
+        <div className="room-banner">읽기 전용 채널입니다. 저장된 업무만 확인할 수 있습니다.</div>
+      )}
+      {!activeRun && (
+        <div className="room-banner">
+          {report?.round}차 기록을 보고 있습니다. 상단 상태는 최신 업무 기준입니다.{' '}
+          <button className="link" onClick={() => navigate(tab)}>
+            최신 회차
+          </button>
+        </div>
+      )}
+      {selected.isError && (
+        <div className="problem" role="alert">
+          {explain(selected.error)}{' '}
+          <button className="link" onClick={() => void selected.refetch()}>
+            업무 기록 다시 시도
+          </button>
+        </div>
+      )}
+      <div
+        className="task-content"
+        id="task-content"
+        role="tabpanel"
+        aria-labelledby={'task-tab-' + tab}
+        onClickCapture={activatePreview}
+        onWheelCapture={activatePreview}
+        onKeyDownCapture={
+          activatePreview &&
+          ((event) => {
+            if (
+              ['Enter', ' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(
+                event.key,
+              )
+            )
+              activatePreview();
+          })
+        }
+      >
+        <ReportReadContext.Provider value={allowRead}>
+          <ChatFiles key={runId} runId={runId} root={project?.folder?.path}>
+            {content}
+          </ChatFiles>
+        </ReportReadContext.Provider>
+      </div>
+      <Menu open={!!anchor} anchorEl={anchor} onClose={() => menu(null)}>
+        <MenuItem sx={{ gap: 1 }} onClick={action(togglePin)}>
+          {pinned ? <PinOff size={16} /> : <Pin size={16} />}
+          {pinned ? '업무 고정 해제' : '업무 고정'}
+        </MenuItem>
+        <MenuItem
+          sx={{ gap: 1 }}
+          onClick={action(() => go({ project: post.projectId, panel: 'organization' }))}
+        >
+          <Users size={16} />
+          프로젝트 조직도
+        </MenuItem>
+        {!isClosed(post.status) && (
+          <MenuItem
+            disabled={disabled || post.status === 'cancelling' || post.status === 'reconciling'}
+            sx={{ gap: 1 }}
+            onClick={action(() => setStop(post.runId))}
+          >
+            <Square size={15} />
+            실행 중단
+          </MenuItem>
+        )}
+        <MenuItem
+          disabled={disabled || !isClosed(post.status)}
+          title="업무 삭제"
+          sx={{ gap: 1, color: 'var(--danger)' }}
+          onClick={action(() => requestDelete(post))}
+        >
+          <Trash2 size={16} />
+          {isClosed(post.status) ? '업무 삭제' : '업무 삭제 (실행 종료 후 가능)'}
+        </MenuItem>
+      </Menu>
+    </section>
+  );
+}

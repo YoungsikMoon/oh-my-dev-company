@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { personalText, publicPath, sensitiveText } from '../scripts/public-files.ts';
+
+test('공개 후보에 빌드 필수 파일과 고지를 포함하고 업무 데이터, 숨김 경로와 실행 파일은 제외한다', () => {
+  for (const path of [
+    'LICENSE',
+    'apps/native/Cargo.lock',
+    'packages/contracts/post-summary.sql',
+    'packages/contracts/domains.sql',
+    'packages/contracts/migrate-v3.sql',
+    'packages/contracts/team.ts',
+    'apps/web/src/thirdParty.json',
+    '.github/workflows/windows.yml',
+    'docs/images/workspace.jpg',
+  ])
+    assert.ok(publicPath(path), path);
+  for (const path of [
+    'auth.json',
+    'apps/.env',
+    'scripts/.codex/a.ts',
+    '../docs/demo.md',
+    'apps/../docs/a.ts',
+    'packages//src/t.ts',
+    'examples/office.sqlite',
+    'apps/web/dist/bundle.ts',
+    'apps/native/target/build.rs',
+    'docs/images/tool.exe',
+    'tests/local.db',
+    'apps/web/node_modules/extra.ts',
+    'scripts/codex-home/config.ts',
+    'apps/web/src/secrets.pem',
+    'docs/images/screenshot.svg',
+  ])
+    assert.equal(publicPath(path), false, path);
+});
+
+test('공개 전 검사는 자격 증명 값과 개인 주소를 출력하지 않고 종류로만 구별한다', () => {
+  const filler = 'A'.repeat(32);
+  for (const value of [
+    'sk-proj-' + filler,
+    'github_pat_' + filler,
+    'Bearer ' + filler,
+    'password = "' + filler + '"',
+    '-----BEGIN ' + 'PRIVATE KEY-----',
+  ]) {
+    const issue = sensitiveText(value);
+    assert.ok(issue);
+    assert.ok(!issue.includes(filler));
+  }
+  assert.ok(personalText('C:' + String.raw`\Users\fiction\project`));
+  assert.ok(personalText('demo' + '@' + 'gmail.com'));
+  assert.equal(personalText('person@example.org'), '');
+  assert.equal(sensitiveText('const token = process.env.API_TOKEN'), '');
+});

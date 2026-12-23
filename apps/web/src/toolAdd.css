@@ -1,0 +1,55 @@
+.tool-add .MuiDialogTitle-root {
+  font-size: 18px;
+  font-weight: 700;
+}
+.tool-add fieldset {
+  gap: 14px;
+}
+.tool-add .tool-picker {
+  justify-self: start;
+  color: var(--accent);
+}
+.tool-add .ai-row .outline {
+  min-height: 32px;
+  padding: 5px 10px;
+}
+.tool-add .ai-row .outline[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.tool-add small,
+.tool-add .ai-row > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.tool-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.tool-review details {
+  margin-top: 4px;
+}
+.tool-review pre {
+  user-select: text;
+}
+.tool-add .problem {
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  max-height: 25vh;
+}
+@media (max-width: 520px) {
+  .tool-add .MuiDialogTitle-root,
+  .tool-add .MuiDialogContent-root {
+    padding-inline: 16px;
+  }
+  .tool-add .ai-row > span {
+    width: 100%;
+  }
+  .tool-add :is(.ai-row, .ai-types) button {
+    min-height: 38px;
+  }
+}

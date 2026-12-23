@@ -1,0 +1,123 @@
+// Deliberately small Markdown subset. URLs, images and HTML remain text even in tool output.
+export type Block =
+  | { kind: 'code'; lang: string; text: string }
+  | { kind: 'heading'; level: number; text: string }
+  | { kind: 'quote' | 'text'; text: string }
+  | { kind: 'list'; items: string[]; start?: number }
+  | { kind: 'table'; headings: string[]; rows: string[][] }
+  | { kind: 'rule' };
+
+const fence = /^ {0,3}(`{3,}|~{3,})\s*([^\s`~]*)/;
+const heading = /^ {0,3}(#{1,6})\s+(.+)/;
+const bullet = /^\s*(?:[-*+•]|\d{1,6}[.)])\s+(.+)/;
+const quote = /^ {0,3}> ?/;
+const rule = /^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/;
+const cells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||\|$/g, '')
+    .split('|')
+    .map((c) => c.trim());
+function tableAt(lines: string[], i: number) {
+  if (!lines[i].includes('|') || !lines[i + 1]?.includes('|')) return false;
+  const columns = cells(lines[i + 1]);
+  return (
+    columns.length > 1 &&
+    columns.every((c) => /^:?-{3,}:?$/.test(c)) &&
+    cells(lines[i]).length === columns.length
+  );
+}
+
+export function blocks(source: string): Block[] {
+  const lines = source.replace(/\r\n?/g, '\n').split('\n');
+  const result: Block[] = [];
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+    const open = fence.exec(line);
+    const title = heading.exec(line);
+    const item = bullet.exec(line);
+    if (open) {
+      const code: string[] = [];
+      i++;
+      while (i < lines.length) {
+        const next = lines[i++];
+        const trimmed = next.trim();
+        if (trimmed.startsWith(open[1]) && [...trimmed].every((c) => c === open[1][0])) break;
+        code.push(next);
+      }
+      result.push({ kind: 'code', lang: open[2].slice(0, 40), text: code.join('\n') });
+    } else if (title) {
+      result.push({ kind: 'heading', level: title[1].length, text: title[2] });
+      i++;
+    } else if (rule.test(line)) {
+      result.push({ kind: 'rule' });
+      i++;
+    } else if (tableAt(lines, i)) {
+      const headings = cells(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (lines[i]?.includes('|')) rows.push(cells(lines[i++]));
+      result.push({ kind: 'table', headings, rows });
+    } else if (item) {
+      const number = /^\s*(\d+)/.exec(line);
+      const items = [item[1]];
+      i++;
+      while (i < lines.length) {
+        const next = bullet.exec(lines[i]);
+        if (!next || !!number !== /^\s*\d/.test(lines[i])) break;
+        items.push(next[1]);
+        i++;
+      }
+      result.push({ kind: 'list', items, start: number ? Number(number[1]) : undefined });
+    } else if (quote.test(line)) {
+      const parts: string[] = [];
+      while (i < lines.length && quote.test(lines[i])) parts.push(lines[i++].replace(quote, ''));
+      result.push({ kind: 'quote', text: parts.join('\n') });
+    } else {
+      const parts = [lines[i++]];
+      while (i < lines.length) {
+        const next = lines[i];
+        if (
+          !next.trim() ||
+          fence.test(next) ||
+          heading.test(next) ||
+          bullet.test(next) ||
+          quote.test(next) ||
+          rule.test(next) ||
+          tableAt(lines, i)
+        )
+          break;
+        parts.push(next);
+        i++;
+      }
+      result.push({ kind: 'text', text: parts.join('\n') });
+    }
+  }
+  return result;
+}
+
+export function spans(line: string) {
+  const pieces: { kind: 'code' | 'strong' | 'italic' | 'strike' | 'text'; text: string }[] = [];
+  const inline = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\*([^*\n]+)\*/g;
+  let pos = 0;
+  for (const hit of line.matchAll(inline)) {
+    if (hit.index > pos) pieces.push({ kind: 'text', text: line.slice(pos, hit.index) });
+    pieces.push({
+      kind: hit[1] ? 'code' : hit[2] ? 'strong' : hit[3] ? 'strike' : 'italic',
+      text: hit[1] || hit[2] || hit[3] || hit[4],
+    });
+    pos = hit.index + hit[0].length;
+  }
+  if (pos < line.length) pieces.push({ kind: 'text', text: line.slice(pos) });
+  return pieces;
+}
+
+export function previewText(text: string) {
+  const firstLines = text.split('\n', 12).join('\n');
+  const preview = [...firstLines.slice(0, 721)].slice(0, 720).join('');
+  return preview.length < text.length ? preview.trimEnd() + '…' : text;
+}

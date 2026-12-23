@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type {
+  Delivery,
+  FlowEvent,
+  Run,
+  Project,
+  PostDetail,
+  Comment,
+} from '../packages/contracts/index.ts';
+import {
+  canApprove,
+  canComplete,
+  deliveryReason,
+  matchesDelivery,
+  matchesRound,
+  resultData,
+  runUsage,
+  type WorkScope,
+} from '../apps/web/src/resultData.ts';
+
+function event(seq: number, fields: Partial<FlowEvent>): FlowEvent {
+  return {
+    seq,
+    status: 'running',
+    kind: 'attempt.started',
+    createdAt: new Date(seq * 1000).toISOString(),
+    ...fields,
+  };
+}
+const delivery: Delivery = {
+  runId: 'r',
+  postId: 'p',
+  projectId: 'project',
+  reportId: 'c',
+  commit: 'a'.repeat(40),
+  base: 'b'.repeat(40),
+  tree: 'c'.repeat(40),
+  diff: 'recorded change',
+  branch: 'main',
+  checks: [],
+  applied: false,
+};
+function sample(): WorkScope {
+  const report = {
+    id: 'c',
+    postId: 'p',
+    runId: 'r',
+    round: 1,
+    mode: 'development',
+    kind: 'report',
+    actual: 1,
+  } as Comment;
+  return {
+    execution: 'codex',
+    project: { id: 'project', folder: { path: 'sample' } } as Project,
+    post: {
+      projectId: 'project',
+      id: 'p',
+      runId: 'r',
+      approvalPending: true,
+      status: 'succeeded',
+      round: 1,
+      comments: [report],
+    } as PostDetail,
+    run: {
+      id: 'r',
+      postId: 'p',
+      projectId: 'project',
+      round: 1,
+      mode: 'development',
+      title: '검토',
+      instruction: '검토',
+      seq: 1,
+      status: 'succeeded',
+      createdAt: new Date(0).toISOString(),
+      evidence: {},
+      events: [
+        event(1, {
+          kind: 'round.closed',
+          status: 'succeeded',
+          tree: delivery.tree,
+          report: { id: 'c', summary: '보고', commit: delivery.commit },
+        }),
+      ],
+    },
+    report,
+  };
+}
+
+test('현재 회차에 속하는 실제 개발 결과만 승인하고 원본 반영 후에만 완료 표시한다', () => {
+  const s = sample();
+  assert.equal(deliveryReason(s), '');
+  assert.ok(canApprove(s, delivery));
+  const applied = {
+    ...s,
+    post: { ...s.post, approvalPending: false },
+    report: { ...s.report!, appliedAt: new Date(0).toISOString() },
+  };
+  assert.ok(!canApprove(applied, delivery));
+  assert.ok(canComplete(applied, undefined));
+  assert.ok(!canApprove({ ...s, post: applied.post }, delivery));
+  assert.ok(!canComplete(s, undefined));
+  assert.ok(!canComplete(s, delivery));
+  assert.ok(canComplete(s, { ...delivery, applied: true }));
+  assert.ok(!canApprove(s, { ...delivery, applied: true }));
+  assert.ok(!canApprove(s, { ...delivery, diff: '' }));
+  assert.ok(!canApprove(s, { ...delivery, base: 'not-a-commit' }));
+  assert.ok(!canApprove({ ...s, execution: 'demo' }, delivery));
+  assert.ok(!canApprove({ ...s, report: undefined }, delivery));
+  assert.ok(!canApprove({ ...s, project: undefined }, delivery));
+  const historical = { ...s, post: { ...s.post, runId: 'next', round: 2 } };
+  assert.equal(deliveryReason(historical), '');
+  assert.ok(!canApprove(historical, delivery));
+  assert.ok(!canComplete(historical, { ...delivery, applied: true }));
+  const demo = { ...s, report: { ...s.report!, actual: 0 } };
+  assert.ok(!canApprove(demo, delivery));
+  assert.ok(canComplete(demo, undefined));
+  const analysis = {
+    ...s,
+    run: { ...s.run, mode: 'analysis' as const },
+    report: { ...s.report!, mode: 'analysis' as const },
+  };
+  assert.ok(!canApprove(analysis, delivery));
+  assert.ok(canComplete(analysis, undefined));
+  for (const status of ['running', 'cancelled', 'failed', 'reconciling']) {
+    const invalid = { ...s, run: { ...s.run, status }, post: { ...s.post, status } };
+    assert.ok(!canApprove(invalid, delivery));
+    assert.ok(!canComplete(invalid, { ...delivery, applied: true }));
+  }
+});
+
+test('다른 업무, 회차, 프로젝트, 보고, 커밋과 검증 대상은 표시하지 않는다', () => {
+  const s = sample();
+  for (const key of ['projectId', 'postId', 'runId', 'reportId', 'tree', 'commit']) {
+    const mismatch = { ...delivery, [key]: 'd'.repeat(40) };
+    assert.ok(!matchesDelivery(s, mismatch));
+    assert.ok(!canApprove(s, mismatch));
+  }
+  assert.ok(!matchesRound({ ...s, report: { ...s.report!, runId: 's' } }));
+  assert.ok(!matchesRound({ ...s, project: { ...s.project!, id: 'other' } }));
+  assert.ok(!matchesRound({ ...s, run: { ...s.run, postId: 'other' } }));
+});
+
+test('누적 사용량은 실행별 마지막 기록만 세고 병렬 실행과 부분 누락을 구분한다', () => {
+  const r = sample().run;
+  const usage = (seq: number, tokens: number) =>
+    event(seq, {
+      kind: 'usage.updated',
+      activity: { node: 'D', state: '누적 사용량', names: [], tokens },
+    });
+  r.events = [
+    event(1, { attempt: { id: 'a', node: 'D', role: 'dev' } }),
+    usage(2, 9),
+    event(3, { attempt: { id: 'b', node: 'X', role: 'qa' } }),
+    usage(4, 31),
+    event(5, {
+      kind: 'attempt.finished',
+      finish: 'a',
+      execution: {
+        node: 'D',
+        tokens: 37,
+        model: 'test',
+        effort: '',
+        why: '',
+        skipped: [],
+        guides: [],
+        skills: [],
+      },
+    }),
+    usage(6, 100),
+    event(7, { kind: 'round.closed' }),
+  ];
+  assert.equal(runUsage(r).tokens, undefined);
+  r.seq = 4;
+  assert.deepEqual(runUsage(r), { known: 1, attempts: 2, tokens: 31, elapsed: undefined });
+  r.seq = 7;
+  assert.deepEqual(runUsage(r), { known: 1, attempts: 2, tokens: 37, elapsed: 6000 });
+});
+
+test('해당 시점에 제출된 자료만 노출하고 다른 프로젝트의 직원과 중복 근거를 제외한다', () => {
+  const r: Run = sample().run;
+  r.settings = {
+    members: [
+      {
+        name: '담당자',
+        id: 'one',
+        projectId: 'project',
+        active: true,
+        role: 'dev',
+        position: '개발',
+      },
+      {
+        name: '다른 직원',
+        id: 'two',
+        projectId: 'other',
+        active: true,
+        role: 'qa',
+        position: '검토',
+      },
+    ],
+  } as Run['settings'];
+  r.events = [
+    event(1, {
+      kind: 'round.created',
+      add: [
+        { id: 'D', role: 'dev', parents: [], title: '작업', state: 'running' },
+        { id: 'Q', role: 'qa', parents: ['D'], title: '검토', state: 'waiting' },
+        { id: 'F', role: 'system', parents: [], title: '보고', state: 'waiting' },
+      ],
+    }),
+    event(2, { attempt: { node: 'D', id: 'd', role: 'dev' } }),
+    event(3, {
+      kind: 'attempt.finished',
+      finish: 'd',
+      changes: { D: 'passed' },
+      evidence: ['doc', 'missing', 'blank'],
+    }),
+    event(4, { attempt: { node: 'Q', id: 'q', role: 'qa' } }),
+    event(5, {
+      kind: 'attempt.finished',
+      finish: 'q',
+      changes: { Q: 'changes_requested' },
+      evidence: ['qa'],
+    }),
+    event(6, { kind: 'round.closed', report: { summary: '결과', evidence: ['qa', 'doc'] } }),
+  ];
+  r.evidence = { doc: '문서', blank: '  ', qa: '보완 필요', other: '미제출' };
+  r.seq = 3;
+  assert.deepEqual(
+    resultData(r).documents.map((d) => d.text),
+    ['문서'],
+  );
+  r.seq = 6;
+  const data = resultData(r);
+  assert.deepEqual(
+    data.documents.map((d) => d.text),
+    ['문서', '보완 필요'],
+  );
+  assert.deepEqual(
+    data.issues.map((d) => d.id),
+    ['Q'],
+  );
+  assert.deepEqual(
+    data.people.map((person) => person.name),
+    ['담당자'],
+  );
+});

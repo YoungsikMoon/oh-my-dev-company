@@ -1,0 +1,120 @@
+.om-images {
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.om-thumb {
+  position: relative;
+  flex: none;
+}
+.om-thumb > button:first-child {
+  display: block;
+  overflow: hidden;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  cursor: zoom-in;
+  background: var(--soft);
+}
+.om-thumb img {
+  display: block;
+  object-fit: contain;
+  width: 68px;
+  height: 60px;
+}
+.om-thumb > button:first-child:hover {
+  border-color: var(--accent);
+}
+.om-thumb .om-thumb-remove {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #282932;
+  color: white;
+  border: 1px solid #ffffff8c;
+}
+.om-thumb .om-thumb-remove:hover {
+  background: #121318;
+}
+.om-image-large {
+  max-height: calc(100dvh - 152px);
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+  margin: auto;
+}
+.om-image-title.MuiDialogTitle-root {
+  display: flex;
+  align-items: center;
+  font-size: 15px;
+  gap: 8px;
+  padding: 12px 20px;
+}
+.om-image-title button:first-of-type {
+  margin-inline-start: auto;
+}
+.om-saved-images {
+  max-width: 100%;
+  min-height: 98px;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.om-saved-images .om-images {
+  flex-wrap: wrap;
+  overflow: visible;
+  padding-inline: 0;
+}
+.om-saved-images img {
+  width: clamp(72px, 15cqi, 132px);
+  height: 88px;
+}
+.om-chat .om-image-add {
+  height: 30px;
+  width: 30px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.om-write[data-dragging='true'] {
+  background: var(--tint);
+  border-color: var(--accent);
+  border-style: dashed;
+}
+.om-image-consent,
+.om-image-error,
+.om-image-local {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 5px 4px;
+  color: var(--muted);
+}
+.om-image-consent {
+  cursor: pointer;
+  color: var(--ink);
+  width: fit-content;
+}
+.om-image-consent input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+.om-image-error {
+  color: var(--danger);
+}
+@container (max-width:380px) {
+  .om-compose-head .om-image-add {
+    width: 26px;
+    padding-inline: 3px;
+  }
+  .om-compose-head .om-prompt svg {
+    display: none;
+  }
+}

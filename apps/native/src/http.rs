@@ -1,0 +1,721 @@
+use crate::{
+    Error, Result, bridge, commands,
+    input::{self, MAX, fields, number, query, text},
+    projects, queries,
+    runtime::Office,
+    updates,
+};
+use axum::{
+    Json, Router,
+    body::to_bytes,
+    extract::{Request, State},
+    http::{HeaderMap, Method, StatusCode, Uri, header::*},
+    response::{
+        IntoResponse, Response,
+        sse::{Event, KeepAlive, Sse},
+    },
+};
+use serde_json::{Value, json};
+use std::{convert::Infallible, sync::Arc, time::Duration};
+use tokio::sync::broadcast::error::RecvError;
+
+pub fn router(office: Arc<Office>) -> Router {
+    Router::new().fallback(handle).with_state(office)
+}
+fn not_found() -> Error {
+    Error::new(404, "대상을 찾을 수 없습니다.")
+}
+fn malformed() -> Error {
+    Error::new(400, "요청 형식을 확인해 주세요.")
+}
+async fn handle(State(office): State<Arc<Office>>, req: Request) -> Response {
+    let mut res = dispatch(office, req)
+        .await
+        .unwrap_or_else(IntoResponse::into_response);
+    let h = res.headers_mut();
+    h.insert(X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    h.insert(CACHE_CONTROL, "no-store".parse().unwrap());
+    h.insert(CONTENT_SECURITY_POLICY,
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'".parse().unwrap());
+    res
+}
+
+fn guard(office: &Office, headers: &HeaderMap, path: &str) -> Result<()> {
+    let denied = || Error::new(403, "이 PC에서 실행한 대표실 주소로 접속해 주세요.");
+    for name in [
+        "host",
+        "origin",
+        "sec-fetch-site",
+        "x-office-client",
+        "idempotency-key",
+        "content-type",
+    ] {
+        if headers.get_all(name).iter().count() > 1 {
+            return Err(denied());
+        }
+    }
+    if headers.get(HOST).is_none_or(|h| h != office.host.as_str())
+        || headers
+            .get(ORIGIN)
+            .is_some_and(|v| v != format!("http://{}", office.host).as_str())
+        || headers
+            .get("sec-fetch-site")
+            .is_some_and(|v| v != "none" && v != "same-origin")
+    {
+        return Err(denied());
+    }
+    if path.starts_with("/api/v1/") {
+        if path != "/api/v1/events" && headers.get("x-office-client").is_none_or(|v| v != "board") {
+            return Err(Error::new(403, "대표실에서 다시 시도해 주세요."));
+        }
+        if path != "/api/v1/session"
+            && !headers
+                .get(COOKIE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|s| s.split(';').any(|v| v.trim() == office.cookie))
+        {
+            return Err(Error::new(
+                401,
+                "연결이 만료됐습니다. 대표실에 다시 연결해 주세요.",
+            ));
+        }
+    }
+    Ok(())
+}
+async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
+    let (parts, body) = req.into_parts();
+    let path = parts.uri.path();
+    guard(&office, &parts.headers, path)?;
+    let Some(api) = path.strip_prefix("/api/v1/") else {
+        if parts.method != Method::GET {
+            return Err(not_found());
+        }
+        return asset(office, path).await;
+    };
+    let route = api.split('/').collect::<Vec<_>>();
+    for item in &route {
+        if item.is_empty()
+            || item.len() > 200
+            || !item
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        {
+            return Err(not_found());
+        }
+    }
+    if parts.method == Method::GET {
+        return get(office, &route, &parts.uri, &parts.headers).await;
+    }
+    if parts.method != Method::POST {
+        return Err(not_found());
+    }
+    if matches!(route.as_slice(), ["updates", "open"]) {
+        // The caller cannot provide a URL. Require an explicit same-origin
+        // browser action as well as the usual session and board headers.
+        if !parts.headers.contains_key(ORIGIN) {
+            return Err(Error::new(403, "대표실에서 다시 시도해 주세요."));
+        }
+        query(&parts.uri, &[])?;
+    }
+    if !parts
+        .headers
+        .get(CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|s| {
+            s.split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("application/json")
+        })
+    {
+        return Err(Error::new(415, "요청 형식을 확인해 주세요."));
+    }
+    let size = if matches!(
+        route.as_slice(),
+        ["ai", "skill-run" | "skill-frames"] | ["posts", _, "director" | "chat-images"]
+    ) {
+        3 * 1024 * 1024
+    } else if matches!(
+        route.as_slice(),
+        ["projects", _, "ai", ..] | ["projects", _, "domains"] | ["ai", ..]
+    ) {
+        256 * 1024
+    } else {
+        32768
+    };
+    let bytes = tokio::time::timeout(Duration::from_secs(15), to_bytes(body, size))
+        .await
+        .map_err(|_| Error::new(408, "요청 시간이 초과되었습니다."))?
+        .map_err(|_| Error::new(413, "요청 크기를 확인해 주세요."))?;
+    let data = serde_json::from_slice::<Value>(&bytes).map_err(|_| malformed())?;
+    let key = parts
+        .headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .trim();
+    if route.first() != Some(&"folders")
+        && (!(8..=128).contains(&key.len())
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+    {
+        return Err(Error::new(422, "요청 번호가 올바르지 않습니다."));
+    }
+    let value = post(&office, &route, key.to_owned(), data).await?;
+    let notice = match route.as_slice() {
+        ["projects", _, "delete"] => Some(("project.deleted", value["projectId"].to_string())),
+        ["ai", ..] | ["projects", _, "director-setting"] => {
+            Some(("ai.changed", value["version"].to_string()))
+        }
+        _ => None,
+    };
+    if !matches!(
+        route.as_slice(),
+        [
+            "projects",
+            _,
+            "source-preview" | "choose-source" | "domain-assist"
+        ] | ["posts", _, "director" | "delete"]
+            | ["updates", "open"]
+            | [
+                "ai",
+                "login" | "logout" | "skill-run" | "skill-export" | "skill-local" | "skill-frames"
+            ]
+    ) {
+        let _ = office.changes.send(notice);
+    }
+    let code = if matches!(
+        route.as_slice(),
+        ["posts"] | ["projects"] | ["posts", _, "comments" | "follow-ups"]
+    ) {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((code, Json(value)).into_response())
+}
+
+async fn asset(office: Arc<Office>, path: &str) -> Result<Response> {
+    let dist = office.root.join("dist");
+    let (file, kind) = match path
+        .trim_start_matches('/')
+        .split('/')
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        [""] | ["board"] | ["runs", _] => (dist.join("index.html"), "text/html; charset=utf-8"),
+        ["assets", name]
+            if name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_')) =>
+        {
+            let kind = match name.rsplit_once('.').map(|p| p.1) {
+                Some("js") => "text/javascript",
+                Some("css") => "text/css",
+                Some("svg") => "image/svg+xml",
+                Some("woff2") => "font/woff2",
+                _ => return Err(not_found()),
+            };
+            (dist.join("assets").join(name), kind)
+        }
+        _ => return Err(not_found()),
+    };
+    let data = tokio::task::spawn_blocking(move || {
+        if !file.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            return Err(not_found());
+        }
+        std::fs::read(file).map_err(|_| not_found())
+    })
+    .await
+    .map_err(|_| Error::internal())??;
+    Ok(([(CONTENT_TYPE, kind)], data).into_response())
+}
+
+async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> Result<Response> {
+    let result = match route {
+        ["session"] => {
+            let cursor = office.sql(|db| queries::cursor(db)).await?;
+            let cookie = format!("{}; HttpOnly; SameSite=Strict; Path=/api/v1", office.cookie);
+            return Ok((
+                [(SET_COOKIE, cookie)],
+                Json(json!({
+                    "cursor":cursor, "version":env!("CARGO_PKG_VERSION"), "synthetic":office.demo, "readOnlyCodex":true,
+                    "demo":office.demo, "liveDevelopment":!office.demo, "updates":true
+                })),
+            )
+                .into_response());
+        }
+        ["updates"] => {
+            query(uri, &[])?;
+            updates::latest().await
+        }
+        ["events"] => {
+            let after = if let Some(last) = h.get("last-event-id") {
+                number(
+                    &Value::from(last.to_str().map_err(|_| malformed())?),
+                    0,
+                    MAX,
+                )?
+            } else {
+                query(uri, &["after"])?["after"].as_i64().unwrap_or(0)
+            };
+            return events(office, after).await;
+        }
+        ["projects"] => office.sql(|db| projects::list(db)).await?,
+        ["ai"] => office.sql(|db| queries::global_ai(db)).await?,
+        ["ai", "diagnostics"] => {
+            query(uri, &[])?;
+            if office.demo {
+                json!({"state":"demo"})
+            } else {
+                bridge::request(&office, "codex-diagnostics", "", "", &json!({})).await?
+            }
+        }
+        ["projects", id, "ai"] => {
+            let id = id.to_string();
+            office.sql(move |db| queries::ai(db, &id)).await?
+        }
+        ["posts"] => {
+            let q = query(
+                uri,
+                &[
+                    "projectId",
+                    "domainId",
+                    "boardId",
+                    "status",
+                    "assignee",
+                    "sort",
+                    "q",
+                    "offset",
+                    "limit",
+                ],
+            )?;
+            office.sql(move |db| queries::list(db, &q)).await?
+        }
+        ["posts", id] => {
+            let q = query(uri, &["projectId", "domainId", "boardId"])?;
+            let id = id.to_string();
+            office.sql(move |db| queries::detail(db, &id, &q)).await?
+        }
+        ["posts", id, "comments", comment, "images"] => {
+            query(uri, &[])?;
+            let ids = [id.to_string(), comment.to_string()];
+            office
+                .sql(move |db| queries::comment_images(db, ids))
+                .await?
+        }
+        ["runs", id, "delivery"] => {
+            query(uri, &[])?;
+            bridge::request(&office, "delivery", id, "", &json!({})).await?
+        }
+        ["runs", id, "source"] => {
+            let q = query(uri, &["path", "line"])?;
+            bridge::request(&office, "run-source", id, "", &q).await?
+        }
+        ["runs", id] | ["runs", id, "events"] => {
+            let history = route.len() == 3;
+            let q = query(
+                uri,
+                &[
+                    "projectId",
+                    "domainId",
+                    "boardId",
+                    "postId",
+                    if history { "after" } else { "at" },
+                ],
+            )?;
+            let after = q["after"].as_i64().unwrap_or(0);
+            let id = id.to_string();
+            let mut run = office.sql(move |db| queries::run(db, &id, &q)).await?;
+            if history {
+                let mut events = run["events"].take();
+                events
+                    .as_array_mut()
+                    .ok_or_else(Error::internal)?
+                    .retain(|e| e["seq"].as_i64().unwrap_or_default() > after);
+                json!({"seq":run["seq"],"events":events})
+            } else {
+                run
+            }
+        }
+        _ => return Err(not_found()),
+    };
+    Ok(Json(result).into_response())
+}
+
+async fn post(office: &Arc<Office>, route: &[&str], key: String, mut b: Value) -> Result<Value> {
+    let id = route.get(1).copied().unwrap_or("").to_owned();
+    match route {
+        ["updates", "open"] => {
+            fields(&b, &[])?;
+            updates::open().await
+        }
+        ["folders", "choose"] | ["folders", "inspect"] => {
+            if id == "inspect" {
+                fields(&b, &["path"])?;
+                b["path"] = text(&b["path"], 1024)?.into();
+            } else {
+                fields(&b, &[])?
+            }
+            bridge::request(office, &id, "", "", &b).await
+        }
+        ["projects"] => {
+            let (k, input) = (key.clone(), b.clone());
+            if let Some(value) = office
+                .sql(move |db| projects::prior(db, &k, "create", None, &input))
+                .await?
+            {
+                return Ok(value);
+            }
+            let path = projects::create_path(&b)?;
+            let folder = bridge::request(office, "inspect", "", "", &json!({"path":path})).await?;
+            office
+                .sql(move |db| projects::configure(db, &key, "create", None, &b, Some(&folder)))
+                .await
+        }
+        [
+            "projects",
+            _,
+            action @ ("settings" | "boards" | "order" | "members" | "delete"),
+        ] => {
+            let action = action.to_string();
+            office
+                .sql(move |db| projects::configure(db, &key, &action, Some(&id), &b, None))
+                .await
+        }
+        ["projects", _, "domains"] => bridge::request(office, "domains", &id, &key, &b).await,
+        ["ai", "login" | "logout"] => {
+            fields(&b, &["version"])?;
+            bridge::request(office, &id, "", &key, &b).await
+        }
+        [
+            "ai",
+            "skill-run" | "skill-export" | "skill-local" | "skill-frames",
+        ] => bridge::request(office, &id, "", &key, &b).await,
+        ["ai"] | ["ai", "discover" | "connect" | "mcp"] => {
+            bridge::request(office, route.get(1).unwrap_or(&"save"), "", &key, &b).await
+        }
+        ["projects", _, "choose-source"] => {
+            fields(&b, &[])?;
+            bridge::request(office, "choose-source", &id, &key, &b).await
+        }
+        ["projects", _, "source-preview"] => {
+            bridge::request(office, "source-preview", &id, &key, &b).await
+        }
+        ["projects", _, "domain-assist"] => {
+            bridge::request(office, "domain-assist", &id, &key, &b).await
+        }
+        ["projects", _, "director-setting"] => {
+            fields(&b, &["version", "enabled"])?;
+            if !b["version"].is_u64() || !b["enabled"].is_boolean() {
+                return Err(Error::new(422, "기술이사 대화 설정을 확인해 주세요."));
+            }
+            bridge::request(office, "director-setting", &id, &key, &b).await
+        }
+        ["projects", _, "ai"] | ["projects", _, "ai", "discover"] => {
+            bridge::request(office, route.get(3).unwrap_or(&"save"), &id, &key, &b).await
+        }
+        ["posts"] | ["posts", _, "follow-ups"] => {
+            let follow = route.len() == 3;
+            input::normalize(&mut b, follow, office.demo)?;
+            if !office.demo {
+                if office
+                    .live_failed
+                    .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    // Recorded requests still go through the worker's hash check.
+                    let saved_key = key.clone();
+                    let saved = office
+                        .sql(move |db| {
+                            Ok(db.query_row(
+                                "SELECT EXISTS(SELECT 1 FROM commands WHERE key=?)",
+                                [saved_key],
+                                |row| row.get::<_, bool>(0),
+                            )?)
+                        })
+                        .await?;
+                    if !saved {
+                        return Err(Error::new(
+                            409,
+                            "실행기가 중단되었습니다. 대표실을 다시 시작하고 기존 업무 상태를 확인해 주세요.",
+                        ));
+                    }
+                }
+                return bridge::request(
+                    office,
+                    if follow { "follow" } else { "create" },
+                    &id,
+                    &key,
+                    &b,
+                )
+                .await;
+            }
+            office
+                .sql(move |db| {
+                    if follow {
+                        commands::follow_up(db, &key, &id, &b)
+                    } else {
+                        commands::create(db, &key, &b)
+                    }
+                })
+                .await
+        }
+        ["posts", _, "delete"] => {
+            input::delete_post(&b)?;
+            // Finish cleanup and notify other windows even if this client disconnects.
+            let office = office.clone();
+            tokio::spawn(async move {
+                let result = bridge::request(&office, "delete-post", &id, &key, &b).await?;
+                let _ = office
+                    .changes
+                    .send(Some(("post.deleted", result["postId"].to_string())));
+                Ok(result)
+            })
+            .await
+            .map_err(|_| Error::internal())?
+        }
+        ["posts", _, "chat-images"] => {
+            fields(&b, &["images"])?;
+            bridge::request(office, "chat-images", &id, &key, &b).await
+        }
+        ["posts", _, "director"] => {
+            fields(
+                &b,
+                &[
+                    "purpose",
+                    "text",
+                    "parentId",
+                    "version",
+                    "projectVersion",
+                    "expectedVersion",
+                    "runId",
+                    "lastCommentId",
+                    "images",
+                    "shareImages",
+                ],
+            )?;
+            if !matches!(b["purpose"].as_str(), Some("chat" | "draft")) || !b["text"].is_string() {
+                return Err(Error::new(422, "기술이사에게 보낼 요청을 확인해 주세요."));
+            }
+            bridge::request(office, "director", &id, &key, &b).await
+        }
+        ["posts", _, "comments"] => {
+            fields(&b, &["body", "parentId", "chatImagesId"])?;
+            if let Some(v) = b.get_mut("chatImagesId") {
+                *v = text(v, 200)?.into();
+            }
+            b["body"] = text(&b["body"], 2000)?.into();
+            if let Some(v) = b.get_mut("parentId") {
+                *v = text(v, 200)?.into()
+            }
+            office
+                .sql(move |db| commands::comment(db, &key, &id, &b))
+                .await
+        }
+        ["reports", _, "read"] => {
+            fields(&b, &[])?;
+            office.sql(move |db| commands::read(db, &key, &id)).await
+        }
+        ["runs", _, "apply"] => {
+            let approval = ["base", "commit", "tree", "reportId"];
+            fields(&b, &approval)?;
+            for name in approval {
+                text(&b[name], 200)?;
+            }
+            bridge::request(office, "apply", &id, &key, &b).await
+        }
+        ["runs", _, "cancel"] => {
+            fields(&b, &[])?;
+            let run = id.clone();
+            if office.sql(move |db| commands::is_live(db, &run)).await? {
+                bridge::request(office, "cancel", &id, &key, &b).await
+            } else {
+                office.sql(move |db| commands::cancel(db, &key, &id)).await
+            }
+        }
+        _ => Err(not_found()),
+    }
+}
+
+async fn events(office: Arc<Office>, mut after: i64) -> Result<Response> {
+    let mut changes = office.changes.subscribe();
+    let mut done = office.done.clone();
+    let cursor = office.sql(|db| queries::cursor(db)).await?;
+    let stream = async_stream::stream! {
+        yield Ok::<_,Infallible>(Event::default().retry(Duration::from_millis(1500)));
+        if after>cursor{
+            yield Ok(Event::default().event("reset").data("{}"));
+            return
+        }
+        while !*done.borrow(){
+            let Ok(rows)=office.sql(move|db|queries::changes(db,after)).await else {return};
+            let more=rows.len()==200;
+            for row in rows {
+                let Some(id)=row["id"].as_i64() else{return};
+                after=id;
+                yield Ok(Event::default().id(id.to_string()).data(row.to_string()));
+            }
+            if more {continue}
+            tokio::select!{
+                _=done.changed()=>return,
+                change=changes.recv()=>match change{
+                    Ok(Some((kind,data)))=>yield Ok(Event::default().event(kind).data(data)),
+                    Ok(None)=>{},
+                    Err(RecvError::Lagged(_))=>{
+                        yield Ok(Event::default().event("reset").data("{}"));
+                        return
+                    }
+                    Err(RecvError::Closed)=>return,
+                },
+                // The local Codex worker also commits durable events.
+                _=tokio::time::sleep(Duration::from_millis(1300))=>{}
+            }
+        }
+    };
+    Ok((
+        [("x-accel-buffering", "no")],
+        Sse::new(stream).keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(12))
+                .text("ping"),
+        ),
+    )
+        .into_response())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn updates_reject_untrusted_requests_before_opening_or_checking() -> Result<()> {
+    use axum::body::Body;
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("office.sqlite");
+    let db = crate::db::open(&path, true)?;
+    let (_stop, done) = tokio::sync::watch::channel(false);
+    let office = crate::runtime::test_office(temp.path().to_owned(), path, db, true, done);
+    let same = format!("http://{}", office.host);
+    let post = |url: &str, origin: Option<&str>, body: Value| {
+        let mut req = Request::post(url)
+            .header(HOST, &office.host)
+            .header(COOKIE, &office.cookie)
+            .header("x-office-client", "board")
+            .header("idempotency-key", "update-check")
+            .header(CONTENT_TYPE, "application/json");
+        if let Some(origin) = origin {
+            req = req.header(ORIGIN, origin)
+        }
+        req.body(Body::from(body.to_string())).unwrap()
+    };
+    let open = "/api/v1/updates/open";
+    for (request, code) in [
+        (post(open, None, json!({})), 403),
+        (post(open, Some("https://example.org"), json!({})), 403),
+        (
+            post(open, Some(&same), json!({"url":"https://example.org"})),
+            422,
+        ),
+        (
+            post("/api/v1/updates/open?url=other", Some(&same), json!({})),
+            422,
+        ),
+        (
+            Request::get("/api/v1/updates")
+                .header(HOST, &office.host)
+                .header("x-office-client", "board")
+                .body(Body::empty())
+                .unwrap(),
+            401,
+        ),
+        (
+            Request::get("/api/v1/updates?repo=other")
+                .header(HOST, &office.host)
+                .header("x-office-client", "board")
+                .header(COOKIE, &office.cookie)
+                .body(Body::empty())
+                .unwrap(),
+            422,
+        ),
+    ] {
+        assert_eq!(
+            dispatch(office.clone(), request).await.unwrap_err().status,
+            code
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn delete_post_routes_demo_and_normal_through_the_same_worker() -> Result<()> {
+    use axum::body::Body;
+    use std::path::Path;
+
+    for demo in [true, false] {
+        // Exercise both routing modes with a disposable seeded DB, never the user's office.
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("office.sqlite");
+        let db = crate::db::open(&path, true)?;
+        let snapshot = queries::detail(&db, "b26", &json!({}))?;
+        let cursor = queries::cursor(&db)?;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .ancestors()
+            .nth(2)
+            .unwrap();
+        let (stop, done) = tokio::sync::watch::channel(false);
+        let office = crate::runtime::test_office(root.to_owned(), path, db, demo, done);
+        let mut changes = office.changes.subscribe();
+        let request = |number: Value| {
+            let body = json!({
+                "confirmNumber":number, "expectedVersion":snapshot["version"],
+                "expectedRound":snapshot["round"],
+                "expectedLastCommentId":snapshot["comments"].as_array().unwrap().last().unwrap()["id"]
+            });
+            Request::post("/api/v1/posts/b26/delete")
+                .header(HOST, &office.host)
+                .header(COOKIE, &office.cookie)
+                .header("x-office-client", "board")
+                .header("idempotency-key", "delete-sample")
+                .header(CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        let stale = dispatch(office.clone(), request(json!(999)))
+            .await
+            .unwrap_err();
+        assert_eq!(stale.status, 409);
+        assert!(changes.try_recv().is_err());
+        for _ in 0..2 {
+            let response = dispatch(office.clone(), request(snapshot["number"].clone())).await?;
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&bytes)?,
+                json!({"deleted":true,"postId":"b26","projectId":"p-demo","removedWorkspaces":0})
+            );
+            assert_eq!(
+                changes.try_recv().unwrap(),
+                Some(("post.deleted", json!("b26").to_string()))
+            );
+        }
+        stop.send_replace(true);
+        let closing = dispatch(office.clone(), request(snapshot["number"].clone()))
+            .await
+            .unwrap_err();
+        assert_eq!(closing.status, 409);
+        assert!(changes.try_recv().is_err());
+        office
+            .sql(move |db| {
+                assert_eq!(
+                    queries::detail(db, "b26", &json!({})).unwrap_err().status,
+                    404
+                );
+                let notices = queries::changes(db, cursor)?;
+                assert_eq!(notices.len(), 1);
+                assert_eq!(notices[0]["kind"], "project.changed");
+                Ok(())
+            })
+            .await?;
+    }
+    Ok(())
+}

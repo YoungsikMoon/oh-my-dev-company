@@ -1,0 +1,260 @@
+//! Keep the existing folder and Codex policy checks in one place. Only trusted
+//! operation names reach the child. No auxiliary HTTP listener or command shell.
+use crate::{Error, Result, runtime::Office};
+use serde_json::{Value, json};
+use std::{
+    process::{Output, Stdio},
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
+use tokio::{
+    io::AsyncWriteExt,
+    process::{Child, Command},
+    sync::oneshot,
+    time::timeout,
+};
+
+fn worker(office: &Office) -> Command {
+    let mut cmd = if let Some(node) = &office.bundled_node {
+        // Never fall back to a global Node or allow an inherited preload in a release.
+        let mut cmd = Command::new(node);
+        cmd.env_remove("NODE_OPTIONS")
+            .env_remove("NODE_PATH")
+            .env_remove("NODE_COMPILE_CACHE")
+            .arg("--no-global-search-paths");
+        cmd
+    } else {
+        Command::new("node")
+    };
+    cmd.current_dir(&office.root)
+        .args([
+            "--no-warnings",
+            "--experimental-strip-types",
+            "apps/server/native-worker.ts",
+        ])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    cmd
+}
+
+pub async fn request(
+    office: &Arc<Office>,
+    op: &str,
+    id: &str,
+    key: &str,
+    body: &Value,
+) -> Result<Value> {
+    if office.demo
+        && !matches!(
+            op,
+            "inspect" | "save" | "chat-images" | "domains" | "delete-post"
+        )
+    {
+        return Err(Error::new(
+            403,
+            "테스트 모드에서는 Codex 연결과 실행, 원본 반영을 사용할 수 없습니다.",
+        ));
+    }
+    let data =
+        serde_json::to_vec(&json!({"op":op,"id":id,"key":key,"body":body,"database":office.path}))?;
+    if matches!(
+        op,
+        "login" | "logout" | "skill-run" | "director" | "domain-assist"
+    ) {
+        let skill = op == "skill-run";
+        let director = matches!(op, "director" | "domain-assist");
+        // The HTTP handler only owns the receiver. Dropping the fetch must close
+        // stdin, not immediately kill Node while it still has an auth child.
+        let (mut tx, rx) = oneshot::channel();
+        let office = office.clone();
+        tokio::spawn(async move {
+            let result = timeout(
+                Duration::from_secs(if skill { 600 } else { 340 }),
+                account(&office, data, &mut tx),
+            )
+            .await
+            .unwrap_or_else(|_| Err(Error::internal()));
+            // A comment or settings change can commit just before a disconnect.
+            if let Ok(value) = &result {
+                if director {
+                    if value["commentId"].is_string() {
+                        let _ = office.changes.send(None);
+                    }
+                } else if !skill {
+                    let _ = office
+                        .changes
+                        .send(Some(("ai.changed", value["version"].to_string())));
+                }
+            }
+            let _ = tx.send(result);
+        });
+        return rx.await.map_err(|_| Error::internal())?;
+    }
+    let _account = match op {
+        "create" | "follow" | "connect" | "save" | "discover" | "mcp" | "director-setting"
+        | "delete-post" => Some(office.account.try_read().map_err(|_| {
+            Error::new(
+                409,
+                "계정 변경, 기술이사 대화 또는 스킬 실행이 진행 중입니다.",
+            )
+        })?),
+        _ => None,
+    };
+    // Check under the read lock so shutdown cannot miss a detached deletion.
+    if op == "delete-post" && *office.done.borrow() {
+        return Err(Error::new(409, "앱을 종료하는 중입니다. 다시 열어 주세요."));
+    }
+    let _guard = match op {
+        "connect" => Some(
+            office
+                .connect
+                .try_lock()
+                .map_err(|_| Error::new(409, "연결 확인이 진행 중입니다."))?,
+        ),
+        "choose" | "choose-source" => Some(
+            office
+                .choose
+                .try_lock()
+                .map_err(|_| Error::new(409, "선택 창이 이미 열려 있습니다."))?,
+        ),
+        _ => None,
+    };
+    let permit = office
+        .workers
+        .try_acquire()
+        .map_err(|_| Error::new(503, crate::UNKNOWN))?;
+    let mut child = worker(office).stdout(Stdio::piped()).spawn()?;
+    let output = timeout(
+        Duration::from_secs(if op == "choose" { 330 } else { 120 }),
+        async move {
+            let mut input = child.stdin.take().ok_or_else(Error::internal)?;
+            input.write_all(&data).await?;
+            drop(input);
+            child.wait_with_output().await.map_err(Error::from)
+        },
+    )
+    .await
+    .map_err(|_| Error::internal())??;
+    drop(permit);
+    decode(output)
+}
+
+async fn account(
+    office: &Office,
+    mut data: Vec<u8>,
+    tx: &mut oneshot::Sender<Result<Value>>,
+) -> Result<Value> {
+    let _account = office.account.try_write().map_err(|_| {
+        Error::new(
+            409,
+            "다른 창에서 업무를 등록하거나 AI 설정을 변경하고 있습니다.",
+        )
+    })?;
+    let mut done = office.done.clone();
+    if *done.borrow() || tx.is_closed() {
+        return Err(Error::internal());
+    }
+    let _permit = office
+        .workers
+        .try_acquire()
+        .map_err(|_| Error::new(503, crate::UNKNOWN))?;
+    let mut child = worker(office)
+        .arg("--account")
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut input = child.stdin.take().ok_or_else(Error::internal)?;
+    data.push(b'\n');
+    // Drain stdout concurrently; even a large settings response must not
+    // deadlock waiting for the parent to close the cancellation pipe.
+    let wait = child.wait_with_output();
+    tokio::pin!(wait);
+    tokio::select! {
+        biased;
+        _ = tx.closed() => {},
+        _ = done.changed() => {},
+        output = async {
+            input.write_all(&data).await?;
+            wait.as_mut().await
+        } => return decode(output?),
+    }
+    drop(input);
+    // If the account already changed, allow the final model check and
+    // settings write to finish, still within the outer operation deadline.
+    decode(
+        timeout(Duration::from_secs(45), wait)
+            .await
+            .map_err(|_| Error::internal())??,
+    )
+}
+
+fn decode(output: Output) -> Result<Value> {
+    if !output.status.success() {
+        return Err(Error::internal());
+    }
+    let mut response: Value = serde_json::from_slice(&output.stdout)?;
+    if response["ok"] == true {
+        return Ok(response["value"].take());
+    }
+    if let Some(status @ (403 | 404 | 409 | 422 | 503)) = response["status"].as_u64() {
+        return Err(Error::new(
+            status as u16,
+            response["message"]
+                .as_str()
+                .unwrap_or("요청을 확인해 주세요."),
+        ));
+    }
+    Err(Error::internal())
+}
+
+// One owner of live.poll/recover. A worker exits when the queue is idle. Do
+// not loop on unexpected exits or restart an uncertain Codex call blindly.
+#[derive(Default)]
+pub struct Live {
+    child: Option<Child>,
+}
+impl Live {
+    pub async fn poll(&mut self, office: &Arc<Office>) -> Result<()> {
+        if office.live_failed.load(Ordering::Acquire) || office.demo {
+            return Ok(());
+        }
+        if let Some(child) = self.child.as_mut() {
+            match child.try_wait()? {
+                None => return Ok(()),
+                Some(status) if !status.success() => {
+                    office.live_failed.store(true, Ordering::Release);
+                    return Err(Error::internal());
+                }
+                _ => self.child = None,
+            }
+        }
+        let pending=office.sql(|db|Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM runs WHERE closedAt IS NULL AND status IN ('queued','running','cancelling') AND json_extract(settings,'$.live') IS NOT NULL)",
+            [],|row|row.get::<_,bool>(0))?)).await?;
+        if pending {
+            let child = worker(office)
+                .arg("--live")
+                .arg(&office.path)
+                .stdout(Stdio::null())
+                .spawn();
+            if child.is_err() {
+                office.live_failed.store(true, Ordering::Release);
+            }
+            self.child = Some(child?);
+        }
+        Ok(())
+    }
+    pub async fn stop(self) {
+        if let Some(mut child) = self.child {
+            drop(child.stdin.take());
+            if timeout(Duration::from_secs(20), child.wait())
+                .await
+                .is_err()
+            {
+                let _ = child.kill().await;
+            }
+        }
+    }
+}

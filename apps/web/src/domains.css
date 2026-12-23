@@ -1,0 +1,186 @@
+.dm-actions,
+.dm-group h2,
+.dm-knowledge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dm-actions button {
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}
+.dm-group {
+  margin: 24px 0;
+}
+.dm-group .mg-line,
+.mg-toolbar,
+.dm-group .mg-board-actions {
+  flex-wrap: wrap;
+}
+.dm-group h2 {
+  font-size: 16px;
+  gap: 9px;
+  margin: 6px 0;
+}
+.dm-group h2 small,
+.dm-welcome small,
+.dm-idea small,
+.dm-consent small,
+.dm-assist small {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.dm-group .mg-line {
+  margin-bottom: 8px;
+}
+.dm-group .mg-board-actions {
+  justify-content: flex-end;
+}
+.dm-settings {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.dm-extra,
+.dm-idea {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dm-settings summary,
+.dm-extra summary,
+.dm-idea summary {
+  font-size: 14px;
+  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.65;
+}
+:is(.dm-settings, .dm-extra, .dm-idea details)[open] > summary {
+  margin-bottom: 14px;
+}
+.dm-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr));
+  column-gap: 9px;
+}
+.mg-form .dm-checks .mg-toggle {
+  font-weight: 400;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+  align-self: start;
+}
+.dm-checks svg {
+  color: var(--muted);
+  flex: none;
+}
+.dm-consent,
+.dm-assist {
+  border-radius: 10px;
+  padding: 14px;
+  background: var(--soft);
+  min-width: 0;
+}
+.dm-consent small,
+.dm-idea small,
+.dm-assist small {
+  display: block;
+  line-height: 1.6;
+}
+.mg-form .dm-knowledge {
+  justify-content: flex-start;
+  color: var(--accent);
+  gap: 10px;
+  min-height: 36px;
+}
+.dm-welcome,
+.dm-assist,
+.dm-idea {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+}
+.dm-welcome p {
+  color: var(--muted);
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.dm-welcome button {
+  display: grid;
+  text-align: left;
+  grid-template-columns: 22px 1fr 18px;
+  gap: 12px;
+  align-items: center;
+  padding: 15px 12px;
+  white-space: normal;
+  color: var(--ink);
+  font-weight: 600;
+  border-radius: 10px;
+  height: auto;
+  background: var(--soft);
+}
+.dm-welcome button:hover,
+.dm-welcome button:focus-visible {
+  background: var(--tint);
+}
+.dm-welcome svg {
+  color: var(--accent);
+  width: 18px;
+}
+.dm-welcome small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.6;
+}
+.dm-assist dl,
+.dm-report {
+  max-height: 250px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  margin: 0;
+}
+.dm-assist dt {
+  font-weight: 600;
+}
+.dm-assist dd {
+  margin: 4px 0 12px;
+  color: var(--muted);
+}
+.dm-idea p,
+.dm-assist p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.dm-idea .mg-toggle {
+  overflow-wrap: anywhere;
+}
+.dm-idea summary {
+  color: var(--accent);
+}
+@media (max-width: 780px) {
+  .dm-actions {
+    gap: 4px;
+  }
+  .dm-group .mg-board-actions {
+    justify-content: flex-start;
+  }
+  .dm-actions button {
+    padding-inline: 7px;
+  }
+  .dm-group .mg-line {
+    align-items: flex-start;
+    gap: 8px;
+    flex-direction: column;
+  }
+}

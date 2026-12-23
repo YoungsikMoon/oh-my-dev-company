@@ -1,0 +1,489 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Check,
+  ChevronRight,
+  FilePlus2,
+  FolderPlus,
+  Rocket,
+  Play,
+  FileText,
+  X,
+} from 'lucide-react';
+import type { AiGlobalSettings, AiSettingsData } from '../../../packages/contracts/ai.ts';
+import type { ListResult, Project } from '../../../packages/contracts/index.ts';
+import { api, explain } from './api';
+import { CodexSetup, useCodexReadiness } from './CodexConnection';
+import { accountName } from './codexSetup';
+import { hasFiles, hasSources, instructionExample, sourcesOf, type AiPage } from './aiWorkspace';
+import { extendedSkills } from './skillOffer';
+import { ProjectSkillAutomation } from './ProjectSkillAutomation';
+import { useAiSettings } from './useAiSettings';
+import { projectPath } from './ManagementForms';
+import { activeBoards } from './domainView';
+
+export function useCommonAi(active: boolean) {
+  return useAiSettings<AiGlobalSettings>('/ai', null, active, false, ({ version, system }) => ({
+    version,
+    system,
+  }));
+}
+type Common = ReturnType<typeof useCommonAi>;
+
+function Connection({ common, dirty }: { common: Common; dirty: boolean }) {
+  if (!common.data) return common.loading;
+  return (
+    <>
+      <CodexSetup
+        version={common.data.version}
+        connection={common.data.connection}
+        dirty={dirty}
+        busy={common.busy}
+        connect={() => common.run('connect')}
+        account={common.account}
+      />
+      {common.error && (
+        <p role="alert" className="ai-warn">
+          {common.error}
+        </p>
+      )}
+      {dirty && (
+        <p className="mg-text">
+          계정 변경과 연결 확인 전에 아래에서 프로젝트 설정을 저장하거나 되돌리세요.
+        </p>
+      )}
+    </>
+  );
+}
+
+export function Welcome({
+  add,
+  blocked,
+  demo = false,
+}: {
+  add: () => void;
+  blocked: boolean;
+  demo?: boolean;
+}) {
+  const common = useCommonAi(!demo);
+  const ready = useCodexReadiness(common.data?.connection, !demo);
+  return (
+    <div className="mg ai-settings aw-welcome">
+      <div className="aw-kicker">
+        <Rocket size={18} /> 처음 시작하기
+      </div>
+      <h1>AI 팀과 첫 업무를 시작하세요</h1>
+      <p className="aw-sub">
+        프로젝트 등록 후 직원 스킬을 설정하세요. 확장 자동 선택을 켜면 코드 파일 없이도 조사와 문서
+        작성을 맡길 수 있습니다.
+      </p>
+      <div className="aw-grid">
+        <div className="aw-box">
+          <div className="aw-kicker">
+            <FolderPlus size={17} /> 내 프로젝트로 시작하기
+          </div>
+          <h2>
+            {demo
+              ? '테스트 프로젝트 등록'
+              : ready
+                ? '분석할 프로젝트를 등록하세요'
+                : 'ChatGPT로 시작하기'}
+          </h2>
+          {demo ? (
+            <p className="mg-text">
+              예시 모드에서는 실제 Codex 연결과 업무 실행을 지원하지 않습니다.
+            </p>
+          ) : (
+            <Connection common={common} dirty={false} />
+          )}
+          <p className="mg-text">
+            {demo
+              ? '데모를 시작할 때 표시된 테스트용 폴더를 등록하세요.'
+              : '이미 준비한 로컬 폴더를 등록한 뒤 AI에 공유할 파일을 직접 고릅니다.'}
+          </p>
+          <button
+            type="button"
+            disabled={blocked || !!common.pending}
+            onClick={add}
+            className={ready ? 'primary' : 'outline'}
+          >
+            <FolderPlus size={16} />
+            프로젝트 등록
+          </button>
+        </div>
+        <div className="aw-box">
+          <div className="aw-kicker">
+            <Play size={17} /> 예시로 둘러보기
+          </div>
+          <h2>로그인 없이 업무 흐름 체험</h2>
+          <p className="mg-text">
+            별도의 데모에서 주문 관리 팀의 대화와 최종 보고를 살펴보세요. 실제 AI 호출이나 원본
+            변경이 없습니다.
+          </p>
+          <details>
+            <summary>테스트 전용 대표실 여는 방법</summary>
+            <p>이 앱의 소스 폴더에서 아래 데모를 실행한 뒤 표시되는 주소를 브라우저로 여세요.</p>
+            <code>npm.cmd run demo</code>
+            <p>
+              ‘주문 목록 검색 조건 유지’에서 업무 흐름과 최종 보고를 확인하세요. 마치면 데모를
+              실행한 터미널에서 Ctrl+C를 눌러 임시 데이터를 정리하세요.
+            </p>
+          </details>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function SourceFiles({
+  project,
+  files,
+  change,
+  disabled,
+  manual = false,
+}: {
+  project: Project;
+  files: string[];
+  change: (files: string[]) => void;
+  disabled: boolean;
+  manual?: boolean;
+}) {
+  const [choosing, setChoosing] = useState(false);
+  const [error, setError] = useState('');
+  const list = sourcesOf(files);
+  // The Windows picker can stay open while another setting is edited or the user leaves.
+  const current = useRef<{ list: string[]; change: typeof change } | null>(null);
+  useLayoutEffect(() => {
+    current.current = disabled ? null : { list, change };
+    return () => {
+      current.current = null;
+    };
+  });
+  async function pick() {
+    if (choosing || disabled) return;
+    setChoosing(true);
+    setError('');
+    try {
+      const { path } = await api<{ path: string | null }>(projectPath(project) + '/choose-source', {
+        key: crypto.randomUUID(),
+        body: {},
+        timeoutMs: 115000,
+      });
+      if (!path || !current.current) return;
+      const latest = current.current;
+      if (latest.list.some((x) => x.toLowerCase() === path.toLowerCase())) {
+        setError('이미 목록에 있는 파일입니다.');
+        return;
+      }
+      latest.change([...latest.list, path]);
+    } catch (e) {
+      setError(explain(e));
+    } finally {
+      setChoosing(false);
+    }
+  }
+  return (
+    <div className="aw-files">
+      <div className="ai-row">
+        <strong>항상 공유할 파일 · {list.length} / 8개</strong>
+        <button
+          type="button"
+          disabled={disabled || choosing || list.length >= 8}
+          className="outline"
+          onClick={() => void pick()}
+        >
+          <FilePlus2 size={15} />
+          {choosing ? '파일 선택 중…' : '파일 선택'}
+        </button>
+      </div>
+      {!manual &&
+        list.map((f) => (
+          <div className="aw-file" key={f}>
+            <FileText size={15} />
+            <code>{f}</code>
+            <button
+              type="button"
+              className="icon"
+              disabled={choosing}
+              aria-label={f + ' 공유 목록에서 제외'}
+              onClick={() => {
+                change(list.filter((x) => x !== f));
+                setError('');
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        ))}
+      <details open={manual || undefined}>
+        <summary>상대 경로 직접 입력</summary>
+        <label>
+          프로젝트 폴더를 기준으로 한 줄에 한 파일
+          <textarea
+            rows={3}
+            disabled={choosing}
+            value={files.join('\n')}
+            spellCheck={false}
+            maxLength={2500}
+            placeholder={'README.md\nsrc/orders.ts'}
+            onChange={(e) => {
+              change(e.target.value.split('\n'));
+              setError('');
+            }}
+          />
+        </label>
+      </details>
+      <small>
+        프로젝트 안의 UTF-8 문서와 소스만 합계 48 KiB까지 공유할 수 있습니다. 숨김 파일, 링크, 민감
+        자료는 제외하세요.
+      </small>
+      {!!error && (
+        <span className="ai-warn" role="alert">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+export type StartActions = {
+  demo: boolean;
+  selectPage: (next: AiPage) => void;
+  blocked: boolean;
+  add: () => void;
+  compose: (p: Project, withoutFiles?: boolean) => void;
+  report: (id: string) => void;
+};
+function Stage({
+  number,
+  title,
+  done,
+  children,
+  subtitle,
+  keepMounted = false,
+}: {
+  number: number;
+  title: string;
+  done: boolean;
+  children: ReactNode;
+  subtitle: string;
+  keepMounted?: boolean;
+}) {
+  const [show, toggle] = useState<boolean>();
+  return (
+    <div className={'aw-step' + (done ? ' done' : '')}>
+      <span className="aw-count">{done ? <Check size={16} /> : number}</span>
+      <div>
+        <h2>{title}</h2>
+        <p className="mg-text">{subtitle}</p>
+        {done && (
+          <button
+            className="link"
+            type="button"
+            aria-expanded={!!show}
+            onClick={() => toggle(!show)}
+          >
+            {show ? '접기' : keepMounted ? '계정 관리' : '다시 확인'}
+          </button>
+        )}
+        {(keepMounted || !done || show) && (
+          <div className="aw-step-body" hidden={done && !show}>
+            {children}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+export function AiStart({
+  project,
+  data,
+  actions,
+  common,
+  dirty,
+  edit,
+  advanced,
+  tools,
+  fault,
+}: {
+  project: Project;
+  data: AiSettingsData;
+  actions: StartActions;
+  common: Common;
+  dirty: boolean;
+  edit: (p: Partial<AiSettingsData['project']>) => void;
+  advanced: () => void;
+  tools: () => void;
+  fault: string;
+}) {
+  const { demo, blocked, add, compose, report } = actions;
+  const done = useQuery({
+    queryKey: ['list', 'ai-start', project.id],
+    queryFn: ({ signal }) =>
+      api<ListResult>(
+        '/posts?projectId=' + encodeURIComponent(project.id) + '&status=done&limit=1',
+        { signal },
+      ),
+    enabled: !!project.total,
+  });
+  const recent = done.data?.items[0];
+  const ready = useCodexReadiness(common.data?.connection, !demo);
+  const extended = extendedSkills(data.project);
+  const withoutFiles = extended && !hasFiles(data.project);
+  const sourceReady =
+    (!!project.folder || withoutFiles) && hasSources(data.project) && !fault && !dirty;
+  const auto = sourcesOf(data.project.discoveryFolders ?? []);
+  const canStart = demo || (!dirty && ready && sourceReady);
+  return (
+    <div className="aw-start">
+      <div className="aw-intro">
+        <Rocket size={20} />
+        <div>
+          <h2>{demo ? '예시로 둘러보기' : '첫 분석 업무 준비'}</h2>
+          <p className="mg-text">
+            {demo
+              ? '테스트 전용입니다. 실제 Codex 연결과 원본 변경 없이 업무를 체험하세요.'
+              : '자료를 고르거나, 스킬 추천 설정을 적용해 지시문만으로 시작하세요. 분석은 원본을 바꾸지 않습니다.'}
+          </p>
+        </div>
+      </div>
+      {!demo && (
+        <>
+          <Stage
+            number={1}
+            keepMounted
+            title="Codex 연결"
+            done={ready && !common.pending && !common.error}
+            subtitle={
+              ready
+                ? accountName(common.data?.connection) + ' · ChatGPT 연결 확인 완료'
+                : '이 앱에서 사용할 ChatGPT 계정과 모델을 확인합니다.'
+            }
+          >
+            <Connection common={common} dirty={dirty} />
+          </Stage>
+          <ProjectSkillAutomation
+            data={data}
+            projectId={project.id}
+            dirty={dirty}
+            edit={edit}
+            openTools={tools}
+          />
+          <Stage
+            number={2}
+            title="업무 자료와 전송 허용"
+            done={sourceReady}
+            subtitle={
+              project.name +
+              ' · ' +
+              (sourceReady
+                ? withoutFiles
+                  ? '프로젝트 파일 없이 분석할 수 있습니다.'
+                  : '저장된 공유 범위가 있습니다.'
+                : extended
+                  ? '분석·조사·문서 작성은 파일 없이도 가능합니다. 개발에는 프로젝트 파일이 필요합니다.'
+                  : '필요한 문서를 고르거나 위에서 추천 설정을 적용하세요.')
+            }
+          >
+            {!project.folder && !extended && !data.project.enabled ? (
+              <button type="button" className="outline" onClick={add}>
+                로컬 프로젝트 등록
+              </button>
+            ) : (
+              <>
+                {project.folder && (
+                  <SourceFiles
+                    project={project}
+                    files={data.project.sources}
+                    change={(sources) => edit({ sources })}
+                    disabled={false}
+                  />
+                )}
+                {!!auto.length && (
+                  <div className="ai-note">
+                    자동 탐색도 켜져 있습니다. {auto.join(' · ')}{' '}
+                    <button type="button" className="link" onClick={advanced}>
+                      탐색 범위 변경
+                    </button>
+                  </div>
+                )}
+                <label className="ai-check">
+                  <input
+                    type="checkbox"
+                    checked={data.project.enabled}
+                    aria-describedby="aw-start-disclosure"
+                    onChange={(e) => edit({ enabled: e.target.checked })}
+                  />
+                  이 프로젝트에서 확인한 자료를 Codex에 전송하도록 허용
+                </label>
+                <small id="aw-start-disclosure">
+                  업무를 실행할 때 지시, 선택한 자료와 첨부 장면, 적용할 지침과 허용한 도구의 조회
+                  결과가 OpenAI에 전송됩니다.
+                  {data.project.skillAutomation?.media &&
+                    extended &&
+                    ' 장면은 주 담당자·장면 분석 직원·QA에게만 보냅니다.'}
+                  {data.project.skillAutomation?.web &&
+                    extended &&
+                    ' 조사에 필요하면 제목과 지시에서 만든 공개 검색어를 외부 검색 서비스에 보낼 수 있습니다.'}{' '}
+                  비밀번호와 개인 정보는 제외하세요.
+                </small>
+                {fault && (
+                  <span role="alert" className="ai-warn">
+                    {fault}
+                  </span>
+                )}
+              </>
+            )}
+          </Stage>
+        </>
+      )}
+      <Stage
+        number={demo ? 1 : 3}
+        title={project.total ? '분석 업무 지시' : '첫 업무 지시'}
+        done={false}
+        subtitle="예시 제목과 지시를 열어 수정한 뒤, 전송할 자료를 검토하고 직접 실행하세요."
+      >
+        <div className="aw-example">
+          {withoutFiles
+            ? instructionExample
+            : '선택한 문서를 읽고 프로젝트의 목적과 처음 실행하는 방법을 요약해 주세요.'}
+        </div>
+        <button
+          disabled={blocked || !canStart || dirty || !activeBoards(project).length}
+          type="button"
+          className="primary"
+          onClick={() => compose(project, withoutFiles)}
+        >
+          분석 지시 작성
+          <ChevronRight size={16} />
+        </button>
+        {!canStart && (
+          <small>
+            {dirty
+              ? '변경 사항을 먼저 저장하세요.'
+              : !ready
+                ? 'Codex를 연결한 뒤 작성할 수 있습니다.'
+                : extended
+                  ? '위에서 자료 전송을 허용하고 설정을 저장하세요.'
+                  : '자료 선택과 전송 허용을 완료하세요.'}
+          </small>
+        )}
+      </Stage>
+      <div className="aw-step">
+        <span className="aw-count">{demo ? 2 : 4}</span>
+        <div>
+          <h2>보고 확인</h2>
+          {recent ? (
+            <button type="button" className="link" onClick={() => report(recent.id)}>
+              최근 최종 보고 열기 · {recent.title}
+              <ChevronRight size={15} />
+            </button>
+          ) : (
+            <p className="mg-text">
+              업무를 보낸 뒤 ‘대화’에서 진행을 보고, 끝나면 같은 업무의 ‘최종 보고’를 여세요.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

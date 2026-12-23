@@ -1,0 +1,633 @@
+use crate::{Error, Result};
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::ValueRef};
+use serde_json::{Map, Value, json};
+
+const BOARD: &str = include_str!("../../../packages/contracts/post-summary.sql");
+const FILTERS: &[(&str, &str)] = &[
+    ("all", "1"),
+    ("running", "NOT done"),
+    ("done", "done"),
+    ("stopped", "status IN ('cancelled','failed')"),
+    ("unread", "unread"),
+    ("queued", "status='queued'"),
+    ("waiting", "waitingForAnswer"),
+    ("review", "reviewing"),
+    ("rework", "reworking"),
+    ("approval", "approvalPending"),
+    ("succeeded", "status='succeeded' AND NOT approvalPending"),
+    ("cancelled", "status='cancelled'"),
+    ("failed", "status='failed'"),
+];
+const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+
+fn missing() -> Error {
+    Error::new(404, "요청한 항목을 찾을 수 없습니다.")
+}
+
+fn field<'a>(query: &'a Value, key: &str) -> Option<&'a str> {
+    query[key].as_str().filter(|s| !s.is_empty())
+}
+
+fn object(row: &Row<'_>) -> rusqlite::Result<Value> {
+    let mut fields = Map::new();
+    for (i, name) in row.as_ref().column_names().enumerate() {
+        let value = match row.get_ref(i)? {
+            ValueRef::Null => Value::Null,
+            ValueRef::Integer(n) => n.into(),
+            ValueRef::Real(n) => n.into(),
+            ValueRef::Text(_) => Value::String(row.get(i)?),
+            blob @ ValueRef::Blob(_) => {
+                return Err(rusqlite::Error::InvalidColumnType(
+                    i,
+                    name.into(),
+                    blob.data_type(),
+                ));
+            }
+        };
+        fields.insert(name.into(), value);
+    }
+    Ok(Value::Object(fields))
+}
+
+fn post(row: &Row<'_>) -> rusqlite::Result<Value> {
+    let mut item = object(row)?;
+    item.as_object_mut().unwrap().shift_remove("done");
+    for flag in [
+        "unread",
+        "reviewing",
+        "reworking",
+        "waitingForAnswer",
+        "approvalPending",
+    ] {
+        item[flag] = row.get::<_, bool>(flag)?.into();
+    }
+    let column = row.as_ref().column_index("assignees")?;
+    item["assignees"] = serde_json::from_str(row.get_ref(column)?.as_str()?).map_err(|err| {
+        rusqlite::Error::FromSqlConversionFailure(
+            column,
+            rusqlite::types::Type::Text,
+            Box::new(err),
+        )
+    })?;
+    Ok(item)
+}
+
+// Deletions may remove the newest published event, but must never rewind SSE.
+pub fn cursor(db: &Connection) -> Result<i64> {
+    Ok(db
+        .query_row(
+            "SELECT seq FROM sqlite_sequence WHERE name='events'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(0))
+}
+
+pub fn changes(db: &Connection, after: i64) -> Result<Vec<Value>> {
+    let mut stmt = db.prepare(
+        "SELECT e.id,coalesce(p.projectId,e.projectId) projectId,coalesce(e.postId,'') postId,
+                e.runId,e.seq,e.kind
+         FROM events e LEFT JOIN posts p ON p.id=e.postId WHERE e.id>? ORDER BY e.id LIMIT 200",
+    )?;
+    let rows = stmt
+        .query_map([after], object)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+fn default_policy() -> Value {
+    json!({"instructions":"","allow":[],"models":[],"model":"","effort":""})
+}
+
+// Settings are available even before the first project is created.
+pub fn global_ai(db: &Connection) -> Result<Value> {
+    let row = db
+        .query_row("SELECT data FROM ai_global WHERE id=1", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?;
+    let mut general: Value = match row {
+        Some(data) => serde_json::from_str(&data)?,
+        None => json!({"version":1,"connection":null,"system":default_policy()}),
+    };
+    if general.get("inventory").is_none() {
+        general["inventory"] = Value::Null;
+    }
+    Ok(general)
+}
+
+// Keep pre-split catalogs usable until the first global scan. After that, only
+// project-owned items come from the local copy, even if the global list is empty.
+fn project_inventory(common: Value, mut local: Value, id: &str) -> Value {
+    if common.is_null() {
+        return local;
+    }
+    if local.is_null() {
+        return common;
+    }
+    let mut items = common["items"].as_array().cloned().unwrap_or_default();
+    let unscanned = common["checkedAt"] == "";
+    if let Some(rows) = local["items"].as_array() {
+        // An app-only import has no PC search timestamp yet.
+        items.extend(
+            rows.iter()
+                .filter(|item| {
+                    item["projectId"] == id || (unscanned && item["projectId"].is_null())
+                })
+                .cloned(),
+        );
+    }
+    local["items"] = Value::Array(items);
+    let mut changes = common["changes"].as_array().cloned().unwrap_or_default();
+    if let Some(rows) = local["changes"].as_array() {
+        changes.extend(
+            rows.iter()
+                .filter(|change| {
+                    let project = &change["before"]["projectId"];
+                    project == id || (unscanned && project.is_null())
+                })
+                .cloned(),
+        );
+    }
+    if !changes.is_empty() {
+        local["changes"] = Value::Array(changes);
+    } else if let Some(object) = local.as_object_mut() {
+        object.remove("changes");
+    }
+    local
+}
+
+// Read both policy levels in the same snapshot without starting Node or Codex.
+pub fn ai(db: &Connection, id: &str) -> Result<Value> {
+    let tx = db.unchecked_transaction()?;
+    let project = tx
+        .query_row(
+            "SELECT a.data FROM projects p LEFT JOIN ai_profiles a ON a.projectId=p.id WHERE p.id=?",
+            [id],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .ok_or_else(|| Error::new(404, "프로젝트를 찾지 못했습니다."))?;
+    let mut general = global_ai(&tx)?;
+    let mut local: Value = match project {
+        Some(row) => serde_json::from_str(&row)?,
+        None => {
+            let mut policy = default_policy();
+            policy["enabled"] = false.into();
+            policy["sources"] = json!([]);
+            policy["useGuides"] = false.into();
+            json!({"project":policy,"members":{},"inventory":null})
+        }
+    };
+    // Match the worker's source paths for legacy profiles, without rewriting stored data.
+    if let Some(sources) = local["project"]["sources"].as_array_mut() {
+        let mut seen = std::collections::HashSet::new();
+        sources.retain_mut(|source| {
+            if let Value::String(path) = source {
+                *path = path.replace('\\', "/");
+                return seen.insert(path.clone());
+            }
+            true
+        });
+    }
+    let mut recent = Vec::new();
+    {
+        let mut statement=tx.prepare(
+            "SELECT e.createdAt,e.payload FROM events e JOIN posts p ON p.id=e.postId
+             WHERE p.projectId=? AND e.kind IN ('tool.observed','context.sent') ORDER BY e.id DESC LIMIT 16"
+        )?;
+        let mut rows = statement.query([id])?;
+        while let Some(row) = rows.next()? {
+            let at: String = row.get(0)?;
+            let payload: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+            let activity = &payload["activity"];
+            if let Some(names) = activity["names"].as_array() {
+                for name in names.iter().take(16 - recent.len()) {
+                    recent.push(json!({"name":name,"state":activity["state"],"at":at}));
+                }
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(
+        json!({"system":general["system"],"version":general["version"],"connection":general["connection"],
+        "project":local["project"],"members":local["members"],"inventory":project_inventory(general["inventory"].take(),local["inventory"].take(),id),"recent":recent}),
+    )
+}
+
+pub fn list(db: &Connection, query: &Value) -> Result<Value> {
+    let status = query["status"].as_str().unwrap_or("all");
+    let (_, condition) = FILTERS
+        .iter()
+        .find(|(name, _)| *name == status)
+        .ok_or_else(|| Error::new(422, "목록 상태를 확인해 주세요."))?;
+    let order = match query["sort"].as_str().unwrap_or("updated") {
+        "updated" => "updatedAt",
+        "created" => "createdAt",
+        _ => return Err(Error::new(422, "목록 정렬을 확인해 주세요.")),
+    };
+    let offset = query.get("offset").map_or(Some(0), Value::as_i64);
+    let limit = query.get("limit").map_or(Some(30), Value::as_i64);
+    let (Some(offset @ 0..=MAX_SAFE_INTEGER), Some(limit @ 1..=100)) = (offset, limit) else {
+        return Err(Error::new(422, "목록 범위를 확인해 주세요."));
+    };
+
+    let tx = db.unchecked_transaction()?;
+    let mut matches = format!("WITH matches AS ({BOARD} WHERE 1");
+    let mut args = Vec::new();
+    let board = field(query, "boardId");
+    let domain = field(query, "domainId");
+    if let Some(project) = field(query, "projectId") {
+        tx.query_row("SELECT 1 FROM projects WHERE id=?", [project], |_| Ok(()))
+            .optional()?
+            .ok_or_else(missing)?;
+        matches.push_str(" AND p.projectId=?");
+        args.push(project);
+        if let Some(id) = domain {
+            if !tx
+                .prepare("SELECT 1 FROM domains WHERE projectId=? AND id=?")?
+                .exists([project, id])?
+            {
+                return Err(missing());
+            }
+            matches.push_str(" AND channel.domainId=?");
+            args.push(id);
+        }
+        if let Some(id) = board {
+            tx.query_row(
+                "SELECT 1 FROM boards WHERE projectId=? AND id=? AND (?3 IS NULL OR domainId=?3)",
+                params![project, id, domain],
+                |_| Ok(()),
+            )
+            .optional()?
+            .ok_or_else(missing)?;
+            matches.push_str(" AND p.boardId=?");
+            args.push(id);
+        }
+    } else if domain.is_some() {
+        return Err(Error::new(422, "도메인이 속한 프로젝트를 지정해 주세요."));
+    } else if board.is_some() {
+        return Err(Error::new(422, "채널이 속한 프로젝트를 지정해 주세요."));
+    } else {
+        matches.push_str(
+            " AND owner.archived=0 AND channel.archived=0 AND coalesce(area.archived,0)=0",
+        );
+    }
+    let q = query["q"]
+        .as_str()
+        .unwrap_or("")
+        .trim_matches(crate::input::is_js_whitespace);
+    if !q.is_empty() {
+        matches.push_str(
+            " AND (instr(lower(p.title),lower(?)) OR instr(lower(p.instruction),lower(?))
+              OR instr(lower(owner.name),lower(?)) OR instr(lower(channel.name),lower(?)) OR instr(lower(area.name),lower(?))
+              OR EXISTS(SELECT 1 FROM comments c WHERE c.postId=p.id AND instr(lower(c.body),lower(?))))",
+        );
+        args.extend([q; 6]);
+    }
+    if let Some(assignee) = field(query, "assignee") {
+        matches.push_str(
+            " AND EXISTS (SELECT 1 FROM json_each(assignees) WHERE json_extract(value,'$.id')=?)",
+        );
+        args.push(assignee);
+    }
+    matches.push_str(") ");
+    let totals = FILTERS
+        .iter()
+        .map(|(name, filter)| format!("COUNT(*) FILTER (WHERE {filter}) AS \"{name}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let status_counts = tx.query_row(
+        &format!("{matches}SELECT {totals} FROM matches"),
+        params_from_iter(args.iter()),
+        object,
+    )?;
+    let items = tx
+        .prepare(&format!(
+            "{matches}SELECT * FROM matches WHERE {condition}
+         ORDER BY {order} DESC,id DESC LIMIT {limit} OFFSET {offset}"
+        ))?
+        .query_map(params_from_iter(args), post)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let last = cursor(&tx)?;
+    tx.commit()?;
+    let mut counts = json!({});
+    for name in ["all", "running", "done", "unread", "stopped"] {
+        counts[name] = status_counts[name].clone();
+    }
+    Ok(
+        json!({"items":items, "total":status_counts[status], "counts":counts,
+        "statusCounts":status_counts, "cursor":last}),
+    )
+}
+
+fn check_scope(db: &Connection, query: &Value, project: &Value, board: &Value) -> Result<()> {
+    let project_id = field(query, "projectId");
+    if project_id.is_some_and(|id| project != id)
+        || field(query, "boardId").is_some_and(|id| project_id.is_none() || board != id)
+    {
+        return Err(missing());
+    }
+    if let Some(domain_id) = field(query, "domainId")
+        && !db
+            .prepare("SELECT 1 FROM boards WHERE projectId=? AND domainId=? AND id=?")?
+            .exists(params![project_id, domain_id, board.as_str()])?
+    {
+        return Err(missing());
+    }
+    Ok(())
+}
+
+pub fn comment_images(db: &Connection, ids: [String; 2]) -> Result<Value> {
+    let json: String = db
+        .query_row(
+            "SELECT images FROM chat_images WHERE postId=? AND commentId=?",
+            ids,
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(missing)?;
+    Ok(serde_json::from_str(&json)?)
+}
+
+pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
+    let tx = db.unchecked_transaction()?;
+    let mut item = tx
+        .query_row(&format!("{BOARD} WHERE p.id=?"), [id], post)
+        .optional()?
+        .ok_or_else(missing)?;
+    check_scope(&tx, query, &item["projectId"], &item["boardId"])?;
+    let comments = tx
+        .prepare(
+            "SELECT c.id,c.postId,c.runId,r.round,r.mode,
+            (json_extract(r.settings,'$.live') IS NOT NULL) actual,
+            json_extract(r.settings,'$.workflow') workflow,
+            json_extract(r.settings,'$.members[0].name') leadName,
+            json_extract(r.settings,'$.members[0].position') leadPosition,
+            CASE WHEN c.kind='reply' AND c.id GLOB 'director-*' THEN 1 ELSE 0 END director,
+            (SELECT imageCount FROM chat_images WHERE commentId=c.id) imageCount,
+            CASE WHEN c.kind='report' AND r.mode='development' AND r.status='succeeded'
+                      AND json_extract(r.settings,'$.live') IS NOT NULL AND json_valid(r.plan)
+                 THEN json_extract(r.plan,'$.delivery.appliedAt') END appliedAt,
+            c.parentId,c.kind,c.body,c.createdAt,(c.kind!='report' OR c.readAt IS NOT NULL) AS read
+         FROM comments c JOIN runs r ON r.id=c.runId WHERE c.postId=? ORDER BY c.rowid",
+        )?
+        .query_map([id], |row| {
+            let mut comment = object(row)?;
+            if comment["imageCount"].is_null() {
+                comment.as_object_mut().unwrap().shift_remove("imageCount");
+            }
+            comment["read"] = row.get::<_, bool>("read")?.into();
+            if row.get::<_, bool>("director")? {
+                comment["director"] = true.into();
+            } else {
+                comment.as_object_mut().unwrap().shift_remove("director");
+            }
+            Ok(comment)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    tx.commit()?;
+    item["comments"] = Value::Array(comments);
+    Ok(item)
+}
+
+pub fn run(db: &Connection, id: &str, query: &Value) -> Result<Value> {
+    let tx = db.unchecked_transaction()?;
+    let mut info = tx.query_row(
+        "SELECT r.id,r.postId,r.round,p.title,r.instruction,r.mode,p.projectId,r.status,r.seq,r.createdAt,r.settings
+         FROM runs r JOIN posts p ON p.id=r.postId WHERE r.id=?",
+        [id], object,
+    ).optional()?.ok_or_else(missing)?;
+    let settings: Value = serde_json::from_str(info["settings"].as_str().unwrap_or(""))?;
+    check_scope(&tx, query, &info["projectId"], &settings["boardId"])?;
+    if field(query, "postId").is_some_and(|post_id| info["postId"] != post_id) {
+        return Err(missing());
+    }
+    let latest = info["seq"].as_i64().unwrap_or(0);
+    let Some(seq @ 1..=MAX_SAFE_INTEGER) = query
+        .get("at")
+        .map_or(Some(latest), Value::as_i64)
+        .filter(|n| *n <= latest)
+    else {
+        return Err(Error::new(422, "조회할 회차 시점을 확인해 주세요."));
+    };
+
+    // A replay must not reveal later statuses, events, or evidence.
+    let mut events = Vec::new();
+    let mut evidence = Map::new();
+    {
+        let mut stmt = tx
+            .prepare("SELECT payload,evidence FROM events WHERE runId=? AND seq<=? ORDER BY seq")?;
+        let mut rows = stmt.query(params![id, seq])?;
+        while let Some(row) = rows.next()? {
+            events.push(serde_json::from_str::<Value>(&row.get::<_, String>(0)?)?);
+            if let Some(raw) = row.get::<_, Option<String>>(1)? {
+                evidence.extend(serde_json::from_str::<Map<String, Value>>(&raw)?);
+            }
+        }
+    }
+    tx.commit()?;
+    if events.len() as i64 != seq {
+        return Err(Error::new(500, "회차 기록을 확인할 수 없습니다."));
+    }
+    info["settings"] = settings;
+    info["seq"] = seq.into();
+    info["status"] = events.last().unwrap()["status"].clone();
+    info["events"] = Value::Array(events);
+    info["evidence"] = Value::Object(evidence);
+    Ok(info)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn fixture() -> Result<Connection> {
+        let db = crate::db::open(Path::new(":memory:"), false)?;
+        db.execute_batch(
+            r#"INSERT INTO posts(id,projectId,boardId,title,instruction,mode,createdAt,updatedAt)
+               SELECT 'b',projectId,id,'테스트','작업','analysis','1','2'
+               FROM boards WHERE projectId='p-demo' AND position=0;
+               INSERT INTO runs(id,postId,round,instruction,mode,status,seq,createdAt,closedAt,settings)
+               SELECT 'r',id,1,instruction,mode,'failed',2,'1','2',
+                 json_object('boardId',boardId,'workflow','analysis','members',json_array(json_object('name','팀장')))
+               FROM posts;
+               INSERT INTO comments VALUES ('c','b','r',NULL,'report','ABC 보고서','2',NULL);
+               INSERT INTO events(postId,runId,seq,kind,createdAt,payload,evidence) VALUES
+                ('b','r',1,'created','1','{"seq":1,"status":"queued"}','{"a":"first"}'),
+                ('b','r',2,'closed','2','{"seq":2,"status":"failed"}','{"a":"latest","b":"second"}');
+               INSERT INTO events(projectId,kind,createdAt) VALUES ('p-demo','project.changed','3');"#,
+        )?;
+        Ok(db)
+    }
+
+    #[test]
+    fn project_sources_match_worker_paths_without_rewriting_profiles() -> Result<()> {
+        let db = fixture()?;
+        let profile = json!({
+            "project": {"sources": [r"src\예시.ts", "other.ts", "src/예시.ts"]},
+            "members":{}, "inventory":null
+        })
+        .to_string();
+        db.execute(
+            "INSERT INTO ai_profiles(projectId,data) VALUES('p-demo',?)",
+            [&profile],
+        )?;
+        let settings = ai(&db, "p-demo")?;
+        assert_eq!(
+            settings["project"]["sources"],
+            json!(["src/예시.ts", "other.ts"])
+        );
+        let stored: String = db.query_row(
+            "SELECT data FROM ai_profiles WHERE projectId='p-demo'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(stored, profile);
+        Ok(())
+    }
+
+    #[test]
+    fn director_replies_have_a_boolean_author_flag_only_on_generated_rows() -> Result<()> {
+        let db = fixture()?;
+        db.execute_batch(
+            r#"INSERT INTO comments VALUES ('q','b','r',NULL,'note','질문','3',NULL);
+               INSERT INTO comments VALUES ('director-6c74031c-b01d-49fb-aed9-984a0a2362e2','b','r','q','reply','답변','4',NULL);
+               INSERT INTO comments VALUES ('x','b','r','q','reply','director-일반 답글','5',NULL);"#,
+        )?;
+        let item = detail(&db, "b", &json!({}))?;
+        let comments = item["comments"].as_array().unwrap();
+        assert_eq!(comments[2]["director"], true);
+        assert_eq!(comments[2]["parentId"], "q");
+        for i in [0, 1, 3] {
+            assert!(comments[i].get("director").is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn scope_search_totals_archives_and_read_flags() -> Result<()> {
+        let db = fixture()?;
+        let result = list(&db, &json!({"q":"  abc ","status":"unread"}))?;
+        assert_eq!(
+            result["counts"],
+            json!({"all":1,"running":0,"done":1,"unread":1,"stopped":1})
+        );
+        let post = &result["items"][0];
+        assert_eq!(result["statusCounts"]["failed"], 1);
+        assert_eq!(post["preview"], "ABC 보고서");
+        assert_eq!(post["previewAt"], "2");
+        assert_eq!(post["assignees"], json!([]));
+        assert_eq!(post["approvalPending"], false);
+        assert_eq!(post["unread"], true);
+        assert_eq!(post["actual"], 0);
+        assert!(post.get("done").is_none());
+        let scope = json!({"projectId":"p-demo","boardId":post["boardId"]});
+        let item = detail(&db, "b", &scope)?;
+        assert_eq!(item["comments"][0]["read"], false);
+        assert_eq!(item["comments"][0]["leadName"], "팀장");
+        let mismatch = json!({"projectId":"p-tools","boardId":post["boardId"]});
+        assert!(list(&db, &mismatch).is_err());
+        assert!(detail(&db, "b", &mismatch).is_err());
+        assert!(run(&db, "r", &mismatch).is_err());
+        assert!(run(&db, "r", &json!({"postId":"other"})).is_err());
+        assert!(list(&db, &json!({"boardId":post["boardId"]})).is_err());
+        assert!(detail(&db, "b", &json!({"boardId":post["boardId"]})).is_err());
+        assert!(list(&db, &json!({"limit":101})).is_err());
+        assert!(list(&db, &json!({"status":"invalid"})).is_err());
+        assert!(list(&db, &json!({"sort":"invalid"})).is_err());
+        assert_eq!(
+            list(&db, &json!({"status":"failed","sort":"created"}))?["total"],
+            1
+        );
+        let page = list(&db, &json!({"offset":1}))?;
+        assert_eq!(page["items"], json!([]));
+        assert_eq!(page["total"], 1);
+        db.execute_batch("UPDATE boards SET archived=1")?;
+        assert_eq!(list(&db, &json!({}))?["total"], 0);
+        assert_eq!(list(&db, &scope)?["total"], 1);
+        Ok(())
+    }
+
+    #[test]
+    fn pending_delivery_counts_as_reported_but_not_completed_until_applied() -> Result<()> {
+        let db = fixture()?;
+        db.execute_batch(
+            r#"INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt,closedAt,settings,plan)
+               VALUES ('r2','b',2,'수정','development','succeeded','3','4','{"live":{}}','{"delivery":{}}');
+               INSERT INTO comments VALUES ('c2','b','r2',NULL,'report','개발 보고','4',NULL);"#,
+        )?;
+        let completed = json!({"status":"succeeded"});
+        let before = list(&db, &completed)?;
+        assert_eq!(before["total"], 0);
+        assert_eq!(before["items"], json!([]));
+        assert_eq!(before["counts"]["done"], 1);
+        assert_eq!(before["statusCounts"]["approval"], 1);
+        db.execute(
+            "UPDATE runs SET plan=json_set(plan,'$.delivery.appliedAt','5') WHERE id='r2'",
+            [],
+        )?;
+        let after = list(&db, &completed)?;
+        assert_eq!(after["total"], 1);
+        assert_eq!(after["items"][0]["runId"], "r2");
+        assert_eq!(after["statusCounts"]["approval"], 0);
+        Ok(())
+    }
+
+    #[test]
+    fn project_catalog_keeps_common_and_own_changes_only() {
+        let common = json!({"items":[],"changes":[{"before":{"id":"shared"}}]});
+        let local = json!({"items":[],"changes":[
+            {"before":{"id":"stale"}},
+            {"before":{"id":"private","projectId":"q"}},
+            {"before":{"id":"mine","projectId":"p"}}
+        ]});
+        assert_eq!(
+            project_inventory(common, local, "p")["changes"],
+            json!([{"before":{"id":"shared"}},{"before":{"id":"mine","projectId":"p"}}])
+        );
+    }
+
+    #[test]
+    fn project_catalog_prefers_the_latest_common_scan() {
+        let local = json!({"guides":["AGENTS.md"],"items":[{"id":"old"},{"id":"mine","projectId":"p"},{"id":"other","projectId":"q"}]});
+        let common = json!({"guides":[],"items":[{"id":"latest"}]});
+        assert_eq!(project_inventory(Value::Null, local.clone(), "p"), local);
+        let imported = json!({"checkedAt":"","items":[{"id":"added","managed":true}]});
+        let before = json!({"items":[{"id":"old"},{"id":"mine","projectId":"p"},{"id":"other","projectId":"q"}]});
+        assert_eq!(
+            project_inventory(imported, before, "p")["items"],
+            json!([{"id":"added","managed":true},{"id":"old"},{"id":"mine","projectId":"p"}])
+        );
+        assert_eq!(project_inventory(common.clone(), Value::Null, "p"), common);
+        assert_eq!(
+            project_inventory(common, local, "p"),
+            json!({"guides":["AGENTS.md"], "items":[{"id":"latest"},{"id":"mine","projectId":"p"}]})
+        );
+    }
+
+    #[test]
+    fn replay_hides_future_evidence_and_changes_keep_their_project() -> Result<()> {
+        let db = fixture()?;
+        let first = run(&db, "r", &json!({"at":1}))?;
+        assert_eq!(first["status"], "queued");
+        assert_eq!(first["events"].as_array().unwrap().len(), 1);
+        assert_eq!(first["evidence"], json!({"a":"first"}));
+        let last = run(&db, "r", &json!({}))?;
+        assert_eq!(last["evidence"], json!({"a":"latest","b":"second"}));
+        assert!(run(&db, "r", &json!({"at":3})).is_err());
+        let rows = changes(&db, 1)?;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["projectId"], "p-demo");
+        assert_eq!(
+            rows[1],
+            json!({"id":3,"projectId":"p-demo","postId":"","runId":null,"seq":null,"kind":"project.changed"})
+        );
+        db.execute_batch("DELETE FROM events WHERE id=3")?;
+        assert_eq!(cursor(&db)?, 3);
+        assert!(changes(&db, 2)?.is_empty());
+        Ok(())
+    }
+}

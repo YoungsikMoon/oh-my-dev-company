@@ -1,0 +1,119 @@
+.om-markdown .om-file-link {
+  display: inline;
+  color: var(--accent);
+  border-radius: 4px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.om-markdown .om-file-link:hover {
+  text-decoration-color: currentColor;
+}
+.om-markdown .om-references {
+  color: var(--muted);
+  font-size: 12px;
+  margin-block: 12px 4px;
+}
+.om-references > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  margin-top: 4px;
+}
+.om-markdown .om-references .om-file-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 3px 4px 3px 0;
+  text-decoration: none;
+}
+.om-references button:is(:hover, :focus-visible) {
+  color: var(--accent);
+  background: var(--hover);
+}
+.om-references button:not(.om-file-link) {
+  padding: 3px 6px;
+  color: var(--muted);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.om-references button:not(.om-file-link):hover {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.om-preview .MuiDialogTitle-root {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+  padding: 14px 18px;
+}
+.om-preview .MuiDialogTitle-root .icon {
+  margin-left: auto;
+}
+.om-preview .MuiDialogContent-root {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.om-preview-info {
+  padding: 10px 18px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.om-preview-info strong {
+  color: var(--warning);
+  margin-left: 10px;
+}
+.om-preview pre {
+  background: var(--soft);
+  margin: 0;
+  overflow: auto;
+  font:
+    13px/1.7 Consolas,
+    'Malgun Gothic',
+    monospace;
+  tab-size: 4;
+  padding-block: 8px;
+  min-height: 0;
+  max-height: 62dvh;
+  overscroll-behavior: contain;
+  outline-offset: -3px;
+}
+.om-preview pre span {
+  display: block;
+  min-width: 100%;
+  width: max-content;
+  padding-right: 16px;
+}
+.om-preview pre i {
+  display: inline-block;
+  text-align: right;
+  font-style: normal;
+  width: 5.5em;
+  padding-right: 16px;
+  color: var(--muted);
+  user-select: none;
+}
+.om-preview pre [data-referenced] {
+  background: var(--tint);
+}
+.om-preview pre [data-referenced][aria-current] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.om-preview pre [data-referenced] i {
+  color: var(--accent);
+  font-weight: 700;
+}

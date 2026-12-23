@@ -1,0 +1,380 @@
+{
+  "format": 1,
+  "note": "화면·계약 테스트용 합성 기록. 커밋 별칭은 실제 Git 해시가 아니다. seq는 같은 회차에서 1씩 증가한다. add는 기존 노드를 변경하지 않고 신규 업무를 붙인다. 종료점과의 점선은 렌더러가 계산한다.",
+  "project": "p-demo",
+  "post": "b26",
+  "run": "r1",
+  "round": 1,
+  "instruction": "주문 목록의 검색 조건과 페이지를 복원하고 검증해 주세요.",
+  "base": "base-0",
+  "limits": {
+    "simultaneous": 2,
+    "turns": 6,
+    "rework": 1
+  },
+  "events": [
+    {
+      "seq": 1,
+      "kind": "round.created",
+      "status": "queued",
+      "add": [
+        {
+          "id": "S",
+          "role": "owner",
+          "title": "업무 지시",
+          "parents": [],
+          "state": "passed"
+        },
+        {
+          "id": "F",
+          "role": "system",
+          "title": "최종 보고",
+          "parents": [],
+          "state": "waiting"
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "kind": "plan.requested",
+      "status": "running",
+      "add": [
+        {
+          "id": "L",
+          "role": "lead",
+          "title": "업무 분담",
+          "parents": [
+            "S"
+          ],
+          "state": "queued"
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "kind": "attempt.started",
+      "status": "running",
+      "changes": {
+        "L": "running"
+      },
+      "attempt": {
+        "id": "a1",
+        "node": "L",
+        "role": "lead"
+      }
+    },
+    {
+      "seq": 4,
+      "kind": "attempt.finished",
+      "status": "running",
+      "changes": {
+        "L": "passed"
+      },
+      "finish": "a1",
+      "evidence": [
+        "criteria-1"
+      ],
+      "add": [
+        {
+          "id": "U",
+          "role": "design",
+          "title": "복귀 동선 점검",
+          "parents": [
+            "L"
+          ],
+          "state": "queued"
+        },
+        {
+          "id": "D",
+          "role": "dev",
+          "title": "검색 조건 복원",
+          "parents": [
+            "L"
+          ],
+          "state": "queued"
+        }
+      ]
+    },
+    {
+      "seq": 5,
+      "kind": "attempt.started",
+      "status": "running",
+      "changes": {
+        "U": "running"
+      },
+      "attempt": {
+        "id": "a2",
+        "node": "U",
+        "role": "design"
+      }
+    },
+    {
+      "seq": 6,
+      "kind": "attempt.started",
+      "status": "running",
+      "changes": {
+        "D": "running"
+      },
+      "attempt": {
+        "id": "a3",
+        "node": "D",
+        "role": "dev"
+      }
+    },
+    {
+      "seq": 7,
+      "kind": "message.sent",
+      "status": "running",
+      "message": {
+        "from": "D",
+        "to": "U",
+        "kind": "advice",
+        "text": "새로고침도 점검표에 넣어 주세요."
+      }
+    },
+    {
+      "seq": 8,
+      "kind": "attempt.finished",
+      "status": "running",
+      "changes": {
+        "U": "passed"
+      },
+      "finish": "a2",
+      "evidence": [
+        "list-1"
+      ]
+    },
+    {
+      "seq": 9,
+      "kind": "attempt.finished",
+      "status": "running",
+      "changes": {
+        "D": "passed"
+      },
+      "finish": "a3",
+      "evidence": [
+        "tree-1",
+        "test-1"
+      ],
+      "add": [
+        {
+          "id": "Q",
+          "role": "qa",
+          "title": "독립 검증",
+          "parents": [
+            "U",
+            "D"
+          ],
+          "state": "queued"
+        }
+      ]
+    },
+    {
+      "seq": 10,
+      "kind": "attempt.started",
+      "status": "running",
+      "changes": {
+        "Q": "running"
+      },
+      "attempt": {
+        "id": "a4",
+        "node": "Q",
+        "role": "qa"
+      }
+    },
+    {
+      "seq": 11,
+      "kind": "attempt.finished",
+      "status": "running",
+      "changes": {
+        "Q": "changes_requested"
+      },
+      "finish": "a4",
+      "evidence": [
+        "qa-1"
+      ],
+      "add": [
+        {
+          "id": "D2",
+          "role": "dev",
+          "title": "쪽 번호 초기화 수정",
+          "parents": [
+            "Q"
+          ],
+          "state": "queued"
+        }
+      ],
+      "reworkOf": "D"
+    },
+    {
+      "seq": 12,
+      "kind": "attempt.started",
+      "status": "running",
+      "changes": {
+        "D2": "running"
+      },
+      "attempt": {
+        "id": "a5",
+        "node": "D2",
+        "role": "dev"
+      }
+    },
+    {
+      "seq": 13,
+      "kind": "attempt.finished",
+      "status": "running",
+      "changes": {
+        "D2": "passed"
+      },
+      "finish": "a5",
+      "evidence": [
+        "tree-2",
+        "test-2"
+      ],
+      "add": [
+        {
+          "id": "Q2",
+          "role": "qa",
+          "title": "수정본 재검증",
+          "parents": [
+            "D2"
+          ],
+          "state": "queued"
+        }
+      ]
+    },
+    {
+      "seq": 14,
+      "kind": "attempt.started",
+      "status": "running",
+      "changes": {
+        "Q2": "running"
+      },
+      "attempt": {
+        "id": "a6",
+        "node": "Q2",
+        "role": "qa"
+      }
+    },
+    {
+      "seq": 15,
+      "kind": "attempt.finished",
+      "status": "running",
+      "changes": {
+        "Q2": "passed"
+      },
+      "finish": "a6",
+      "evidence": [
+        "qa-2"
+      ],
+      "verifiedTree": "tree-2"
+    },
+    {
+      "seq": 16,
+      "kind": "commit.recorded",
+      "status": "finalizing",
+      "commit": "commit-1",
+      "tree": "tree-2"
+    },
+    {
+      "seq": 17,
+      "kind": "round.closed",
+      "status": "succeeded",
+      "changes": {
+        "F": "passed"
+      },
+      "report": {
+        "id": "c1",
+        "kind": "report",
+        "source": "team_records",
+        "owner": "lead",
+        "commit": "commit-1",
+        "evidence": [
+          "list-1",
+          "test-2",
+          "qa-2"
+        ],
+        "summary": "검색 조건과 쪽 번호 복원. 재검수 통과. 원본 미반영."
+      }
+    }
+  ],
+  "evidence": {
+    "criteria-1": "검색 조건·쪽 번호 유지, 타 계정 검색어 제거",
+    "list-1": "뒤로 가기, 목록 버튼, 새로고침, 계정 전환",
+    "tree-1": "1차 개발 트리",
+    "test-1": "뒤로 가기와 목록 버튼 통과",
+    "qa-1": "새로고침하면 3쪽이 1쪽으로 돌아감",
+    "tree-2": "재작업 후 검증 기준 트리",
+    "test-2": "쪽 번호 초기화 회귀 검사 통과",
+    "qa-2": "tree-2에서 4개 시나리오 통과"
+  },
+  "expected": {
+    "source": "S",
+    "sink": "F",
+    "nodes": 8,
+    "turns": 6,
+    "maxRunning": 2,
+    "reportCount": 1,
+    "rework": 1,
+    "applyState": "unapplied",
+    "snapshots": [
+      {
+        "at": 1,
+        "frontier": [
+          "S"
+        ]
+      },
+      {
+        "at": 6,
+        "frontier": [
+          "U",
+          "D"
+        ]
+      },
+      {
+        "at": 10,
+        "frontier": [
+          "Q"
+        ]
+      },
+      {
+        "at": 15,
+        "frontier": [
+          "Q2"
+        ]
+      }
+    ]
+  },
+  "afterClose": [
+    {
+      "action": "comment",
+      "requestId": "k1",
+      "parent": "c1",
+      "body": "확인했습니다.",
+      "expected": "comment_only"
+    },
+    {
+      "action": "follow_up",
+      "requestId": "k2",
+      "parent": "c1",
+      "body": "모바일도 확인해주세요.",
+      "expected": "new_round:r2",
+      "base": "commit-1"
+    },
+    {
+      "action": "follow_up",
+      "requestId": "k2",
+      "parent": "c1",
+      "body": "모바일도 확인해주세요.",
+      "expected": "replay:r2",
+      "base": "commit-1"
+    },
+    {
+      "action": "follow_up",
+      "requestId": "k2",
+      "parent": "c1",
+      "body": "다른 요청",
+      "expected": "409"
+    }
+  ]
+}

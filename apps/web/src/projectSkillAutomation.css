@@ -1,0 +1,84 @@
+.skill-automation {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  container: skill-automation / inline-size;
+}
+.aw-start .skill-automation {
+  margin-block: 16px;
+}
+.sa-heading,
+.skill-automation strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sa-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.sa-heading strong {
+  font-size: 15px;
+}
+.sa-heading .outline:not(:disabled),
+.skill-automation svg {
+  color: var(--accent);
+}
+.sa-heading .outline:not(:disabled) {
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--surface));
+}
+.sa-heading .outline:not(:disabled):hover {
+  border-color: var(--accent);
+}
+.skill-automation small,
+.sa-description {
+  color: var(--muted);
+  font-size: 12px;
+}
+.skill-automation p {
+  margin: 0;
+}
+.sa-mode {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 210px) minmax(0, 1fr);
+  align-items: center;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.sa-mode select {
+  min-width: 0;
+}
+.sa-mode .link {
+  font-size: 12px;
+  min-height: 20px;
+}
+.sa-features {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.sa-features .ai-check {
+  background: var(--soft);
+  border-radius: 7px;
+  padding: 9px 11px;
+  align-items: flex-start;
+}
+.sa-features input[type='checkbox'] {
+  margin-top: 2px;
+}
+.sa-features .ai-check:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+@container skill-automation (max-width:530px) {
+  .sa-mode,
+  .sa-features {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}

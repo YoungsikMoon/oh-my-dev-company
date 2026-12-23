@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict';
+import { setImmediate as flush } from 'node:timers/promises';
+import test from 'node:test';
+import type { Role } from '../packages/contracts/index.ts';
+import { runPlan, validatePlan, type Assignment } from '../apps/server/teamPlan.ts';
+
+const roles: Role[] = ['pm', 'pl', 'front', 'dev', 'design', 'security', 'ops', 'skills'];
+const job = (role: Role, after: Role[] = [], files: string[] = []): Assignment => ({
+  role,
+  task: role + ' 담당 범위 점검',
+  after,
+  files,
+});
+
+function barrier() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+
+test('예산에 기술이사와 QA를 남기고 독립 직무 8명이 누구의 완료도 기다리지 않고 진입한다', async () => {
+  const jobs = roles.map((r) => job(r));
+  assert.throws(() => validatePlan(jobs, 'dev', roles, 9, []), { statusCode: 422 });
+  const plan = validatePlan(jobs, 'dev', roles, 10, []);
+  const gate = barrier();
+  const started: Role[] = [];
+  const work = runPlan(plan, async ({ role }, inputs) => {
+    assert.equal(inputs.size, 0);
+    started.push(role);
+    await gate.wait;
+    return role + ' 완료';
+  });
+  await flush();
+  const beforeRelease = [...started];
+  gate.release();
+  const results = await work;
+  assert.deepEqual(beforeRelease.sort(), [...roles].sort());
+  assert.deepEqual(results, new Map(roles.map((r) => [r, r + ' 완료'])));
+});
+
+test('선행 작업을 거꾸로 제출해도 공통 조상은 한 번만 전달하고 무관한 지연은 기다리지 않는다', async () => {
+  const plan = validatePlan(
+    [
+      job('dev', ['pm', 'pl']),
+      job('ops'),
+      job('pl', ['design']),
+      job('pm', ['design']),
+      job('design'),
+    ],
+    'dev',
+    roles,
+    7,
+    [],
+  );
+  const gate = barrier();
+  const delivered = new Map<Role, Map<Role, string>>();
+  const work = runPlan<string>(plan, async ({ role }, inputs) => {
+    if (role === 'ops') await gate.wait;
+    delivered.set(role, inputs);
+    return role + ' 산출물';
+  });
+  await flush();
+  const beforeRelease = delivered.get('dev');
+  gate.release();
+  await work;
+  assert.deepEqual(
+    beforeRelease,
+    new Map([
+      ['design', 'design 산출물'],
+      ['pm', 'pm 산출물'],
+      ['pl', 'pl 산출물'],
+    ]),
+  );
+  assert.deepEqual(delivered.get('ops'), new Map());
+});
+
+test('순환·자기 참조·누락된 선행자·비활성 직무와 중복 배정을 실행 전에 거부한다', () => {
+  const invalid = [
+    [job('dev', ['pm']), job('pm', ['front']), job('front', ['dev'])],
+    [job('dev', ['dev']), job('pm')],
+    [job('dev', ['pl']), job('pm')],
+    [job('dev', ['pm', 'pm']), job('pm'), job('pl')],
+    [job('dev'), job('qa')],
+    [job('dev'), job('dev')],
+    [job('dev'), { ...job('pm'), task: ' DEV 담당범위   점검' }],
+    [job('pm')],
+  ];
+  for (const jobs of invalid)
+    assert.throws(() => validatePlan(jobs, 'dev', roles, 10, []), { statusCode: 422 });
+  assert.throws(() => validatePlan([job('dev'), job('ops')], 'dev', ['dev', 'pm'], 4, []), {
+    statusCode: 422,
+  });
+});
+
+test('주 담당자·수정 권한·허용 폴더·신규 파일 한도와 파일별 단독 소유를 함께 검증한다', () => {
+  const paths = ['src/App.ts', 'src/업무.ts'];
+  const plan = (a: string[], b: string[], second: Role = 'front') =>
+    validatePlan([job('dev', [], a), job(second, [], b)], 'dev', roles, 4, paths, ['src']);
+  const extra = ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts'];
+  assert.deepEqual(
+    plan([paths[0]], [paths[1], ...extra]).flatMap((j) => j.files),
+    [...paths, ...extra],
+  );
+  for (const duplicate of [paths[0], 'src/app.ts', paths[1].normalize('NFD')])
+    assert.throws(() => plan(paths, [duplicate]), { statusCode: 422 });
+  assert.throws(() => plan([paths[0]], ['src/e.ts', ...extra]), { statusCode: 422 });
+  assert.throws(() => plan(['src/../outside.ts'], []), { statusCode: 422 });
+  assert.throws(() => plan([], [paths[0]]), { statusCode: 422 });
+  assert.throws(() => plan([paths[0]], [paths[1]], 'security'), { statusCode: 422 });
+  assert.throws(() => validatePlan([job('dev', [], paths)], 'dev', roles, 3, paths), {
+    statusCode: 422,
+  });
+});
+
+test('선행 거절 뒤 후속 업무는 시작하지 않고 진행 중인 동료의 늦은 결과불명 오류를 우선 보존한다', async () => {
+  const plan = validatePlan([job('dev'), job('front', ['dev']), job('ops')], 'dev', roles, 5, []);
+  const gate = barrier();
+  const unknown = Object.assign(new Error('응답 유실'), { unknown: true });
+  const started: Role[] = [];
+  let settled = false;
+  const work = runPlan(plan, async ({ role }) => {
+    started.push(role);
+    if (role === 'dev') throw Error('선행 거절');
+    if (role === 'ops') {
+      await gate.wait;
+      throw unknown;
+    }
+  })
+    .catch((error: unknown) => error)
+    .finally(() => {
+      settled = true;
+    });
+  await flush();
+  const premature = settled;
+  gate.release();
+  assert.equal(await work, unknown);
+  assert.equal(premature, false);
+  assert.deepEqual(started, ['dev', 'ops']);
+});

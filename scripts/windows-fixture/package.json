@@ -1,0 +1,16 @@
+{
+  "name": "omdc-windows-test-fixture",
+  "private": true,
+  "description": "Disposable packages for the Windows AppContainer regression tests",
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "jsdom": "27.4.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "4.1.12"
+  }
+}

@@ -1,0 +1,183 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use oh_my_dev_company::Running;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
+use tauri::{
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder,
+    async_runtime::{block_on, spawn_blocking},
+    webview::{NewWindowResponse, PermissionResponse},
+};
+
+const PRODUCT_NAME: &str = "Oh My Dev Company";
+
+type Server = Mutex<Option<Running>>;
+
+fn office_page(url: &Url, port: u16) -> bool {
+    url.scheme() == "http"
+        && url.host_str() == Some("127.0.0.1")
+        && url.port() == Some(port)
+        && url.username().is_empty()
+        && url.password().is_none()
+        && (url.path() == "/board"
+            || url.path().strip_prefix("/runs/").is_some_and(|id| {
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            }))
+}
+
+fn member_settings(url: &Url, port: u16) -> bool {
+    office_page(url, port)
+        && url.path() == "/board"
+        && url.query_pairs().any(|(k, v)| k == "panel" && v == "ai")
+}
+
+fn open_window(app: &AppHandle, label: &str, url: Url, port: u16) -> tauri::Result<()> {
+    let owner = app.clone();
+    WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .title(PRODUCT_NAME)
+        .inner_size(1440.0, 940.0)
+        .prevent_overflow()
+        .center()
+        .devtools(false)
+        .disable_drag_drop_handler()
+        .on_navigation(move |url| office_page(url, port))
+        .on_download(|_, _| false)
+        .on_permission_request(|_, _| PermissionResponse::Deny)
+        .on_new_window(move |url, _| {
+            // The employee editor opens its AI settings separately to preserve
+            // unsaved edits. Never let WebView2 open an unmanaged popup.
+            if member_settings(&url, port) {
+                let app = owner.clone();
+                spawn_blocking(move || {
+                    static NEXT: AtomicUsize = AtomicUsize::new(1);
+                    let label = format!("settings-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+                    if let Err(err) = open_window(&app, &label, url, port) {
+                        report(&format!("설정 창을 열 수 없습니다.\n{err}"));
+                    }
+                });
+            }
+            NewWindowResponse::Deny
+        })
+        .build()?;
+    Ok(())
+}
+
+fn launch(app: &AppHandle) -> Result<(), String> {
+    // start owns the only bind. Never fall through to a listener from another process.
+    let demo = std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsString::from("--demo")]);
+    let server = block_on(oh_my_dev_company::start(demo)).map_err(|err| err.to_string())?;
+    let url = Url::parse(&server.url).ok();
+    // Only the listener created above can choose a temporary demo port.
+    let port = if demo {
+        url.as_ref().and_then(Url::port).unwrap_or(0)
+    } else {
+        3426
+    };
+    app.manage(Server::new(Some(server)));
+    let page = url
+        .filter(|url| port != 0 && office_page(url, port))
+        .ok_or("로컬 업무 화면 주소를 확인할 수 없습니다.")?;
+    open_window(app, "main", page, port).map_err(|err| format!("업무 창을 열 수 없습니다.\n{err}"))
+}
+
+fn shutdown(app: &AppHandle) {
+    if let Some(state) = app.try_state::<Server>() {
+        let server = state.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(server) = server {
+            block_on(server.shutdown());
+        }
+    }
+}
+
+fn main() {
+    let app = tauri::Builder::default()
+        // Existing pages use the loopback HTTP API. Do not install the IPC
+        // transport or expose an invoke key, commands, plugins or capabilities.
+        .invoke_system("")
+        .setup(|app| {
+            if let Err(err) = launch(app.handle()) {
+                shutdown(app.handle());
+                report(&format!("{PRODUCT_NAME}를 시작할 수 없습니다.\n{err}"));
+                app.handle().exit(1);
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(|handle, event| {
+            if matches!(event, RunEvent::Exit) {
+                shutdown(handle);
+            }
+        }),
+        Err(err) => {
+            report(&format!("데스크톱 앱을 초기화할 수 없습니다.\n{err}"));
+            std::process::exit(1);
+        }
+    }
+}
+
+fn report(message: &str) {
+    eprintln!("{message}");
+    // Release builds use the Windows GUI subsystem and have no console.
+    #[cfg(all(windows, not(debug_assertions)))]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn MessageBoxW(
+                owner: *mut std::ffi::c_void,
+                text: *const u16,
+                title: *const u16,
+                flags: u32,
+            ) -> i32;
+        }
+        let text: Vec<_> = message.encode_utf16().chain([0]).collect();
+        let title: Vec<_> = PRODUCT_NAME.encode_utf16().chain([0]).collect();
+        // SAFETY: both strings are nul-terminated and live until the modal call returns.
+        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), 0x10) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn navigation_requires_an_office_page_on_the_bound_origin() {
+        for path in ["/board", "/board?project=demo", "/runs/ab-01?step=2"] {
+            let url = Url::parse(&format!("http://127.0.0.1:3426{path}")).unwrap();
+            assert!(office_page(&url, 3426));
+            assert!(!member_settings(&url, 3426));
+        }
+        for blocked in [
+            "https://127.0.0.1:3426/board",
+            "http://127.0.0.1:3427/board",
+            "http://localhost:3426/board",
+            "http://127.0.0.1:3426@external.example/board",
+            "http://user@127.0.0.1:3426/board",
+            "http://127.0.0.1:3426/api/v1/session",
+            "http://127.0.0.1:3426/runs/a/b",
+            "http://127.0.0.1:3426/runs/%2F",
+            "file:///C:/board",
+            "javascript:alert(1)",
+            "https://external.example/board?panel=ai",
+        ] {
+            let url = Url::parse(blocked).unwrap();
+            assert!(!office_page(&url, 3426), "{blocked}");
+            assert!(!member_settings(&url, 3426), "{blocked}");
+        }
+        let url =
+            Url::parse("http://127.0.0.1:3426/board?project=demo&panel=ai&edit=lead").unwrap();
+        assert!(member_settings(&url, 3426));
+        let demo = Url::parse("http://127.0.0.1:53261/board?panel=ai").unwrap();
+        assert!(member_settings(&demo, 53261));
+        assert!(!member_settings(&demo, 3426));
+        assert!(!office_page(&url, 53261));
+    }
+}

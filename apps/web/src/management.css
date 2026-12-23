@@ -1,0 +1,610 @@
+/* Project settings, staff and boards share the board's controls and typography. */
+.mg,
+.mg-form {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.mg-heading,
+.mg-heading span,
+.mg-line,
+.mg h2,
+.mg-name-color,
+.mg-folder-title,
+.mg-path > div:first-of-type,
+.mg-board-name,
+.mg-order,
+.mg-board-actions,
+.mg-icons > div,
+.mg-skills > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mg-heading {
+  margin-bottom: 15px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.mg-heading button {
+  margin-left: -10px;
+  padding-inline: 10px;
+}
+.mg-heading span {
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+.mg h2 {
+  font-size: 16px;
+  letter-spacing: -0.3px;
+}
+.mg h2 span {
+  display: flex;
+}
+.mg h1 {
+  margin-bottom: 20px;
+}
+.mg-line {
+  justify-content: space-between;
+  gap: 16px;
+}
+.mg-text,
+.mg-form p {
+  margin: 0;
+  line-height: 1.65;
+}
+.mg-text {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.mg-toolbar {
+  min-height: 36px;
+  margin-bottom: 13px;
+}
+.mg-toolbar strong {
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--accent);
+}
+.mg-settings,
+.mg-columns,
+.mg-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.mg-title-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.mg-title-tabs h1 {
+  margin: 0;
+}
+.mg .mg-settings-tabs {
+  min-height: 40px;
+}
+.mg-settings-tabs .MuiTab-root {
+  min-height: 40px;
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.mg-settings-tabs .MuiTab-root.Mui-focusVisible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.mg-settings {
+  padding: 22px 0;
+  border-bottom: 1px solid var(--line);
+  gap: 28px;
+}
+.mg-settings > section + section {
+  border-left: 1px solid var(--line);
+  padding-left: 28px;
+}
+.mg-settings .mg-text {
+  margin-top: 10px;
+}
+.mg dl,
+.mg-folder dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 9px 22px;
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 18px 0 0;
+}
+.mg dt,
+.mg-folder dt {
+  color: var(--muted);
+}
+.mg dd,
+.mg-folder dd {
+  margin: 0;
+  min-width: 0;
+}
+.mg-archive {
+  margin-top: 18px;
+}
+.mg-delete-row {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.mg-delete-name {
+  white-space: pre-wrap;
+}
+.outline.mg-delete {
+  color: var(--danger);
+  border-color: #efb1ac;
+}
+.outline.mg-delete:hover:not(:disabled) {
+  background: light-dark(#fff3f2, #352728);
+}
+.primary.mg-delete {
+  background: var(--danger);
+}
+.primary.mg-delete:hover:not(:disabled) {
+  background: var(--danger);
+}
+.mg-folder {
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 12px;
+}
+.mg-folder-title {
+  color: var(--accent);
+  font-weight: 600;
+}
+.mg-folder dl {
+  margin: 9px 0;
+}
+.mg-folder small {
+  margin-right: 12px;
+}
+.mg-folder summary,
+.mg-skills summary {
+  cursor: pointer;
+  color: light-dark(#435274, #d2d5e2);
+  padding-block: 4px;
+}
+.mg-folder ul {
+  margin: 4px 0 9px;
+  padding-left: 20px;
+}
+.mg-folder li {
+  margin-top: 4px;
+}
+.mg-form {
+  padding-top: 3px;
+  font-size: 14px;
+}
+.mg-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.mg-form legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.mg-fields,
+.mg-form label,
+.mg-path {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mg-fields {
+  gap: 16px;
+}
+.mg-form label,
+.mg-path > label {
+  font-weight: 600;
+}
+.mg-form label > :is(input, textarea, select) {
+  font-weight: 400;
+  max-width: 100%;
+}
+.mg-form small {
+  font-weight: 400;
+  line-height: 1.5;
+}
+.mg-form [role='alert'] {
+  color: var(--warning);
+}
+.mg-form input[type='checkbox'] {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+}
+.mg-form .mg-toggle {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  align-self: end;
+  min-height: 40px;
+  cursor: pointer;
+}
+.mg-path input,
+.mg-name-color label:first-child {
+  flex: 1;
+}
+.mg-form .mg-folder {
+  padding: 12px 15px;
+  background: var(--soft);
+  border-radius: 7px;
+  margin: 0;
+}
+.mg-form .mg-name-color {
+  gap: 12px;
+  align-items: flex-end;
+}
+.mg-name-color input[type='color'] {
+  width: 50px;
+  height: 41px;
+  cursor: pointer;
+  padding: 4px;
+}
+.mg-columns {
+  gap: 24px;
+}
+.mg-icons > div,
+.mg-skills > div {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mg-icons .icon {
+  width: 36px;
+  height: 36px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.mg-icons button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--tint);
+}
+.mg-bundles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.mg-bundles button,
+.mg-suggestions button.outline {
+  min-height: 38px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: light-dark(#42516a, #d2d5e2);
+  padding: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  word-break: keep-all;
+}
+.mg-bundles button:hover {
+  background: var(--soft);
+}
+.mg-bundles button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--tint);
+}
+.mg-hint {
+  display: block;
+  margin: 8px 0 14px;
+}
+.mg-preset-count,
+.mg-example,
+.mg-suggestions > div {
+  display: flex;
+  gap: 6px 9px;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.mg-suggestions button.outline {
+  padding-inline: 11px;
+}
+.mg-preset-count {
+  justify-content: space-between;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.mg-preset-count span {
+  font-size: 12px;
+  color: var(--accent);
+}
+.mg-presets label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  padding: 7px 9px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.mg-presets label:hover {
+  background: var(--soft);
+}
+.mg-presets label:has(input:checked) {
+  background: var(--tint);
+  color: var(--accent);
+}
+.mg-presets label small,
+.mg-hint {
+  color: var(--muted);
+  word-break: keep-all;
+  text-wrap: balance;
+}
+.mg-example {
+  row-gap: 0;
+}
+.mg-presets label > span > small {
+  display: block;
+  margin-top: 1px;
+}
+@media (max-width: 430px), (min-width: 741px) and (max-width: 850px) {
+  .mg-bundles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 740px) {
+  .mg-bundles button,
+  .mg-suggestions button.outline {
+    min-height: 44px;
+  }
+}
+.mg-skills {
+  font-size: 13px;
+  margin-top: 5px;
+}
+.mg-skills .outline {
+  white-space: normal;
+  min-height: 30px;
+  text-align: left;
+}
+.MuiDialogActions-root.mg-footer {
+  padding: 14px 24px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.mg-boards,
+.mg-team ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.mg-boards,
+.mg-team {
+  border-top: 1px solid var(--border);
+}
+.mg-boards > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  padding: 16px 6px;
+}
+.mg-order {
+  gap: 2px;
+  color: var(--muted);
+}
+.mg-board-name {
+  flex-wrap: wrap;
+}
+.mg-board-name svg,
+.mg-method b {
+  color: var(--accent);
+}
+.mg-board-info .mg-text {
+  margin-top: 4px;
+}
+.mg-method {
+  color: light-dark(#475670, #d2d5e2);
+  font-size: 13px;
+  line-height: 1.55;
+  margin-top: 6px;
+}
+.mg-method b {
+  font-weight: 600;
+  margin-right: 6px;
+}
+
+/* Each branch joins the avatar of its manager. Nested lists keep the same
+   reporting order for keyboard navigation and assistive technology. */
+.mg-team {
+  --step: 28px;
+  --inset: 23px;
+  --edge: var(--border);
+  --subject: min(29vw, 380px);
+  font-size: 13px;
+}
+.mg-person {
+  display: grid;
+  align-items: center;
+  width: 100%;
+  grid-template-columns: 30px minmax(0, 1fr) var(--subject) 110px 18px;
+  gap: 10px;
+  position: relative;
+  text-align: left;
+  min-height: 53px;
+  padding: 10px 12px 10px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.mg-person:not(.mg-title-row):hover {
+  background: var(--soft);
+}
+.mg-person:focus-visible {
+  z-index: 1;
+}
+.mg-title-row {
+  min-height: 38px;
+  padding-block: 7px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.mg-title-row span:first-child {
+  grid-column: 1/3;
+}
+.mg-person svg,
+.mg-identity span {
+  color: var(--muted);
+}
+.mg-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 9px;
+  flex-wrap: wrap;
+}
+.mg-identity strong {
+  font-size: 14px;
+}
+.mg-identity small {
+  color: var(--warning);
+}
+.mg-specialty {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+.mg-team ul ul {
+  padding-left: var(--step);
+}
+.mg-team ul ul > li {
+  position: relative;
+}
+.mg-team ul ul > li::before,
+.mg-team ul ul .mg-person::before {
+  content: '';
+  position: absolute;
+  left: calc(var(--inset) - var(--step));
+  top: 0;
+  border-left: 1px solid var(--edge);
+}
+.mg-team ul ul > li:not(:last-child)::before {
+  bottom: 0;
+}
+.mg-team ul ul .mg-person::before {
+  height: 50%;
+  width: calc(var(--step) - 15px);
+  border-bottom: 1px solid var(--edge);
+  border-bottom-left-radius: 5px;
+}
+.mg-person:has(+ ul)::after {
+  content: '';
+  position: absolute;
+  top: calc(50% + 15px);
+  bottom: -1px;
+  left: var(--inset);
+  border-left: 1px solid var(--edge);
+}
+@media (max-width: 1050px) {
+  .mg-team {
+    --step: 22px;
+    --subject: 22vw;
+  }
+  .mg-person {
+    grid-template-columns: 30px minmax(0, 1fr) var(--subject) 90px 16px;
+  }
+}
+@media (max-width: 740px) {
+  .mg-columns,
+  .mg-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .mg-settings > section + section {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 20px 0 0;
+  }
+  .mg-line {
+    gap: 10px;
+  }
+  .mg-toolbar,
+  .mg-archive {
+    flex-wrap: wrap;
+  }
+  .mg-toolbar strong {
+    margin-left: auto;
+  }
+  .mg-path > div:first-of-type {
+    flex-wrap: wrap;
+  }
+  .mg-path input {
+    flex-basis: 100%;
+  }
+  .mg-boards > li {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px 0;
+  }
+  .mg-order {
+    flex-direction: column;
+    grid-row: 1/3;
+  }
+  .mg-order .icon,
+  .mg-icons .icon {
+    width: 38px;
+    height: 38px;
+  }
+  .mg-board-actions {
+    justify-self: end;
+  }
+  .mg-person {
+    grid-template-columns: 30px minmax(0, 1fr) 74px 15px;
+    gap: 6px;
+    padding-right: 4px;
+  }
+  .mg-team {
+    --step: 17px;
+  }
+  .mg-specialty,
+  .mg-title-row span:nth-child(2) {
+    display: none;
+  }
+  .mg-role {
+    font-size: 12px;
+  }
+  .mg-identity {
+    flex-direction: column;
+    gap: 2px;
+  }
+}
+@media (max-width: 520px) {
+  .mg-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .mg-heading {
+    flex-wrap: wrap;
+  }
+  .mg-team {
+    --step: 12px;
+  }
+  .mg-team ul ul .mg-person::before {
+    width: 3px;
+  }
+  .mg-person {
+    grid-template-columns: 30px minmax(0, 1fr) 15px;
+  }
+  .mg-title-row,
+  .mg-role {
+    display: none;
+  }
+  .mg-footer.MuiDialogActions-root {
+    padding: 12px 16px;
+  }
+}

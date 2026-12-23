@@ -1,0 +1,122 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+
+      - name: Review public paths and Git history
+        run: npm.cmd run public:check
+
+      - name: Scan the index and all refs with Gitleaks (redacted)
+        if: ${{ !cancelled() }}
+        run: npm.cmd run qa -- scripts/scan-secrets.mjs
+
+      - name: Check both Cargo lockfiles against RustSec
+        if: ${{ !cancelled() }}
+        run: npm.cmd run qa -- scripts/audit-rust.mjs
+
+      - name: Audit application and development packages
+        if: ${{ !cancelled() }}
+        run: npm.cmd audit --ignore-scripts --audit-level=high
+
+      - name: Audit Windows test packages
+        if: ${{ !cancelled() }}
+        working-directory: scripts/windows-fixture
+        run: npm.cmd audit --ignore-scripts --audit-level=high
+
+      - name: Verify security tool cleanup
+        if: ${{ !cancelled() }}
+        run: |
+          if (Test-Path -Path '.runtime/qa-*') {
+            throw 'A temporary security check workspace remains.'
+          }
+
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.runtime/rust-local/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+
+      - name: Install locked Node dependencies
+        run: npm.cmd ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check formatting
+        run: npm.cmd run check
+
+      - name: Verify version, typecheck and build the web app
+        run: npm.cmd run build
+
+      # Compare the committed notices on their exact reference toolchain.
+      # The MSVC build below checks compatibility and is never distributed.
+      - name: Recompute third-party notices for the source preview
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1-x86_64-pc-windows-gnu
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($app in 'native', 'desktop') {
+            cargo fetch --locked --target x86_64-pc-windows-gnu --manifest-path "apps/$app/Cargo.toml"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          npm.cmd run notices:check
+
+      - name: Install Rust, rustfmt and Clippy
+        run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component rustfmt --component clippy --no-self-update
+
+      - name: Run Rust tests and native demo integration tests
+        run: npm.cmd run native:test
+
+      - name: Run the full Node suite with Windows checks and native server
+        run: npm.cmd run qa -- scripts/windows-tests.mjs
+
+      - name: Check native and desktop formatting and lints
+        run: npm.cmd run native:check
+
+      - name: Test the desktop executable
+        run: cargo test --locked --manifest-path apps/desktop/Cargo.toml --bin omdc
+
+      - name: Build the desktop executable without launching or publishing it
+        run: cargo build --locked --release --manifest-path apps/desktop/Cargo.toml --bin omdc
+
+      - name: Verify lockfiles and QA cleanup
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          if (Test-Path -Path '.runtime/qa-*') {
+            throw 'A temporary QA workspace remains after the test run.'
+          }
+          git diff --exit-code HEAD -- package-lock.json scripts/windows-fixture/package-lock.json apps/native/Cargo.lock apps/desktop/Cargo.lock THIRD_PARTY_NOTICES.md apps/web/src/thirdParty.json

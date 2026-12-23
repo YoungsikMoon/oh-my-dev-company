@@ -1,0 +1,765 @@
+import { useId, useLayoutEffect, useState } from 'react';
+import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
+import { ArrowUp, Check, MessageCircle, Sparkles, Square, X, LoaderCircle } from 'lucide-react';
+import {
+  workflows,
+  type Workflow,
+  type PostDetail,
+  type Mode,
+  type Project,
+  type Comment,
+} from '../../../packages/contracts/index.ts';
+import { defaultMode, type Execution, type FileExclusions } from './execution';
+import { useAiChoice } from './AiChoice';
+import { canFollow, isClosed, revisionPrefix, sendWithEnter } from './chatTimeline';
+import { followDecision } from './followDecision';
+import { useDirector } from './useDirector';
+import { useChatImages } from './ChatImages';
+import { localSaveChoice, sameConversation, type ConversationSnapshot } from './chatIntent';
+import type { DirectorResponse, DirectorRequest } from '../../../packages/contracts/director';
+import { FollowPrompt } from './FollowPrompt';
+import { reportFiles } from './chatFileLinks';
+
+const modes = { analysis: '분석·설계', development: '개발·검증' };
+export function WorkflowSelect({
+  value,
+  change,
+}: {
+  value: Workflow;
+  change: (workflow: Workflow) => void;
+}) {
+  return (
+    <label>
+      업무 유형
+      <select value={value} onChange={(e) => change(e.target.value as Workflow)}>
+        {Object.entries(workflows).map(([id, label]) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+export function ModeSelect({ value, onChange }: { value: Mode; onChange: (next: Mode) => void }) {
+  return (
+    <fieldset className="mode">
+      <legend>실행 범위</legend>
+      {(['analysis', 'development'] as const).map((m) => (
+        <button type="button" key={m} aria-pressed={value === m} onClick={() => onChange(m)}>
+          {value === m && <Check size={15} />}
+          {modes[m]}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
+export type Composer = {
+  type: 'reply' | 'follow';
+  intent?: 'revise' | 'follow';
+  target: Comment;
+  version: number;
+  mode: Mode;
+};
+type Intent = 'follow' | 'revise';
+const labels = { follow: '추가 지시', revise: '보완 요청' };
+export type Draft = {
+  images?: string[];
+  directorSent?: boolean;
+  intent?: Intent;
+  snapshot?: ConversationSnapshot;
+  previous?: string;
+  omitted?: FileExclusions;
+  text: string;
+  mode: Mode;
+  workflow?: Workflow;
+};
+
+export type ChatComposerProps = {
+  post: PostDetail;
+  project?: Project;
+  execution: Execution;
+  draft: Draft;
+  target?: Composer;
+  visible: boolean;
+  blocked: boolean;
+  busy: boolean;
+  online?: boolean;
+  setStop: (id: string) => void;
+  onChoose: (next?: Composer) => void;
+  updateDraft: (change: Partial<Draft>) => void;
+  send: (path: string, body: Record<string, unknown>) => void;
+  showChanges: (id: string) => void;
+  openSettings: () => void;
+};
+
+export function ChatComposer({
+  post,
+  project,
+  execution,
+  draft,
+  target,
+  busy: sending,
+  blocked,
+  online = true,
+  visible,
+  onChoose: choose,
+  updateDraft,
+  send,
+  showChanges,
+  editor,
+  setStop,
+  openSettings,
+}: ChatComposerProps & { editor: React.RefObject<HTMLTextAreaElement | null> }) {
+  const report = post.comments.find((c) => c.runId === post.runId && c.kind === 'report');
+  const reply = target?.type === 'reply' && !draft.intent;
+  const fixed = target?.type === 'follow' ? target : undefined;
+  const latest = report && canFollow(post, report, post.version) ? report : undefined;
+  const running = !isClosed(post.status);
+  const director = useDirector(post, execution === 'codex', online, project?.version);
+  const attachments = useChatImages(
+    draft.images,
+    (images) => {
+      director.dismiss();
+      updateDraft({
+        images,
+        ...(!images.length && !draft.text.trim() && { directorSent: undefined }),
+      });
+    },
+    editor,
+    sending || !!director.pending || blocked,
+  );
+  const hasImages = !!draft.images?.length;
+  const message = draft.text.trim() || (hasImages ? '이미지 ' + draft.images!.length + '장' : '');
+  const busy = sending || !!director.pending || attachments.reading;
+  const intent = reply
+    ? undefined
+    : (draft.intent ?? (fixed ? (fixed.intent ?? 'follow') : undefined));
+  const work = !!intent;
+  const limit = work ? 3000 - (intent === 'revise' ? revisionPrefix.length : 0) : 2000;
+  const stale = !!fixed && !canFollow(post, fixed.target, fixed.version);
+  const staleDraft = work && !!draft.snapshot && !sameConversation(post, draft.snapshot);
+  const staleReply =
+    reply && !post.comments.some((c) => c.postId === post.id && c.id === target.target.id);
+  const reason = !online
+    ? '연결이 복구되면 전송할 수 있습니다.'
+    : busy
+      ? '전송 중입니다.'
+      : blocked
+        ? '프로젝트와 채널의 사용 상태를 확인해 주세요.'
+        : staleDraft
+          ? '대화가 변경되었습니다. 대화로 돌아가 최신 내용을 확인한 뒤 다시 요청하세요.'
+          : stale
+            ? '회차가 바뀌었습니다. 최신 보고에서 다시 선택해 주세요.'
+            : staleReply
+              ? '답글의 대상을 확인해 주세요.'
+              : draft.text.length > limit
+                ? '입력 가능한 글자 수를 초과했습니다.'
+                : work && !latest
+                  ? '현재 업무가 끝나면 새 작업을 시작할 수 있습니다.'
+                  : '';
+  const disabled = !visible || !!reason || !(work ? draft.text.trim() : message);
+  const [proposal, offer] = useState<{ result: DirectorResponse; request: DirectorRequest }>();
+  const [settings, configure] = useState(false);
+  const [review, check] = useState<ReviewData>();
+  const settingsId = useId();
+  const action = intent
+    ? '작업 확인'
+    : director.enabled
+      ? '기술이사에게 보내기'
+      : reply
+        ? '답글 등록'
+        : '댓글 등록';
+  const path = '/posts/' + encodeURIComponent(post.id);
+  const localSave = localSaveChoice(reply, !!draft.directorSent);
+  const latestComment = post.comments.at(-1)?.id ?? null;
+  const canAsk = director.ready && !work;
+  const imageConsentNeeded = hasImages && !work && director.enabled && !attachments.agreed;
+  function comment() {
+    if (disabled || draft.text.length > 2000) return;
+    check(undefined);
+    send(path + '/comments', { body: message, ...(reply && { parentId: target.target.id }) });
+  }
+  function ask(purpose: DirectorRequest['purpose']) {
+    if (busy || !director.ready || !visible || blocked || !online || imageConsentNeeded) return;
+    attachments.reset();
+    director.ask(
+      purpose,
+      message,
+      reply ? target.target.id : undefined,
+      draft.images,
+      (result, outcome, request) => {
+        if (outcome === 'saved') {
+          updateDraft({
+            text: '',
+            images: undefined,
+            directorSent: undefined,
+            intent: undefined,
+            previous: undefined,
+            snapshot: undefined,
+          });
+          if (reply) choose();
+        } else if (outcome === 'draft') {
+          updateDraft({ directorSent: true });
+          offer({ result, request });
+        } else if (latest && (result.kind === 'follow' || result.kind === 'revise')) {
+          updateDraft({ directorSent: true, mode: result.mode, workflow: result.workflow });
+          check({
+            report: latest,
+            version: post.version,
+            original: draft.text,
+            text: result.text,
+            intent: result.kind,
+            lastCommentId: request.lastCommentId,
+          });
+        }
+      },
+    );
+  }
+  function submit() {
+    if (disabled || review || proposal || settings) return;
+    if (intent && latest)
+      check({
+        report: latest,
+        version: post.version,
+        text: draft.text,
+        original: draft.text,
+        intent,
+        lastCommentId: latestComment,
+      });
+    else if (!work && director.enabled) ask('chat');
+    else if (!work && !director.loading) comment();
+  }
+  const hint = attachments.reading
+    ? '이미지를 준비하고 있습니다.'
+    : director.pending === 'draft'
+      ? '기술이사가 후속 작업 초안을 작성하고 있습니다.'
+      : director.pending === 'chat'
+        ? '기술이사가 이전 대화와 보고를 확인하고 있습니다.'
+        : director.pending
+          ? '설정을 저장하고 있습니다.'
+          : reason ||
+            director.error ||
+            (work
+              ? '실행 전에 지시와 전송 자료를 검토하세요.'
+              : director.notice ||
+                (canAsk
+                  ? draft.directorSent && message
+                    ? '이전 요청은 이미 OpenAI에 전송됐습니다.'
+                    : 'AI 기술이사가 답변합니다. 새 작업은 확인 후 시작합니다.'
+                  : running
+                    ? '댓글은 진행 중인 업무에 전달되지 않습니다.'
+                    : '이 대화에만 저장됩니다.'));
+  useLayoutEffect(() => {
+    const el = editor.current;
+    if (!el) return;
+    let width = el.clientWidth;
+    function fit() {
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = el.scrollHeight + 'px';
+    }
+    fit();
+    const observer = new ResizeObserver(() => {
+      if (width !== el.clientWidth) {
+        width = el.clientWidth;
+        fit();
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [draft.text, target, editor]);
+  return (
+    <div className="om-compose">
+      <div className="om-write" {...attachments.events} data-dragging={attachments.dragging}>
+        {target && (
+          <div className="om-target">
+            <strong>
+              {target.target.round}차 {target.target.kind === 'report' ? '보고' : '댓글'}에{' '}
+              {reply ? '답글' : '후속 작업'}
+            </strong>
+            <span>{reportFiles(target.target.body).body}</span>
+            <button
+              type="button"
+              aria-label="일반 댓글로 돌아가기"
+              disabled={busy}
+              onClick={() => choose()}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+        {attachments.preview}
+        <div className="om-input">
+          <textarea
+            ref={editor}
+            rows={1}
+            maxLength={limit}
+            readOnly={busy}
+            aria-busy={busy}
+            value={draft.text}
+            aria-label={reply ? '답글 내용' : work ? '작업 지시 내용' : '대화 내용'}
+            aria-describedby="om-write-hint"
+            placeholder={
+              reply
+                ? '답글을 작성하세요.'
+                : work
+                  ? '다음 작업을 적어 주세요.'
+                  : canAsk
+                    ? hasImages
+                      ? '이미지에서 확인할 내용을 적어 주세요.'
+                      : '무엇이든 물어보거나 다음 작업을 요청하세요.'
+                    : '이 업무에 댓글을 남겨 주세요.'
+            }
+            onChange={(e) => {
+              director.dismiss();
+              updateDraft({
+                text: e.target.value,
+                ...(!e.target.value.trim() && {
+                  intent: undefined,
+                  snapshot: undefined,
+                  previous: undefined,
+                  ...(!hasImages && { directorSent: undefined }),
+                }),
+              });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && e.repeat) {
+                e.preventDefault();
+                return;
+              }
+              if (!sendWithEnter(e.nativeEvent)) return;
+              e.preventDefault();
+              submit();
+            }}
+          />
+        </div>
+        {hasImages &&
+          (canAsk ? (
+            attachments.consent
+          ) : (
+            <span className="om-image-local">
+              {work
+                ? '이미지는 대화에만 보관합니다. 다음 작업에는 지시문만 전달됩니다.'
+                : '이미지는 이 PC에 저장됩니다.'}
+            </span>
+          ))}
+        <div className="om-compose-head">
+          {attachments.picker}
+          {execution === 'codex' && !work && (
+            <button
+              type="button"
+              className="om-director-toggle"
+              data-enabled={director.ready}
+              aria-haspopup={director.failed ? undefined : 'dialog'}
+              title={director.failed ? 'AI 설정 다시 불러오기' : '기술이사 대화 설정'}
+              disabled={busy || blocked || !online || director.loading}
+              onClick={() => {
+                attachments.reset();
+                director.failed ? director.retry() : configure(true);
+              }}
+            >
+              <MessageCircle size={14} />
+              {director.failed
+                ? '설정 다시 불러오기'
+                : director.enabled
+                  ? 'AI 기술이사'
+                  : '기술이사 대화 켜기'}
+            </button>
+          )}
+          {latest && !reply && !stale && !work && director.enabled && (
+            <button
+              type="button"
+              className="om-prompt"
+              aria-haspopup="dialog"
+              title="입력한 글과 업무 맥락을 OpenAI에 보내 후속 작업 초안 생성"
+              disabled={busy || blocked || !director.ready || !online || imageConsentNeeded}
+              onClick={() => ask('draft')}
+            >
+              <Sparkles size={14} />
+              후속 작업 프롬프트
+            </button>
+          )}
+          {work && !fixed && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                updateDraft({
+                  intent: undefined,
+                  text: draft.previous ?? draft.text,
+                  previous: undefined,
+                  snapshot: undefined,
+                })
+              }
+            >
+              <X size={14} />
+              {draft.previous ? '이전 글 복원' : '대화로 돌아가기'}
+            </button>
+          )}
+          {running && (
+            <button
+              type="button"
+              className="om-stop"
+              disabled={
+                !online || blocked || busy || ['cancelling', 'reconciling'].includes(post.status)
+              }
+              onClick={() => setStop(post.runId)}
+            >
+              <Square size={12} />
+              중단
+            </button>
+          )}
+          {director.pending ? (
+            <button
+              className="om-send"
+              type="button"
+              aria-label="기술이사 요청 취소"
+              title="기술이사 요청 취소"
+              onClick={director.cancel}
+            >
+              <Square size={14} />
+            </button>
+          ) : (
+            <button
+              className="om-send"
+              type="button"
+              aria-label={action}
+              title={action + ' (Enter)'}
+              disabled={
+                disabled ||
+                imageConsentNeeded ||
+                (!work && (director.loading || (director.enabled && !director.ready)))
+              }
+              onClick={submit}
+            >
+              <ArrowUp size={18} />
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="om-hint" id="om-write-hint">
+        <span role="status" className={director.error || (!busy && !!reason) ? 'om-alert' : ''}>
+          {director.pending && <LoaderCircle size={13} className="om-thinking" />}
+          {hint}
+        </span>
+        {message && !work && (director.enabled || director.loading) && !busy ? (
+          <button
+            type="button"
+            className="link"
+            title={localSave.hint}
+            disabled={disabled}
+            onClick={comment}
+          >
+            {localSave.label}
+          </button>
+        ) : (
+          <span>
+            {draft.text.length > limit - 100
+              ? draft.text.length + ' / ' + limit
+              : 'Enter 전송 · Shift + Enter 줄바꿈'}
+          </span>
+        )}
+      </div>
+      {settings && (
+        <Dialog
+          open
+          fullWidth
+          maxWidth="xs"
+          aria-labelledby={settingsId}
+          onClose={() => configure(false)}
+          className="om-follow-dialog"
+        >
+          <DialogTitle id={settingsId}>AI 기술이사 대화</DialogTitle>
+          <DialogContent className="om-follow-summary">
+            <strong>{project?.name}</strong>
+            <p>
+              대화를 켜면 전송할 때마다 기술이사가 질문에 답하고, 작업 요청은 실행 전에 검토할 수
+              있게 정리합니다.
+            </p>
+            <p>
+              대화와 후속 작업 초안 요청 시 입력한 글, 이 업무의 이전 지시·대화·보고 일부와 업무
+              규칙을 OpenAI에 보냅니다. 도메인 공유를 켠 경우 해당 지침과 관련 지식도 포함합니다.
+              이미지는 이번 요청에 동의한 경우에만 보냅니다. 계정 사용량이 발생합니다. 프로젝트 파일
+              전송과 개발 권한은 그대로 유지됩니다.
+            </p>
+            <p>
+              개인 메모는 전송 전에 ‘댓글로만 남기기’를 선택하세요. 이미 보낸 요청은 취소할 수
+              없습니다.
+            </p>
+            {director.error && <p role="alert">{director.error}</p>}
+          </DialogContent>
+          <DialogActions className="om-follow-actions">
+            <button type="button" className="plain" onClick={() => configure(false)}>
+              닫기
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || blocked || !online}
+              onClick={() => director.change(() => configure(false))}
+            >
+              {director.enabled ? '대화 끄기' : '대화 켜기'}
+            </button>
+          </DialogActions>
+        </Dialog>
+      )}
+      {proposal && (
+        <FollowPrompt
+          initial={proposal.result.text}
+          round={post.round}
+          canUse={!!latest && sameConversation(post, proposal.request)}
+          close={() => offer(undefined)}
+          insert={(text) => {
+            updateDraft({
+              text,
+              intent: 'follow',
+              snapshot: {
+                runId: proposal.request.runId,
+                expectedVersion: proposal.request.expectedVersion,
+                lastCommentId: proposal.request.lastCommentId,
+              },
+              mode: proposal.result.mode,
+              workflow: proposal.result.workflow,
+              previous: draft.text,
+            });
+            offer(undefined);
+            requestAnimationFrame(() => editor.current?.focus());
+          }}
+        />
+      )}
+      {review && (
+        <Review
+          {...{
+            post,
+            project,
+            execution,
+            draft,
+            updateDraft,
+            showChanges,
+            review,
+            localSave,
+            comment,
+            openSettings,
+          }}
+          disabled={
+            disabled || review.original !== draft.text || review.lastCommentId !== latestComment
+          }
+          close={() => check(undefined)}
+          start={(request) => {
+            check(undefined);
+            send(path + '/follow-ups', request);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+type ReviewData = {
+  report: Comment;
+  version: number;
+  original: string;
+  text: string;
+  intent: Intent;
+  lastCommentId: string | null;
+};
+type ReviewProps = Pick<
+  ChatComposerProps,
+  'post' | 'project' | 'execution' | 'draft' | 'updateDraft' | 'showChanges' | 'openSettings'
+> & {
+  review: ReviewData;
+  localSave: ReturnType<typeof localSaveChoice>;
+  disabled: boolean;
+  close: () => void;
+  comment: () => void;
+  start: (request: Record<string, unknown>) => void;
+};
+
+function Review({
+  post,
+  project,
+  execution,
+  draft,
+  updateDraft,
+  showChanges,
+  review,
+  localSave,
+  disabled,
+  close,
+  comment,
+  start,
+  openSettings,
+}: ReviewProps) {
+  const id = useId();
+  const [confirmation, setConfirmation] = useState<string | null>();
+  const [text, setText] = useState(review.text);
+  const prefix = review.intent === 'revise' ? revisionPrefix : '';
+  const instruction = prefix + text;
+  const choice = useAiChoice(
+    execution,
+    project,
+    draft.mode,
+    post.title,
+    instruction,
+    {
+      omitted: draft.omitted,
+      change: (omitted) => updateDraft({ omitted }),
+    },
+    post.boardId,
+  );
+  const workflow = draft.workflow ?? review.report.workflow ?? post.workflow;
+  const request = {
+    ...(choice.live && { live: choice.live }),
+    reportId: review.report.id,
+    expectedVersion: review.version,
+    ...(review.lastCommentId && { expectedLastCommentId: review.lastCommentId }),
+    expectedRound: review.report.round,
+    instruction,
+    mode: draft.mode,
+    workflow,
+  };
+  const decision = followDecision(post, request, project?.version, confirmation);
+  const stale = disabled || decision === 'stale' || project?.id !== post.projectId;
+  const valid = !stale && !choice.invalid && !!text.trim() && instruction.length <= 3000;
+  const confirming = confirmation !== undefined;
+  useLayoutEffect(() => {
+    if (confirmation && !valid) setConfirmation(null);
+  }, [confirmation, valid]);
+  function proceed() {
+    if (!valid) return;
+    if (typeof decision === 'object') setConfirmation(decision.confirm);
+    else if (decision === 'send') start(request);
+  }
+  return (
+    <Dialog
+      open
+      fullWidth
+      maxWidth="sm"
+      onClose={close}
+      aria-labelledby={id}
+      className="om-follow-dialog"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.repeat) e.preventDefault();
+      }}
+    >
+      <DialogTitle id={id}>
+        {stale
+          ? '전송 조건이 바뀌었습니다'
+          : confirming
+            ? '원본에 반영할 변경이 남아 있습니다'
+            : labels[review.intent] + ' 확인'}
+      </DialogTitle>
+      <DialogContent className="om-follow-summary">
+        {stale ? (
+          <p role="alert">
+            새 작업을 시작하지 않았습니다. 업무 상태와 작성 내용을 다시 확인해 주세요.
+          </p>
+        ) : confirming ? (
+          <>
+            <strong>
+              {post.title} · {post.round + 1}차 {labels[review.intent]}
+            </strong>
+            <p>
+              다음 회차를 시작하면 {post.round}차 변경을 더 이상 승인할 수 없습니다. 이어서
+              사용하려면 먼저 검토하고 원본에 반영하세요.
+            </p>
+            <p>취소하거나 이전 변경을 검토해도 작성한 내용은 남습니다.</p>
+          </>
+        ) : (
+          <>
+            <strong>
+              {post.title} · {post.round + 1}차
+            </strong>
+            {draft.directorSent && review.original.length <= 2000 && <p>{localSave.hint}</p>}
+            {!!draft.images?.length && (
+              <p>
+                첨부 이미지 {draft.images.length}장은 대화에 보관합니다. 다음 작업에는 이미지 없이
+                아래 지시를 전달합니다.
+              </p>
+            )}
+            <textarea
+              aria-label="실행할 지시"
+              rows={5}
+              maxLength={3000 - prefix.length}
+              className="om-prompt-text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="om-options">
+              <div className="form-pair">
+                <WorkflowSelect
+                  value={workflow}
+                  change={(workflow) => updateDraft({ workflow, mode: defaultMode(workflow) })}
+                />
+                <ModeSelect value={draft.mode} onChange={(mode) => updateDraft({ mode })} />
+              </div>
+              {choice.control}
+              {execution === 'codex' && choice.invalid && (
+                <button
+                  className="link"
+                  type="button"
+                  onClick={() => {
+                    updateDraft({
+                      text,
+                      intent: review.intent,
+                      previous: draft.previous ?? draft.text,
+                      snapshot: {
+                        runId: review.report.runId,
+                        expectedVersion: review.version,
+                        lastCommentId: review.lastCommentId,
+                      },
+                    });
+                    close();
+                    openSettings();
+                  }}
+                >
+                  지시를 입력창에 남기고 AI 작업 환경 열기
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </DialogContent>
+      <DialogActions className="om-follow-actions">
+        <button type="button" className="plain" autoFocus onClick={close}>
+          {stale ? '닫기' : '취소'}
+        </button>
+        {!stale &&
+          (confirming ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                close();
+                showChanges(post.runId);
+              }}
+            >
+              이전 변경 검토
+            </button>
+          ) : (
+            review.original.length <= 2000 && (
+              <button type="button" className="plain" title={localSave.hint} onClick={comment}>
+                {localSave.label}
+              </button>
+            )
+          ))}
+        {!stale && (
+          <button
+            type="button"
+            className={confirming ? 'outline' : 'primary'}
+            disabled={!valid}
+            onClick={proceed}
+          >
+            {confirming
+              ? '반영하지 않고 다음 회차 시작'
+              : typeof decision === 'object'
+                ? '미반영 변경 확인'
+                : choice.action}
+          </button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
