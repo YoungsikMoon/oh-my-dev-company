@@ -1,9 +1,11 @@
 import { runAutomatic, type Unit, type Proposal, type Submission } from './autoTeam.ts';
 import { assignmentPrompt, teamOutput, validatePlan } from './teamPlan.ts';
+import { stageRoutes, staffCapabilities, type Routing } from './teamRouting.ts';
 import { parallelTeam } from '../../packages/contracts/index.ts';
 import type {
   ExecutionDetail,
   FlowEvent,
+  FlowRoute,
   LiveChoice,
   Mode,
   Member,
@@ -59,6 +61,7 @@ export interface Ticket {
 }
 interface Dependencies {
   scope?: DomainScope;
+  routing?: Routing;
   images?: string[];
   saveDocument?: (input: DocumentRequest) => Promise<{ path: string }>;
   withSlot?: <T>(run: () => Promise<T>) => Promise<T>;
@@ -77,6 +80,7 @@ interface Dependencies {
 }
 const names = (names: string[]) => names.slice(0, 16).map((s) => s.slice(0, 160));
 export async function analyze(ticket: Ticket, deps: Dependencies) {
+  const started = Date.now();
   const { projectId, title, instruction, settings } = ticket;
   const { data, root, publish, runner, check, signal } = deps;
   const { members, criteria, restrictions, workflow, live } = settings;
@@ -93,19 +97,27 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
     reject('배정 가능한 직원을 확인해 주세요.', 409);
   const develop = ticket.mode === 'development';
   const auto = live.auto === true;
+  const routing = auto && scope ? deps.routing : undefined;
+  const findChannel = (route?: FlowRoute) =>
+    routing?.options.find((o) => o.route.boardId === route?.boardId);
+  let stages: ReturnType<typeof stageRoutes> = {};
   const dual = !auto && parallelTeam(live.turns);
-  const assistants = members
+  const candidates = members
     .filter((m) => m.active && m.projectId === projectId && m.role !== 'lead' && m.role !== 'qa')
     .map((m) => m.role)
     .sort((a, b) => Number(preferred.has(b)) - Number(preferred.has(a)));
-  const roles = develop
-    ? assistants.filter((role) => role === 'dev' || role === 'front')
-    : assistants;
   const task = [title, instruction, criteria, workflow].join(' ');
   // The original title is still useful context, but cannot request a
   // second search, document or review on a later follow-up.
   const toolTitle = (ticket.round ?? 1) > 1 ? '' : title;
   const ownerTask = [toolTitle, instruction, criteria].join(' ');
+  const capabilities = routing
+    ? staffCapabilities(data, candidates.map(actor), task, ownerTask)
+    : undefined;
+  const assistants = capabilities?.map((c) => c.role) ?? candidates;
+  const roles = develop
+    ? assistants.filter((role) => role === 'dev' || role === 'front')
+    : assistants;
   const automation =
     data.project.autoSkills && data.project.enabled ? data.project.skillAutomation : undefined;
   const noFiles = instructionOnly(data.project);
@@ -136,14 +148,6 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       '미리보기 이후 전송 대상이나 내용이 바뀌었습니다. 최신 파일을 확인한 뒤 다시 지시하세요.',
       409,
     );
-  const domain = scope
-    ? domainContext(
-        { ...scope, channel: settings.boardName, collaboration: settings.collaboration },
-        task,
-        members,
-        noFiles ? [] : sources,
-      )
-    : undefined;
   const scopeNote = preview
     ? [
         '자동 탐색 · 파일 ' +
@@ -152,11 +156,6 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           (preview.truncated ? ' (탐색 한도 도달)' : ''),
       ]
     : [];
-  if (domain)
-    scopeNote.push(
-      '도메인 맥락 반영' +
-        (domain.memories.length ? ' · 관련 지식 ' + domain.memories.length + '건 참고' : ''),
-    );
   const evidence: Record<string, string> = {};
   const totals: number[] = [];
   // Both sources must match the approved version again just before transmission.
@@ -219,7 +218,26 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
     const planning = dual && stage === 'lead';
     const material = unit?.sources ?? (support ? sources : (dev?.sources ?? sources));
     const autoLead = auto && stage === 'lead';
-    const decision = choose(data, member, task + ' ' + handoff, rework, ownerTask, skillHints);
+    const route = (stage === 'qa' ? stages.qa : unit?.assignment.route) ?? settings.route;
+    const destination = findChannel(route);
+    const local = destination?.scope ?? scope;
+    const domain = local
+      ? domainContext(
+          route?.boardId === settings.boardId || !destination
+            ? { ...local, channel: settings.boardName, collaboration: settings.collaboration }
+            : local,
+          task + ' ' + (unit?.assignment.task ?? ''),
+          members,
+          noFiles ? [] : material,
+        )
+      : undefined;
+    if (stage === 'lead' && domain)
+      scopeNote.push(
+        '도메인 맥락 반영' +
+          (domain.memories.length ? ' · 관련 지식 ' + domain.memories.length + '건 참고' : ''),
+      );
+    const hints = local?.domain.skills;
+    const decision = choose(data, member, task + ' ' + handoff, rework, ownerTask, hints);
     const skills = decision.skills.flatMap((s) => {
       try {
         return [{ item: s, text: skillText(s, member.role) }];
@@ -271,7 +289,18 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       }));
     publish({
       kind: 'task.assigned',
-      add: [{ id: node, role: member.role, title: label, parents, state: 'queued' }],
+      add: [
+        {
+          id: node,
+          role: member.role,
+          title: label,
+          parents,
+          state: 'queued',
+          ...(route && { route }),
+          ...(unit && { assignment: unit.assignment.task }),
+          ...(unit?.assignment.files.length && { files: unit.assignment.files }),
+        },
+      ],
       ...(resuming
         ? { changes: { [unit?.resuming ?? 'D']: 'passed' } }
         : rework && node === 'D2'
@@ -287,6 +316,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       if (++count > live.turns) reject('실행 한도를 넘었습니다.');
       const meta: ExecutionDetail = {
         node,
+        ...(!noFiles && stage !== 'lead' && { readFiles: material.map((s) => s.path) }),
         model: decision.model,
         effort: decision.effort,
         why: decision.why,
@@ -297,7 +327,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
               ? '항상 사용'
               : ownerTask.toLowerCase().includes(item.name.toLowerCase())
                 ? '업무에 이름 명시'
-                : domainSkillBonus(item, skillHints)
+                : domainSkillBonus(item, hints)
                   ? '업무 내용과 도메인 추천 일치'
                   : '업무 내용과 담당 직무 대조';
             const action = skillPlan(item);
@@ -504,7 +534,9 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           ...(references.length && { externalReferences: references }),
           role: member.role,
           job: member.responsibility,
-          ...(stage === 'lead' ? { sourceFiles: sources.map((s) => s.path) } : {}),
+          ...(stage === 'lead' ? { sourceFiles: paths } : {}),
+          ...(autoLead && routing && { channels: routing.choices(task, members), capabilities }),
+          ...(destination && { channelWorkflow: destination.workflow }),
           title,
           instruction,
           criteria,
@@ -520,7 +552,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           remaining: live.turns - (dual && node === 'D' ? 3 : count),
         };
         const guidance = autoLead
-          ? assignmentPrompt(assistants.map(actor), live.turns, dev?.folders)
+          ? assignmentPrompt(assistants.map(actor), live.turns, dev?.folders, routing)
           : unit
             ? [
                 '배정된 업무 · ' + unit.assignment.task,
@@ -607,7 +639,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         if (Buffer.byteLength(prompt) > (preview ? 288 : 160) * 1024)
           reject('입력 자료가 너무 큽니다. 스킬이나 소스 범위를 줄여 주세요.');
         const output = autoLead
-          ? teamOutput
+          ? teamOutput(routing)
           : planning
             ? parallelAssignment
             : editing
@@ -661,6 +693,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       if (sensitive(result.summary) || (result.support && sensitive(result.support.task)))
         reject('민감한 값이 포함된 제출 결과를 보관할 수 없습니다.');
       if (autoLead && result.status === 'done') {
+        stages = stageRoutes(patch, routing);
         result.assignments = validatePlan(
           patch.assignments,
           result.role,
@@ -668,6 +701,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           live.turns,
           paths,
           dev?.folders,
+          routing,
         );
       }
       if (auto && result.status === 'needs_help') {
@@ -722,6 +756,15 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         }
       }
       if (dev && stage === 'qa' && result.status === 'done') dev.review(result.references);
+      if (
+        editing &&
+        (result.status === 'done' || result.status === 'needs_changes') &&
+        Array.isArray(patch.edits) &&
+        patch.edits.length
+      )
+        meta.changedFiles = [
+          ...new Set<string>(patch.edits.map((e: Proposal['edits'][number]) => e.path)),
+        ];
       meta.elapsedMs = Date.now() - start;
       meta.confirmed = answer.model === meta.model && answer.effort === meta.effort;
       meta.tokens = answer.tokens ?? meta.tokens;
@@ -734,6 +777,8 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           kind: 'attempt.finished',
           finish: attempt,
           ...(result.assignments && {
+            ...(stages.delivery && { deliveryRoute: stages.delivery }),
+            ...(stages.ci && { ciRoute: stages.ci }),
             activity: {
               node: 'L',
               state: '업무 배정 완료',
@@ -768,7 +813,15 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
   // Allocate optional calls only after the lead has assigned the workers.
   // Every worker and the independent QA keep their mandatory turn.
   if (auto && automation) {
-    const primary = choose(data, analyst, task, false, ownerTask, skillHints);
+    const primaryRoute = plan.assignments!.find((job) => job.role === analyst.role)?.route;
+    const primary = choose(
+      data,
+      analyst,
+      task,
+      false,
+      ownerTask,
+      findChannel(primaryRoute)?.scope.domain.skills ?? skillHints,
+    );
     reserved = planTools(
       automation,
       primary.skills,
@@ -865,15 +918,46 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         evidence,
         turns: live.turns - reserved,
         sources,
+        integrationRoute: stages.integration ?? settings.route,
+        instructionOnly: noFiles,
         dev,
         title,
       })
     : await fixedTeam();
+  const qaRan = ids.includes('Q') || ids.includes('Q2');
+  if (routing && plan.assignments) {
+    const participants = [
+      { role: lead.role, route: settings.route },
+      ...plan.assignments,
+      ...(qaRan ? [{ role: qa.role, route: stages.qa }] : []),
+    ];
+    for (const { role, route } of participants) {
+      const channel = findChannel(route);
+      if (!channel) continue;
+      const context = domainContext(channel.scope, '');
+      scopeNote.push(
+        context.name +
+          ' / ' +
+          context.channel +
+          ' · ' +
+          actor(role).name +
+          ' (' +
+          actor(role).position +
+          ')',
+      );
+    }
+    if (routing.truncated)
+      scopeNote.push(
+        '채널 수가 많아 최초 채널을 포함해 ' +
+          routing.options.length +
+          '개만 배정 후보로 검토했습니다.',
+      );
+  }
   if (auto)
     scopeNote.unshift(
       '자동 배정 · 담당 ' +
         plan.assignments!.length +
-        '명 · 기술이사와 QA 포함 ' +
+        (qaRan ? '명 · 기술이사와 QA 포함 ' : '명 · 기술이사 포함, QA 보류 ') +
         count +
         '/' +
         live.turns +
@@ -915,9 +999,15 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
     totals.length === count
       ? totals.reduce((a, b) => a + b, 0).toLocaleString('ko-KR') + ' 토큰'
       : '사용량 미확인';
+  scopeNote.push(
+    '총 작업 시간 ' +
+      Math.ceil((Date.now() - started) / 1000) +
+      '초 · AI 요금은 계정별 과금 정보가 없어 산정하지 않았습니다.',
+  );
   if (dev) {
     check();
     const delivery = ok ? dev.finish() : undefined;
+    const changedFiles = delivery ? dev.changedFiles : undefined;
     const summary = [
       '[Codex 격리 개발 · ' + (delivery ? '검토 완료' : '보완 필요') + '] ' + title,
       lead.name + ' · ' + plan.summary,
@@ -925,6 +1015,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       ...findings.references,
       ...extra,
       ...scopeNote,
+      ...(changedFiles ? ['변경 파일 · ' + changedFiles.join(' · ')] : []),
       ...(dev.added.length ? ['추가 파일 · ' + dev.added.join(' · ')] : []),
       ...dev.checks,
       review === findings ? '검사 미통과로 QA 보류' : qa.name + ' · ' + review.summary,
@@ -941,7 +1032,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           ? 'QA 미통과 · 작업본 커밋은 반영할 수 없습니다. 원본 변경 없음'
           : '커밋 및 원본 변경 없음',
     ].join('\n');
-    return { ok, summary, ids, delivery };
+    return { ok, summary, ids, delivery, changedFiles };
   }
   const summary = [
     '[Codex 읽기 전용 · ' + (ok ? '검토 완료' : '보완 필요') + '] ' + title,

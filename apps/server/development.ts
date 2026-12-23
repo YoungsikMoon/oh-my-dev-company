@@ -301,11 +301,15 @@ export class Development {
     )
       reject('검사 대상 파일이 달라졌습니다.', 409);
   }
+  get changedFiles() {
+    return this.sources.filter((s, i) => s.text !== this.original[i]?.text).map((s) => s.path);
+  }
   review(references: string[]) {
-    const changed = this.sources.filter((s, i) => s.text !== this.original[i]?.text);
-    const cited = changed.filter((s) => references.some((r) => r.startsWith(s.path + ':')));
+    const cited = this.changedFiles.filter((path) =>
+      references.some((r) => r.startsWith(path + ':')),
+    );
     if (!cited.length) reject('QA가 수정 파일의 근거를 제출하지 않았습니다.', 409);
-    if (this.ownerFiles.some((files) => !cited.some((s) => files.includes(s.path))))
+    if (this.ownerFiles.some((files) => !cited.some((path) => files.includes(path))))
       reject('QA가 일부 담당자의 수정 파일 근거를 제출하지 않았습니다.', 409);
   }
   commitCandidate(title: string) {

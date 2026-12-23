@@ -114,6 +114,20 @@ test('주 담당자·수정 권한·허용 폴더·신규 파일 한도와 파�
   });
 });
 
+test('읽기 배정은 기존 공유 파일만 허용하고 여러 파일일 때 전체 전달로 대체하지 않는다', () => {
+  const files = ['src/first.ts', 'src/second.ts'];
+  const plan = (readFiles?: string[]) =>
+    validatePlan([{ ...job('dev'), readFiles }], 'dev', roles, 3, files);
+  for (const input of [undefined, [], ['src/secret.ts'], [files[0], files[0]]]) {
+    assert.throws(() => plan(input), /검토 자료/);
+  }
+  assert.deepEqual(plan([files[1]])[0].readFiles, [files[1]]);
+  assert.throws(
+    () => validatePlan([{ ...job('dev'), channel: 'C1' }], 'dev', roles, 3, []),
+    /채널/,
+  );
+});
+
 test('선행 거절 뒤 후속 업무는 시작하지 않고 진행 중인 동료의 늦은 결과불명 오류를 우선 보존한다', async () => {
   const plan = validatePlan([job('dev'), job('front', ['dev']), job('ops')], 'dev', roles, 5, []);
   const gate = barrier();

@@ -252,6 +252,8 @@ export interface FlowNode {
   state: string;
 }
 export interface ExecutionDetail {
+  readFiles?: string[];
+  changedFiles?: string[];
   skillReasons?: string[];
   node: string;
   model: string;
@@ -265,6 +267,8 @@ export interface ExecutionDetail {
   confirmed?: boolean;
 }
 export interface FlowEvent {
+  // Final, verified workspace changes. Per-turn proposals are in ExecutionDetail.
+  changedFiles?: string[];
   // A suggested participant only. This never authorizes repository access.
   deliveryRoute?: FlowRoute;
   ciRoute?: FlowRoute;

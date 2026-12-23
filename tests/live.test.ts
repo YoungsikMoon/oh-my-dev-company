@@ -1950,7 +1950,13 @@ test('한국어 지시 한 건으로 프로젝트 기본 협업·자료 탐색·
       return response(await answer(req), {
         assignments: [
           { role: 'dev', task: '취소 합계 수정', after: [], files: ['sum.ts', 'sum.test.ts'] },
-          { role: 'security', task: '원본 취소 위험 분석', after: [], files: [] },
+          {
+            role: 'security',
+            task: '원본 취소 위험 분석',
+            after: [],
+            files: [],
+            readFiles: ['sum.ts'],
+          },
         ],
       });
     if (!('edits' in (req.schema.properties as object)) && !req.prompt.includes('독립 QA입니다.'))
@@ -2046,6 +2052,103 @@ async function finishAuto(f: Awaited<ReturnType<typeof fixture>>, created: Resul
   assert.equal(reports.length, 1);
   return { run, summary: reports[0].body, graph: projectFlow(run, run.seq) };
 }
+
+function collaboration(f: Awaited<ReturnType<typeof fixture>>) {
+  const { projectId } = f.input;
+  const project = () => f.store.projects().find((p) => p.id === projectId)!;
+  const configure = (change: object) =>
+    f.store.configure(randomUUID(), 'domains', projectId, {
+      version: project().version,
+      ...change,
+    });
+  const { domainId } = configure({
+    op: 'create',
+    items: [
+      { name: '요건', share: true, presets: ['general'] },
+      {
+        name: '금액',
+        share: true,
+        presets: ['development'],
+        roles: ['dev'],
+        instructions: '합산 규칙 준수',
+      },
+      {
+        name: '화면',
+        share: true,
+        presets: ['development'],
+        roles: ['front'],
+        instructions: '표시 규칙 준수',
+      },
+      {
+        name: '품질',
+        share: true,
+        presets: ['general', 'analysis'],
+        instructions: '누락 여부 대조',
+      },
+      { name: '운영', share: true, presets: ['development', 'analysis'] },
+      { name: '미공유 자료실', share: false, presets: ['analysis'] },
+    ],
+  });
+  const board = (name: string) =>
+    project().boards.find(
+      (b) => b.domainId === project().domains!.find((d) => d.name === name)!.id,
+    )!;
+  f.input.boardId = project().boards.find((b) => b.domainId === domainId)!.id;
+  return { project, board, configure };
+}
+const stageChannels = {
+  qaChannel: 'C5',
+  integrationChannel: 'C4',
+  deliveryChannel: 'C6',
+  ciChannel: 'C7',
+};
+
+test('허용하지 않은 채널·자료는 첫 실행 전에 거부하고 공유 철회 후 이관을 중단한다', async (t) => {
+  let change = '';
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    assert.equal(autoContext(req).role, 'lead');
+    if (change === 'revoke') {
+      workspace.configure({
+        op: 'update',
+        domainId: workspace.board('금액').domainId,
+        fields: { name: '금액', share: false },
+      });
+    }
+    return response(result, {
+      ...stageChannels,
+      ...(change === 'qa' && { qaChannel: 'C8' }),
+      ...(change === 'ops' && { deliveryChannel: workspace.board('운영').id }),
+      assignments: [
+        {
+          ...job('dev'),
+          channel: change === 'channel' ? 'C8' : 'C2',
+          readFiles: change === 'source' ? ['other.ts'] : ['sum.ts'],
+        },
+      ],
+    });
+  });
+  const workspace = collaboration(f);
+  for (change of ['channel', 'source', 'qa', 'ops', 'revoke']) {
+    const created = f.store.create(randomUUID(), {
+      ...f.input,
+      live: { version: f.input.live!.version, ...teamChoice() },
+    });
+    const { run, summary } = await finishAuto(f, created);
+    assert.equal(run.status, 'failed');
+    assert.match(
+      summary,
+      change === 'source' ? /검토 자료/ : change === 'revoke' ? /변경/ : /채널/,
+    );
+    assert.deepEqual(
+      run.events.flatMap((e) => e.attempt?.role ?? []),
+      ['lead'],
+    );
+    assert.ok(!run.events.some((e) => e.deliveryRoute || e.ciRoute));
+  }
+  assert.equal(f.calls.length, 5);
+  assert.doesNotMatch(f.calls.join(' '), /미공유 자료실|외부 파일 금지/);
+});
 
 test('자동 배정은 단순 지시를 3회에 마치고 예산 변경과 과거 형식의 키 재사용을 거부한다', async (t) => {
   const f = await fixture(t, async (req) => {
@@ -2146,14 +2249,22 @@ test('자동 배정은 독립된 직원 3명 이상을 동시에 실행하고 �
 
 test('양방향 질문은 직원을 이중 실행하지 않고 양쪽 답변과 재개 결과를 QA와 보고서에 남긴다', async (t) => {
   const active = new Set<string>();
-  const tasks = [job('dev'), job('security')];
+  const second = 'export const exempt = true;';
+  const tasks = [
+    { ...job('dev'), channel: 'C2', readFiles: ['sum.ts'] },
+    { ...job('security'), channel: 'C3', readFiles: ['second.ts'] },
+  ];
   const f = await fixture(t, async (req) => {
     const { role, handoff } = autoContext(req);
     assert.ok(!active.has(role));
     active.add(role);
     try {
-      const base = await answer(req);
-      if (role === 'lead') return response(base, { assignments: tasks });
+      const result = await answer(req);
+      if (role === 'lead') return response(result, { ...stageChannels, assignments: tasks });
+      const base =
+        role === 'security'
+          ? response(result, { citations: [{ path: 'second.ts', line: 1, quote: second }] })
+          : result;
       if (role === 'qa') {
         for (const j of tasks) {
           assert.ok(handoff.includes(j.role + ' 답변 완료'));
@@ -2162,12 +2273,16 @@ test('양방향 질문은 직원을 이중 실행하지 않고 양쪽 답변과 
         return base;
       }
       const colleague = role === 'dev' ? 'security' : 'dev';
-      if ('questionTo' in (req.schema.properties as object))
+      if ('questionTo' in (req.schema.properties as object)) {
+        assert.equal(req.prompt.includes(source), role === 'dev');
+        assert.equal(req.prompt.includes(second), role === 'security');
         return response(base, {
           status: 'needs_help',
           questionTo: colleague,
           summary: role + ' 문의',
         });
+      }
+      assert.ok(req.prompt.includes(source) && req.prompt.includes(second));
       if (req.prompt.includes('동료 질문에 답합니다')) {
         assert.ok(handoff.includes(colleague + ' 문의'));
         return response(base, { summary: role + ' 답변 완료' });
@@ -2178,36 +2293,57 @@ test('양방향 질문은 직원을 이중 실행하지 않고 양쪽 답변과 
       active.delete(role);
     }
   });
+  collaboration(f);
+  writeFileSync(join(f.path, 'second.ts'), second);
+  const { version } = await f.http<AiSettingsData>(f.url, {
+    ...f.policy,
+    project: { ...f.policy.project, sources: ['sum.ts', 'second.ts'] },
+  });
   const { run, summary, graph } = await finishAuto(
     f,
     f.store.create(randomUUID(), {
       ...f.input,
-      live: { version: f.input.live!.version, ...teamChoice() },
+      live: { version, ...teamChoice() },
     }),
   );
   assert.equal(run.status, 'succeeded', summary);
   assert.equal(graph.turns, 8);
+  const directed = run.events.flatMap((e) => e.add ?? []).filter((n) => /^[HR]\d+$/.test(n.id));
+  assert.equal(directed.length, 4);
+  for (const n of directed) assert.equal(n.route?.domainName, n.role === 'dev' ? '금액' : '화면');
   for (const kind of ['question', 'answer'])
     assert.equal(run.events.filter((e) => e.message?.kind === kind).length, 2);
   assert.equal(graph.nodes.filter((n) => n.state === 'waiting').length, 0);
   assert.match(summary, /security 답변 완료/);
 });
 
-test('두 개발자가 각자 맡은 파일의 수정안을 제출하고 통합 검사와 검토를 거쳐 한 번만 커밋한다', async (t) => {
+test('두 도메인의 개발자는 맡은 파일만 받아 협업하고 통합 검사와 검토 후 한 번만 커밋한다', async (t) => {
   const other = 'export const label = "미지급";';
   const changed = other.replace('미지급', '정산');
   const f = await fixture(t, async (req) => {
     const result = await answer(req);
     const { role, handoff } = autoContext(req);
-    if (role === 'lead')
+    assert.doesNotMatch(req.prompt, /미공유 자료실/);
+    if (role === 'lead') {
+      const lead = JSON.parse(req.prompt.split('\n').find((line) => line.startsWith('{'))!);
+      assert.equal(lead.channels.length, 7);
+      assert.equal(lead.channels[1].domain, '금액');
+      assert.deepEqual(lead.channels[1].roles, ['dev']);
+      assert.ok(lead.capabilities.some((c: { role: string }) => c.role === 'front'));
+      assert.doesNotMatch(req.prompt, /합산 규칙 준수|표시 규칙 준수|누락 여부 대조/);
       return response(result, {
+        ...stageChannels,
         assignments: [
-          job('dev', [], ['sum.ts']),
-          job('front', [], ['label.ts']),
-          job('pm', ['front', 'dev']),
+          { ...job('dev', [], ['sum.ts']), channel: 'C2', readFiles: [] },
+          { ...job('front', [], ['label.ts']), channel: 'C3', readFiles: [] },
+          { ...job('pm', ['front', 'dev']), channel: 'C4', readFiles: ['sum.ts'] },
         ],
       });
+    }
     if (role === 'pm') {
+      assert.match(req.prompt, /누락 여부 대조/);
+      assert.doesNotMatch(req.prompt, /합산 규칙 준수|표시 규칙 준수/);
+      assert.match(handoff, /수정안 · label.ts/);
       assert.ok(req.prompt.includes(firstFix) && req.prompt.includes(changed));
       assert.ok(handoff.includes('표시 수정') && handoff.includes('금액 수정'));
       return response(result, {
@@ -2216,6 +2352,7 @@ test('두 개발자가 각자 맡은 파일의 수정안을 제출하고 통합 
       });
     }
     if (role === 'qa') {
+      assert.match(req.prompt, /누락 여부 대조/);
       assert.ok(req.prompt.includes(firstFix) && req.prompt.includes(changed));
       assert.ok(handoff.includes('통합 확인'));
       return response(result, {
@@ -2226,8 +2363,11 @@ test('두 개발자가 각자 맡은 파일의 수정안을 제출하고 통합 
         ],
       });
     }
-    assert.ok(req.prompt.includes(source) && req.prompt.includes(other));
     const isDev = role === 'dev';
+    assert.equal(req.prompt.includes(source), isDev);
+    assert.equal(req.prompt.includes(other), !isDev);
+    assert.equal(req.prompt.includes('합산 규칙 준수'), isDev);
+    assert.equal(req.prompt.includes('표시 규칙 준수'), !isDev);
     return response(result, {
       questionTo: '',
       summary: isDev ? '금액 수정' : '표시 수정',
@@ -2247,6 +2387,7 @@ test('두 개발자가 각자 맡은 파일의 수정안을 제출하고 통합 
     });
   });
   writeFileSync(join(f.path, 'label.ts'), other);
+  const workspace = collaboration(f);
   const head = repository(f.path, ['label.ts']),
     base = head();
   const { version } = await f.http<AiSettingsData>(f.url, {
@@ -2264,6 +2405,36 @@ test('두 개발자가 각자 맡은 파일의 수정안을 제출하고 통합 
   assert.equal(graph.turns, 5);
   assert.equal(graph.nodes.find((n) => n.id === 'Q')?.verifiedTree, graph.commit?.tree);
   assert.equal(run.events.filter((e) => e.kind === 'integration.finished').length, 1);
+  assert.deepEqual(run.events.at(-1)!.changedFiles?.slice().sort(), ['label.ts', 'sum.ts']);
+  const routes = Object.fromEntries(
+    run.events
+      .flatMap((e) => e.add ?? [])
+      .filter((n) => n.route)
+      .map((n) => [n.id, n.route!.domainName]),
+  );
+  assert.equal(routes.L, '요건');
+  assert.equal(routes.D, '금액');
+  assert.equal(routes.W1, '화면');
+  for (const id of ['W2', 'I', 'Q']) assert.equal(routes[id], '품질');
+  const nominations = run.events.find((e) => e.deliveryRoute)!;
+  assert.equal(nominations.deliveryRoute?.domainName, '운영');
+  assert.equal(nominations.ciRoute?.domainName, '운영');
+  assert.notEqual(nominations.deliveryRoute?.boardId, nominations.ciRoute?.boardId);
+  assert.equal(
+    f.store.list({ projectId: f.input.projectId, boardId: nominations.deliveryRoute!.boardId })
+      .total,
+    0,
+  );
+  for (const name of ['금액', '화면', '품질']) {
+    assert.equal(
+      f.store.list({ projectId: f.input.projectId, boardId: workspace.board(name).id }).items[0]
+        ?.id,
+      created.postId,
+    );
+    assert.ok(summary.includes(name + ' / '));
+  }
+  assert.equal(workspace.project().total, 1);
+  assert.equal(f.store.detail(created.postId).boardId, f.input.boardId);
   const delivery = await f.http<Delivery>('/runs/' + run.id + '/delivery');
   assert.ok(delivery.diff.includes('label.ts') && delivery.diff.includes('sum.ts'));
   assert.ok(delivery.checks.some((s) => s.startsWith('통과 · 금액')));
@@ -2304,9 +2475,13 @@ test('자동 개발도 QA 반려 후 한 번 보완하고 최신 변경본을 �
   const f = await fixture(t, async (req) => {
     const result = await write(req);
     return 'assignments' in (req.schema.properties as object)
-      ? response(result, { assignments: [job('dev', [], ['sum.ts'])] })
+      ? response(result, {
+          ...stageChannels,
+          assignments: [{ ...job('dev', [], ['sum.ts']), channel: 'C2', readFiles: [] }],
+        })
       : result;
   });
+  collaboration(f);
   const head = repository(f.path),
     base = head();
   const { run, summary, graph } = await finishAuto(
@@ -2320,6 +2495,10 @@ test('자동 개발도 QA 반려 후 한 번 보완하고 최신 변경본을 �
   assert.equal(run.status, 'succeeded', summary);
   assert.equal(graph.turns, 5);
   assert.equal(graph.reworks, 1);
+  for (const node of run.events.flatMap((e) => e.add ?? [])) {
+    if (['D', 'D2'].includes(node.id)) assert.equal(node.route?.domainName, '금액');
+    if (['Q', 'Q2'].includes(node.id)) assert.equal(node.route?.domainName, '품질');
+  }
   const delivery = await f.http<Delivery>('/runs/' + run.id + '/delivery');
   assert.ok(delivery.diff.includes(secondFix));
   assert.equal(graph.nodes.find((n) => n.id === 'Q2')?.verifiedTree, graph.commit?.tree);

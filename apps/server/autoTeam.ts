@@ -1,4 +1,4 @@
-import type { Member, Role } from '../../packages/contracts/index.ts';
+import type { FlowRoute, Member, Role } from '../../packages/contracts/index.ts';
 import type { Source, Stage, verifyResult } from './analysisPolicy.ts';
 import type { Development } from './development.ts';
 import type { Tick } from './team.ts';
@@ -41,6 +41,8 @@ type Options = {
   evidence: Record<string, string>;
   turns: number;
   sources: Source[];
+  instructionOnly: boolean;
+  integrationRoute?: FlowRoute;
   dev?: Development;
   title: string;
 };
@@ -54,10 +56,13 @@ export async function runAutomatic({
   evidence,
   turns,
   sources,
+  instructionOnly,
+  integrationRoute,
   dev,
   title,
 }: Options) {
   const jobs = plan.assignments!;
+  const byRole = new Map(jobs.map((j) => [j.role, j]));
   const primary = actor(plan.role);
   const writers = jobs.filter((j) => j.files.length);
   const qa = actor('qa');
@@ -71,6 +76,29 @@ export async function runAutomatic({
     questionSlots,
   );
   const questions = new Map<Role, string>();
+  function resultFor(role: Role, { node, result }: Completed) {
+    const job = byRole.get(role)!;
+    const changed = new Set(result.proposal?.edits.map((e) => e.path));
+    return [
+      actor(role).position + ' · ' + job.task,
+      evidence[node],
+      ...(changed.size ? ['수정안 · ' + [...changed].join(', ')] : []),
+    ].join('\n');
+  }
+  // References were checked against exact source lines in verifyResult. Only
+  // relay cited material and proposed changes from direct predecessors, along
+  // with this employee's own scope. A transfer can never enlarge project access.
+  function materials(job: Assignment, available: Source[], predecessors: Submission[]) {
+    if (instructionOnly) return available;
+    const requested = new Set([...job.files, ...(job.readFiles ?? [])]);
+    for (const previous of predecessors) {
+      for (const edit of previous.proposal?.edits ?? []) requested.add(edit.path);
+      for (const ref of previous.references) requested.add(ref.slice(0, ref.lastIndexOf(':')));
+    }
+    const selected = available.filter((s) => requested.has(s.path));
+    if (!selected.length) reject('담당자의 검토 자료를 확인해 주세요.', 409);
+    return selected;
+  }
   const busy = new Map<Role, Promise<void>>();
   let stopped = false;
   // One employee cannot answer while still drafting. Never wait for an entire task
@@ -102,12 +130,15 @@ export async function runAutomatic({
         job.task +
         (job.files.length ? '\n담당 파일 · ' + job.files.join(', ') : ''),
     };
+    const parents: Submission[] = [];
     for (const parent of job.after) {
       const prev = inputs.get(parent)!;
-      transfers[prev.node] = actor(parent).position + ' · ' + evidence[prev.node];
+      transfers[prev.node] = resultFor(parent, prev);
+      parents.push(prev.result);
     }
     const upstream = [...inputs.values()].flatMap((x) => x.result.proposal?.edits ?? []);
-    const material = dev && upstream.length ? dev.propose(upstream).next : sources;
+    const available = dev && upstream.length ? dev.propose(upstream).next : sources;
+    const material = materials(job, available, parents);
     const unit: Unit = { checkPlan, assignment: job, sources: material, writers: writers.length };
     const targets = mayAsk.includes(job.role)
       ? jobs.map((j) => j.role).filter((r) => r !== job.role)
@@ -122,8 +153,15 @@ export async function runAutomatic({
     const answerId = 'H' + index;
     const resumeId = 'R' + index;
     const question = employee.position + ' 질문 · ' + evidence[node];
-    const assignment = { role: colleague, task: job.task, files: [], after: [] };
-    await call(colleague, () =>
+    const peer = byRole.get(colleague)!;
+    const assignment = {
+      role: colleague,
+      task: '동료 질문 검토 · ' + job.task,
+      files: [],
+      after: [],
+      route: peer.route,
+    };
+    const reply = await call(colleague, () =>
       execute(
         'analyst',
         actor(colleague),
@@ -131,7 +169,7 @@ export async function runAutomatic({
         '동료 질문 답변',
         { [node]: question },
         false,
-        { checkPlan, assignment, sources: material, answering: node },
+        { checkPlan, assignment, sources: materials(peer, available, [result]), answering: node },
       ),
     );
     const answer = actor(colleague).position + ' 답변 · ' + evidence[answerId];
@@ -144,7 +182,7 @@ export async function runAutomatic({
         '답변 확인 후 작업 재개',
         { [answerId]: [...Object.values(transfers), question, answer].join('\n') },
         false,
-        { ...unit, resuming: node },
+        { ...unit, sources: materials(job, available, [...parents, reply]), resuming: node },
       ),
     );
     return { node: resumeId, result: final };
@@ -152,8 +190,9 @@ export async function runAutomatic({
   check();
   const extra: string[] = [];
   let transfers: Transfer = {};
-  for (const [role, { node }] of completed) {
-    const text = actor(role).position + ' · ' + evidence[node];
+  for (const [role, work] of completed) {
+    const { node } = work;
+    const text = resultFor(role, work);
     if (questions.has(role)) extra.push(questions.get(role)!);
     if (role !== plan.role) extra.push(text);
     transfers[node] = [questions.get(role), text].filter(Boolean).join('\n');
@@ -170,6 +209,7 @@ export async function runAutomatic({
           id: 'I',
           role: 'system',
           title: '격리 통합 검사',
+          ...(integrationRoute && { route: integrationRoute }),
           parents: Object.keys(transfers),
           state: 'running',
         },
@@ -205,6 +245,11 @@ export async function runAutomatic({
   const remaining = turns - 1 - jobs.length - questions.size * 2 - (review === findings ? 0 : 1);
   if (review.status === 'needs_changes' && remaining >= 2) {
     const parent = evidence.Q ? 'Q' : 'I';
+    extra.push(
+      evidence.Q
+        ? 'QA 보완 요청 · ' + review.summary
+        : '통합 검사 실패 후 보완 · ' + dev!.checks.join(' · '),
+    );
     const task = [...Object.values(transfers), evidence.Q ?? '실패한 검사를 보완하세요.'].join(
       '\n',
     );
@@ -220,9 +265,10 @@ export async function runAutomatic({
       {
         assignment: {
           role: plan.role,
+          route: byRole.get(plan.role)!.route,
           files: writers.flatMap((w) => w.files),
           after: [],
-          task: plan.summary,
+          task: evidence.Q ?? '실패한 격리 검사를 보완하고 다시 검증하세요.',
         },
         sources: dev?.sources ?? sources,
       },

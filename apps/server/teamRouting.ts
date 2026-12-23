@@ -1,5 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { FlowRoute, Member } from '../../packages/contracts/index.ts';
+import type { AiSettingsData } from '../../packages/contracts/ai.ts';
+import { skillPlan } from '../../packages/contracts/skillRun.ts';
+import { choose } from './analysisPolicy.ts';
+import { assignedLookups } from './mcpPolicy.ts';
 import { excerpt } from './directorModel.ts';
 import { domainContext, sharedDomain, type DomainScope } from './domainContext.ts';
 import { reject } from './projects.ts';
@@ -15,11 +19,14 @@ export function destinations(
   const rows = db
     .prepare(
       `
+    WITH load AS (
+      SELECT boardId,count(DISTINCT postId) AS running FROM active_work
+      WHERE $post IS NOT NULL AND projectId=$project AND postId<>$post GROUP BY boardId
+    )
     SELECT b.id,b.domainId,b.name,b.description,b.workflow,b.collaboration,
-      json_type(d.settings,'$.share')='true' AS shared,
-      (SELECT count(*) FROM posts p JOIN runs r ON p.id=r.postId AND r.closedAt IS NULL
-        WHERE p.boardId=b.id AND p.projectId=b.projectId AND p.id IS NOT $post) AS running
+      json_type(d.settings,'$.share')='true' AS shared,coalesce(load.running,0) AS running
     FROM boards b JOIN domains d ON b.domainId=d.id AND b.projectId=d.projectId
+    LEFT JOIN load ON load.boardId=b.id
     WHERE b.projectId=$project AND b.active=1 AND b.archived=0 AND d.archived=0
       AND ($board IS NULL OR b.id=$board) AND ($domain IS NULL OR b.domainId=$domain)
     ORDER BY shared DESC, (b.id=$origin) DESC, d.position,b.position,b.id LIMIT 201
@@ -92,7 +99,58 @@ export function destinations(
       reject('현재 프로젝트에서 공유하고 있는 채널을 선택해 주세요.', 409)
     );
   }
-  return { rows, options, choices, resolve };
+  return { rows, options, choices, resolve, truncated: options.length < shared.length };
 }
 
 export type Routing = ReturnType<typeof destinations>;
+
+// Reject guessed identifiers even on optional stages. A nomination is a display
+// destination only and confers neither a tool grant nor a repository permission.
+export function stageRoutes(patch: Record<string, unknown>, routing?: Routing) {
+  if (!routing) {
+    if (['qaChannel', 'integrationChannel', 'deliveryChannel', 'ciChannel'].some((k) => k in patch))
+      reject('현재 업무에는 채널 간 이관이 허용되지 않았습니다.', 409);
+    return {};
+  }
+  const optional = (ref: unknown) => (ref === '' ? undefined : routing.resolve(ref).route);
+  const qa = routing.resolve(patch.qaChannel).route;
+  return {
+    qa,
+    integration: optional(patch.integrationChannel) ?? qa,
+    delivery: optional(patch.deliveryChannel),
+    ci: optional(patch.ciChannel),
+  };
+}
+
+// Apply the same local policy as the eventual turn. No tool invocation, endpoint,
+// argument, catalogue entry, secret or skill body is sent during this preflight.
+export function staffCapabilities(
+  data: AiSettingsData,
+  members: Member[],
+  task: string,
+  ownerTask: string,
+) {
+  return members.flatMap((member) => {
+    try {
+      const { skills } = choose(data, member, task, false, ownerTask);
+      return [
+        {
+          role: member.role,
+          skillModes: [...new Set(skills.map((item) => skillPlan(item).mode))],
+          pluginSkills: skills.filter((item) => item.pluginId).length,
+          mcpReads: assignedLookups(data, member.role).length,
+        },
+      ];
+    } catch (error) {
+      // An unavailable model or invalid mandatory grant disqualifies this
+      // employee, but does not block a different qualified employee.
+      if (
+        error instanceof Error &&
+        'statusCode' in error &&
+        [409, 422].includes(Number(error.statusCode))
+      )
+        return [];
+      throw error;
+    }
+  });
+}
