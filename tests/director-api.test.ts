@@ -68,6 +68,9 @@ async function fixture(t: TestContext, ready = true) {
     },
   });
   t.after(async () => {
+    // After a streamed response is aborted, fetch can pre-open an unused
+    // replacement socket. Only this fixture owns the in-memory server.
+    app.server.closeAllConnections();
     await app.close();
   });
   const origin = await app.listen({ host: '127.0.0.1', port: 0 });
@@ -126,8 +129,144 @@ async function fixture(t: TestContext, ready = true) {
   }
   const send = (body: DirectorRequest, status = 200, key?: string, signal?: AbortSignal) =>
     post<DirectorResponse>('/posts/' + postId + '/director', body, status, key, signal);
-  return { calls, plan, store, postId, runId, detail, version, toggle, connect, request, send };
+  const discuss = (requestKey: string, signal: AbortSignal, suffix = '') =>
+    fetch(base + '/projects/' + projectId + '/task-plan' + suffix, {
+      method: 'POST',
+      headers: {
+        ...headers,
+        cookie,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': requestKey,
+      },
+      body: JSON.stringify({
+        purpose: 'discuss',
+        version: version(),
+        projectVersion: store.projects().find((p) => p.id === projectId)!.version,
+        boardId: detail().boardId,
+        messages: [{ role: 'user', text: '주문 목록에 합계를 추가하려는데 어떤 방식이 좋을까요?' }],
+      }),
+      signal,
+    });
+  return {
+    calls,
+    plan,
+    store,
+    postId,
+    runId,
+    detail,
+    version,
+    toggle,
+    connect,
+    request,
+    send,
+    discuss,
+    responses,
+  };
 }
+
+test(
+  '새 업무 의논은 응답이 끝나기 전부터 공개 문장만 보내며 등록과 중복 호출을 막는다',
+  { timeout: 12000 },
+  async (t) => {
+    const { store, calls, responses, discuss, detail } = await fixture(t);
+    const before = detail(),
+      cursor = store.cursor();
+    const key = randomUUID();
+    assert.equal((await discuss('short', t.signal)).status, 422);
+    assert.equal((await discuss(key, t.signal, '?extra=1')).status, 422);
+    assert.equal(calls.length, 0);
+    const text = '목록 하단에 합계를 표시하는 방법을 권장합니다.';
+    const output = JSON.stringify({
+      kind: 'answer',
+      text,
+      title: '',
+      instruction: '',
+      criteria: '',
+      restrictions: '',
+      mode: 'analysis',
+      workflow: 'general',
+      channel: 'C1',
+      options: [],
+    });
+    const events = new EventEmitter();
+    responses.push(async ({ onDelta, signal }) => {
+      const done = once(events, 'finish', { signal });
+      onDelta!(output);
+      await done;
+      return { text: output };
+    });
+    const result = await discuss(key, t.signal);
+    assert.equal(result.status, 200);
+    assert.match(result.headers.get('content-type')!, /^application\/x-ndjson/);
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    const reader = result.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let all = '';
+    try {
+      while (!all.includes('"type":"delta"')) {
+        const part = await reader.read();
+        assert.equal(part.done, false, all);
+        all += part.value;
+      }
+      assert.ok(!all.includes('"type":"result"'));
+      assert.equal((await discuss(randomUUID(), t.signal)).status, 409);
+    } finally {
+      events.emit('finish');
+    }
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      all += part.value;
+    }
+    const lines = all
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    assert.equal(lines[0].type, 'status');
+    assert.equal(
+      lines
+        .filter((line) => line.type === 'delta')
+        .map((line) => line.text)
+        .join(''),
+      text,
+    );
+    assert.deepEqual(lines.at(-1), {
+      type: 'result',
+      value: { kind: 'answer', text, options: [] },
+    });
+    assert.doesNotMatch(all, /C1|default-model|test-mini/);
+    const duplicate = await (await discuss(key, t.signal)).text();
+    assert.match(duplicate, /"type":"error"/);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(detail(), before);
+    assert.equal(store.cursor(), cursor);
+  },
+);
+
+test(
+  '새 업무 의논 스트림을 닫으면 모델을 중단하고 대화 요청 잠금을 해제한다',
+  { timeout: 12000 },
+  async (t) => {
+    const { responses, discuss, toggle } = await fixture(t);
+    const controller = new AbortController(),
+      events = new EventEmitter();
+    const started = once(events, 'started', { signal: t.signal });
+    const stopped = once(events, 'stopped', { signal: t.signal });
+    responses.push(async ({ signal }) => {
+      const aborted = once(signal, 'abort', { signal: t.signal });
+      events.emit('started');
+      await aborted;
+      events.emit('stopped');
+      throw new Error('cancelled');
+    });
+    const response = await discuss(randomUUID(), controller.signal);
+    await started;
+    controller.abort();
+    await assert.rejects(response.text(), { name: 'AbortError' });
+    await stopped;
+    await setImmediate();
+    assert.equal((await toggle(false)).enabled, false);
+  },
+);
 
 test('공유한 도메인의 대화·보완·초안에는 관련 지식만 포함하고 로컬 댓글과 모의 근거, 파일 설정을 제외한다', async (t) => {
   const { calls, plan, store, postId, runId, detail, request, send } = await fixture(t);

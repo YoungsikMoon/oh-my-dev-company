@@ -10,9 +10,12 @@ use std::{
 use tokio::{
     io::AsyncWriteExt,
     process::{Child, Command},
-    sync::oneshot,
+    sync::{RwLockWriteGuard, SemaphorePermit, oneshot},
     time::timeout,
 };
+
+mod planning;
+pub use planning::task_plan;
 
 fn worker(office: &Office) -> Command {
     let mut cmd = if let Some(node) = &office.bundled_node {
@@ -142,29 +145,37 @@ pub async fn request(
     decode(output)
 }
 
-async fn account(
+fn account_worker(
     office: &Office,
-    mut data: Vec<u8>,
-    tx: &mut oneshot::Sender<Result<Value>>,
-) -> Result<Value> {
-    let _account = office.account.try_write().map_err(|_| {
+    closed: bool,
+) -> Result<(RwLockWriteGuard<'_, ()>, SemaphorePermit<'_>, Child)> {
+    let account = office.account.try_write().map_err(|_| {
         Error::new(
             409,
             "다른 창에서 업무를 등록하거나 AI 설정을 변경하고 있습니다.",
         )
     })?;
-    let mut done = office.done.clone();
-    if *done.borrow() || tx.is_closed() {
+    if *office.done.borrow() || closed {
         return Err(Error::internal());
     }
-    let _permit = office
+    let permit = office
         .workers
         .try_acquire()
         .map_err(|_| Error::new(503, crate::UNKNOWN))?;
-    let mut child = worker(office)
+    let child = worker(office)
         .arg("--account")
         .stdout(Stdio::piped())
         .spawn()?;
+    Ok((account, permit, child))
+}
+
+async fn account(
+    office: &Office,
+    mut data: Vec<u8>,
+    tx: &mut oneshot::Sender<Result<Value>>,
+) -> Result<Value> {
+    let mut done = office.done.clone();
+    let (_account, _permit, mut child) = account_worker(office, tx.is_closed())?;
     let mut input = child.stdin.take().ok_or_else(Error::internal)?;
     data.push(b'\n');
     // Drain stdout concurrently; even a large settings response must not
@@ -194,7 +205,10 @@ fn decode(output: Output) -> Result<Value> {
     if !output.status.success() {
         return Err(Error::internal());
     }
-    let mut response: Value = serde_json::from_slice(&output.stdout)?;
+    decode_response(serde_json::from_slice(&output.stdout)?)
+}
+
+fn decode_response(mut response: Value) -> Result<Value> {
     if response["ok"] == true {
         return Ok(response["value"].take());
     }

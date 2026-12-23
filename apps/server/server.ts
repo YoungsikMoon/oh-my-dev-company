@@ -272,18 +272,65 @@ export function createOffice(opts: Options) {
     for (const out of streams.keys()) if (!out.destroyed && !out.writableEnded) out.write(notice);
     return result;
   });
-  const askDirector = async (req: FastifyRequest, reply: FastifyReply, domain: boolean) => {
+  const askDirector = async (
+    req: FastifyRequest,
+    reply: FastifyReply,
+    action: 'domainAssist' | 'director' | 'taskPlan',
+  ) => {
     if (demo) invalid('예시 모드에서는 실제 기술이사 대화를 사용할 수 없습니다.');
+    if (action === 'taskPlan') input(req.query, []);
     if (accountRequest || changingSettings) accountBusy();
+    const target = id(req);
+    const requestKey = key(req);
     const controller = new AbortController();
     accountRequest = controller;
     const stop = () => controller.abort();
     reply.raw.once('close', stop);
     if (reply.raw.destroyed) stop();
     try {
-      return await store[domain ? 'domainAssist' : 'director'](
-        id(req),
-        key(req),
+      if (action === 'taskPlan') {
+        // Planning is private to this request. Only public progress and the final
+        // result go to this window, never to the persistent office event stream.
+        reply.hijack();
+        const out = reply.raw;
+        if (controller.signal.aborted) return;
+        out.writeHead(200, {
+          'Content-Type': 'application/x-ndjson; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store',
+          'X-Accel-Buffering': 'no',
+        });
+        out.flushHeaders();
+        const write = (frame: object) => {
+          if (!controller.signal.aborted && !out.destroyed && !out.writableEnded)
+            out.write(JSON.stringify(frame) + '\n');
+        };
+        try {
+          const value = await store.taskPlan(
+            target,
+            requestKey,
+            req.body,
+            opts.runner ?? runCodex,
+            controller.signal,
+            ({ type, text }) => write({ type, text }),
+          );
+          write({ type: 'result', value });
+        } catch (error) {
+          const message =
+            error instanceof Error &&
+            'statusCode' in error &&
+            (error.statusCode === 404 || error.statusCode === 409 || error.statusCode === 422)
+              ? error.message
+              : '기술이사와의 대화를 완료하지 못했습니다. 다시 시도해 주세요.';
+          write({ type: 'error', message });
+        } finally {
+          if (!out.destroyed && !out.writableEnded) out.end();
+        }
+        return;
+      }
+      return await store[action](
+        target,
+        requestKey,
         req.body,
         opts.runner ?? runCodex,
         controller.signal,
@@ -293,9 +340,14 @@ export function createOffice(opts: Options) {
       accountRequest = undefined;
     }
   };
-  app.post(api + '/projects/:id/domain-assist', (req, reply) => askDirector(req, reply, true));
+  app.post(api + '/projects/:id/task-plan', { bodyLimit: 3 * 1024 * 1024 }, (req, reply) =>
+    askDirector(req, reply, 'taskPlan'),
+  );
+  app.post(api + '/projects/:id/domain-assist', (req, reply) =>
+    askDirector(req, reply, 'domainAssist'),
+  );
   app.post(api + '/posts/:id/director', { bodyLimit: 3 * 1024 * 1024 }, (req, reply) =>
-    askDirector(req, reply, false),
+    askDirector(req, reply, 'director'),
   );
   app.post(api + '/ai/skill-run', { bodyLimit: 3 * 1024 * 1024 }, async (req, reply) => {
     if (demo) invalid('실제 업무에서만 스킬을 실행할 수 있습니다.');

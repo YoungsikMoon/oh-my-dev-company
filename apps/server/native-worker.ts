@@ -25,6 +25,7 @@ type Command = { database: string; id: string; key: string } & (
         | 'logout'
         | 'skill-run'
         | 'director'
+        | 'task-plan'
         | 'domain-assist'
         | 'director-setting'
         | 'chat-images'
@@ -54,6 +55,7 @@ async function dispatch(request: Request, signal?: AbortSignal) {
     (request.op === 'login' ||
       request.op === 'logout' ||
       request.op === 'skill-run' ||
+      request.op === 'task-plan' ||
       request.op === 'domain-assist' ||
       request.op === 'director') !== !!signal
   )
@@ -84,6 +86,7 @@ async function dispatch(request: Request, signal?: AbortSignal) {
       'logout',
       'skill-run',
       'director',
+      'task-plan',
       'domain-assist',
       'director-setting',
       'chat-images',
@@ -140,6 +143,10 @@ async function dispatch(request: Request, signal?: AbortSignal) {
   const store = new Store(database, false);
   try {
     switch (op) {
+      case 'task-plan':
+        return await store.taskPlan(id, key, body, runCodex, signal!, ({ type, text }) => {
+          if (!signal!.aborted) process.stdout.write(JSON.stringify({ type, text }) + '\n');
+        });
       case 'director':
         return await store.director(id, key, body, runCodex, signal!);
       case 'domain-assist':

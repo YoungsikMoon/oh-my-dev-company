@@ -51,6 +51,7 @@ export function useSourcePreview(
     const fixed = data?.project.sources ?? [];
     const conflicts = fixed.filter((path) => hidden?.has(path));
     return {
+      count: fixed.length,
       blocked: conflicts.length > 0,
       stamp: undefined,
       control: (
@@ -127,5 +128,11 @@ export function useSourcePreview(
         : '제목과 지시 내용을 입력하면 전송할 파일을 먼저 보여 드립니다.'}
     </div>
   );
-  return { blocked: !preview || !selected.length, stamp: preview?.stamp, excluded, control };
+  return {
+    count: preview ? selected.length : undefined,
+    blocked: !preview || !selected.length,
+    stamp: preview?.stamp,
+    excluded,
+    control,
+  };
 }

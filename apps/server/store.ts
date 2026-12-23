@@ -4,6 +4,8 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { dirname } from 'node:path';
 import { runSkill, reserveSkillRequest } from './skillRun.ts';
 import { director } from './director.ts';
+import { taskPlan } from './taskPlan.ts';
+import type { TaskPlanEvent } from '../../packages/contracts/taskPlan.ts';
 import { domainAssist } from './domainAssist.ts';
 import { chatImages, saveImages, claimImages } from './chatImages.ts';
 import { skillLocal } from './skillLocal.ts';
@@ -227,6 +229,25 @@ export class Store {
   }
   domainAssist(id: string, key: string, body: unknown, runner: Runner, signal: AbortSignal) {
     return domainAssist(this.db, id, key, body, runner, signal);
+  }
+  taskPlan(
+    projectId: string,
+    key: string,
+    body: unknown,
+    runner: Runner,
+    signal: AbortSignal,
+    emit: (event: TaskPlanEvent) => void,
+  ) {
+    return taskPlan(
+      this.db,
+      (work) => this.transaction(work),
+      projectId,
+      key,
+      body,
+      runner,
+      signal,
+      emit,
+    );
   }
   director(id: string, key: string, body: unknown, runner: Runner, signal: AbortSignal) {
     const post = this.detail(id);

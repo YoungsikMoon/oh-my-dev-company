@@ -45,7 +45,8 @@ import { Navigation, management, useView, type View } from './Navigation';
 import { activeBoards, byDomain } from './domainView';
 import { LocationPath } from './LocationPath';
 import { NewTask } from './NewTask';
-import { startForm, taskTargets } from './newTaskForm';
+import { taskTargets } from './newTaskForm';
+import { newDiscussion } from './taskPlanning';
 import {
   clearSubmitted,
   pendingTaskLabel,
@@ -554,10 +555,10 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
   function compose() {
     const selected =
       !view.panel && open ? (post ?? list.data?.items.find((item) => item.id === open)) : undefined;
-    const { projectId, boardId, scope: baseScope } = taskContext(project, board, selected);
-    const scope = domain && !boardId ? JSON.stringify([projectId, 'domain', domain]) : baseScope;
+    const { projectId } = taskContext(project, board, selected);
+    const scope = JSON.stringify([projectId, domain, board]);
     if (!forms[scope]) {
-      const initial = startForm(choices, projectId, boardId, domain);
+      const initial = newDiscussion(choices, projectId, board, domain);
       setForms((prev) => writeDraft(prev, scope, initial));
     }
     menu(false);
@@ -990,6 +991,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
       )}
       {writing && form && (
         <NewTask
+          key={writing}
           form={form}
           execution={conn.execution}
           projects={choices}

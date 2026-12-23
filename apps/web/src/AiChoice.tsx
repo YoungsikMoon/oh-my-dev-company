@@ -125,6 +125,8 @@ export function useAiChoice(
   const demo = execution === 'demo';
   return {
     live,
+    sharedFiles: data && instructionOnly(data.project) ? 0 : preview.count,
+    externalTools: lookups.length,
     mediaVersion:
       data?.project.enabled && data.project.autoSkills && data.project.skillAutomation?.media
         ? data.version

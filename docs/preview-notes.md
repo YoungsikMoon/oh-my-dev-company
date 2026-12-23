@@ -1,4 +1,4 @@
-# Oh My Dev Company v0.4.0-alpha.4
+# Oh My Dev Company v0.5.0-alpha.1
 
 **Windows x64 · 한국어 화면 · MIT**
 
@@ -6,15 +6,19 @@
 
 ## 한국어
 
-한 업무 안에서 AI 직원에게 일을 맡기고, 검토 과정과 변경 파일을 따라가며, 원본 브랜치에 반영할 내용을 직접 결정해 보세요. 대화에 이미지를 첨부하거나 기술이사에게 다음 업무의 초안을 요청할 수도 있습니다.
+**새 업무 지시**에 “설문 결과를 엑셀로 받고 싶어요”처럼 원하는 결과를 적어 보세요. AI 기술이사와 필요한 조건을 정하고, 완성된 지시문을 확인한 뒤 업무를 시작할 수 있습니다.
 
 ### 처음 사용한다면
 
-Windows x64용 ZIP 전체를 새 폴더에 풀고 **omdc.exe**를 실행하세요. 로그인 없이 가상 주문 프로젝트를 체험하려면 같은 폴더에서 `.\omdc.exe --demo`를 실행하세요. 모의 실행은 AI를 호출하거나 원본 코드를 변경하지 않습니다.
+**Assets**에서 `OMDC-0.5.0-alpha.1-windows-x64.zip`을 받으세요. 기존 앱을 닫고 ZIP 전체를 새 폴더에 풀어 **omdc.exe**를 실행하세요. 로그인 없이 가상 주문 프로젝트를 체험하려면 같은 폴더에서 `.\omdc.exe --demo`를 실행하세요. 모의 실행은 AI를 호출하거나 원본 코드를 변경하지 않습니다.
 
 ### 이번 버전의 변경 사항
 
-일부 Windows 환경에서 파일 경로를 확인하지 못해 Vitest 검사가 멈추던 문제를 수정했습니다. 기존 격리 권한을 유지하며 작업본 안에서만 파일을 확인합니다. 배포 전에는 예제 파일로 검사 도구가 작동하는지 먼저 확인합니다.
+1. **의논하기**를 누르면 기술이사가 결과에 영향을 줄 수 있는 모호한 부분을 질문합니다. 답변과 진행 상황이 실시간으로 표시되며 중간에 멈출 수 있습니다.
+2. **프롬프트 만들기**를 누르거나 “프롬프트 주세요”라고 입력하세요. 대화를 바탕으로 제목, 지시 내용, 완료 기준을 작성하고 채널과 실행 방식을 제안합니다.
+3. 초안을 직접 편집하거나 **더 의논하기**로 다듬으세요. 전송할 자료를 확인하고 **이대로 업무 지시**를 눌러야 업무가 등록됩니다.
+
+실제 의논에는 프로젝트별 기술이사 대화 허용이 필요합니다. 대화, 지침과 허용한 맥락이 OpenAI에 전달됩니다. 의논 중에는 프로젝트 파일을 보내지 않으며 이미지 전송은 요청마다 동의를 받습니다.
 
 ### 주요 기능
 
@@ -25,21 +29,25 @@ Windows x64용 ZIP 전체를 새 폴더에 풀고 **omdc.exe**를 실행하세�
 
 ### 사용 전 확인
 
-한 사람이 로컬 PC에서 사용하는 초기 버전입니다. 실행 파일은 코드 서명이 없어 Windows 경고가 표시될 수 있습니다. 실제 AI 기능에는 지원하는 Microsoft Store용 Codex와 로그인이 필요합니다. 전송 자료 및 계정 사용량에 관한 [안내](../SECURITY.md#know-what-leaves-the-pc)를 확인하세요. 서버는 이 PC에서만 사용하세요.
+한 사람이 로컬 PC에서 사용하는 알파 버전입니다. 실행 파일은 코드 서명이 없어 Windows 경고가 표시될 수 있습니다. 실제 AI 기능에는 지원하는 Microsoft Store용 Codex와 로그인이 필요합니다. 전송 자료 및 계정 사용량에 관한 [안내](../SECURITY.md#know-what-leaves-the-pc)를 확인하세요. 서버는 이 PC에서만 사용하세요.
 
 ## English
 
 **Windows x64 · Korean interface · MIT**
 
-Assign a software task to an AI team, follow the review in a workflow graph, inspect the files and decide whether to apply the changes to your local branch. You can attach an image to a question or ask the technical director to draft a follow-up.
+Describe the outcome you want, such as exporting survey responses to Excel. Discuss the details with the AI technical director and review the proposed task before work starts.
 
 ### Try it
 
-Extract the entire Windows x64 ZIP and run **omdc.exe**. For a simulated order project, run `.\omdc.exe --demo` from that folder. The demo needs no login, makes no AI calls and leaves the original code untouched.
+Close the previous app, extract the entire `OMDC-0.5.0-alpha.1-windows-x64.zip` archive into a new folder and run **omdc.exe**. For a simulated order project, run `.\omdc.exe --demo` from that folder. The demo needs no login, makes no AI calls and leaves the original code untouched.
 
 ### Changes in this release
 
-Fixed a Windows issue that stopped Vitest when the system denied a file path lookup. The fallback checks files only inside the isolated copy and keeps existing permissions intact. Windows release checks now test the tools on a sample file before running the full suite.
+1. Choose **의논하기** (discuss) to clarify decisions that could affect the result. Follow progress and replies as they arrive or stop a response.
+2. Select **프롬프트 만들기** (draft prompt) for a proposed title, instructions, acceptance criteria, channel and execution mode.
+3. Edit the draft or keep discussing it. Check the selected materials and click **이대로 업무 지시** (start this task) to create the task.
+
+Live planning requires director chat for the project. It sends the conversation, applicable rules and permitted context to OpenAI. Planning excludes project files. Images require consent per request.
 
 ### Highlights
 

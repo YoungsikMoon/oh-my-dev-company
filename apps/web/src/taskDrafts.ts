@@ -1,5 +1,5 @@
 import type { Post, Project } from '../../../packages/contracts/index.ts';
-import type { TaskForm } from './newTaskForm.ts';
+import type { TaskEditor } from './taskPlanning.ts';
 import { boardPath } from './domainView.ts';
 
 export function taskContext(
@@ -13,12 +13,12 @@ export function taskContext(
 }
 
 // Only the submitted version carries the request key. Editing replaces the whole entry.
-export type TaskDrafts = Record<string, { form: TaskForm; sentAs?: string }>;
+export type TaskDrafts = Record<string, { form: TaskEditor; sentAs?: string }>;
 
 export function writeDraft(
   drafts: TaskDrafts,
   scope: string,
-  form: TaskForm,
+  form: TaskEditor,
   sentAs?: string,
 ): TaskDrafts {
   return { ...drafts, [scope]: { form, sentAs } };

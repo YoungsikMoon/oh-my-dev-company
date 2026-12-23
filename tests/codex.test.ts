@@ -396,6 +396,93 @@ test('동일 턴의 최종 제출만 읽고 중복·역순 누적 사용량을 �
   assert.equal(f.closed(), true);
 });
 
+test('최종 답변 조각만 해당 스레드와 턴의 요청자에게 전달하며 업무 이벤트에는 남기지 않는다', async () => {
+  const start = (item: object) => ({ method: 'item/started', params: { ...ids, item } });
+  const delta = (text: string, extra: object = {}) => ({
+    method: 'item/agentMessage/delta',
+    params: { ...ids, itemId: final.id, delta: text, ...extra },
+  });
+  const f = fake({
+    start(id, send) {
+      send(
+        start({ ...final, id: 'notice', phase: 'commentary', text: '' }),
+        delta('private', { itemId: 'notice' }),
+        delta('private'),
+        start({ ...final, text: '' }),
+        delta('{"status":"'),
+        { id, result: { turn: { id: 'a' } } },
+        delta('private', { turnId: 'wrong' }),
+        delta('private', { threadId: 'wrong' }),
+        delta('private', { itemId: 'other' }),
+        { ...delta('private'), method: 'item/reasoning/textDelta' },
+        delta('완료"}'),
+        message(),
+        delta('private'),
+        end(),
+      );
+    },
+  });
+  const chunks: string[] = [];
+  const result = await f.client.runCodex({ ...f.input, onDelta: (s) => chunks.push(s) });
+  assert.deepEqual(chunks, ['{"status":"', '완료"}']);
+  assert.equal(result.text, final.text);
+  assert.deepEqual(f.events, [
+    { kind: 'thread', id: 't' },
+    { kind: 'turn', id: 'a' },
+  ]);
+});
+
+test('단계가 생략된 모델도 의논용 구조화 응답만 허용하고 일반 업무의 최종 확인은 유지한다', async () => {
+  for (const phase of [null, undefined]) {
+    const item = { ...final, phase };
+    const options: Overrides = {
+      start(id, send) {
+        send(
+          { id, result: { turn: { id: 'a' } } },
+          { method: 'item/started', params: { ...ids, item: { ...item, id: 'note', text: '' } } },
+          {
+            method: 'item/agentMessage/delta',
+            params: { ...ids, itemId: 'note', delta: 'private' },
+          },
+          message({ ...item, id: 'note', text: 'private' }),
+          { method: 'item/started', params: { ...ids, item: { ...item, text: '' } } },
+          {
+            method: 'item/agentMessage/delta',
+            params: { ...ids, itemId: item.id, delta: item.text },
+          },
+          message(item),
+          end(),
+        );
+      },
+    };
+    const plan = fake(options);
+    const chunks: string[] = [];
+    const result = await plan.client.runCodex({ ...plan.input, onDelta: (s) => chunks.push(s) });
+    assert.equal(result.text, item.text);
+    assert.deepEqual(chunks, [item.text]);
+    const normal = fake(options);
+    await assert.rejects(normal.client.runCodex(normal.input), /최종 제출/);
+  }
+});
+
+test('답변 조각만으로 업무 초안을 확정하지 않고 잘못된 조각은 거부한다', async () => {
+  for (const delta of [final.text, {}, '{' + '가'.repeat(128 * 1024)]) {
+    const f = fake({
+      start(id, send) {
+        send(
+          { id, result: { turn: { id: 'a' } } },
+          { method: 'item/started', params: { ...ids, item: { ...final, text: '' } } },
+          { method: 'item/agentMessage/delta', params: { ...ids, itemId: final.id, delta } },
+          end(),
+        );
+      },
+    });
+    const chunks: string[] = [];
+    await assert.rejects(f.client.runCodex({ ...f.input, onDelta: (s) => chunks.push(s) }));
+    assert.deepEqual(chunks, delta === final.text ? [final.text] : []);
+  }
+});
+
 test('턴 실패와 최종 제출 누락은 완료 메시지가 있어도 성공으로 간주하지 않는다', async () => {
   for (const frames of [[message(), end('failed')], [message(), end('interrupted')], [end()]]) {
     const f = fake({

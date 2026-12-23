@@ -7,7 +7,7 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    body::to_bytes,
+    body::{Body, to_bytes},
     extract::{Request, State},
     http::{HeaderMap, Method, StatusCode, Uri, header::*},
     response::{
@@ -133,7 +133,9 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
     }
     let size = if matches!(
         route.as_slice(),
-        ["ai", "skill-run" | "skill-frames"] | ["posts", _, "director" | "chat-images"]
+        ["ai", "skill-run" | "skill-frames"]
+            | ["posts", _, "director" | "chat-images"]
+            | ["projects", _, "task-plan"]
     ) {
         3 * 1024 * 1024
     } else if matches!(
@@ -162,6 +164,46 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
     {
         return Err(Error::new(422, "요청 번호가 올바르지 않습니다."));
+    }
+    if let ["projects", id, "task-plan"] = route.as_slice() {
+        query(&parts.uri, &[])?;
+        fields(
+            &data,
+            &[
+                "purpose",
+                "version",
+                "projectVersion",
+                "boardId",
+                "domainId",
+                "messages",
+                "images",
+                "shareImages",
+            ],
+        )?;
+        if !matches!(data["purpose"].as_str(), Some("discuss" | "draft"))
+            || !data["version"].is_u64()
+            || !data["projectVersion"].is_u64()
+            || data["messages"].as_array().is_none_or(Vec::is_empty)
+        {
+            return Err(Error::new(
+                422,
+                "기술이사에게 보낼 지시 내용을 확인해 주세요.",
+            ));
+        }
+        let mut frames = bridge::task_plan(office, id, key, data)?;
+        let stream = async_stream::stream! {
+            while let Some(frame) = frames.recv().await {
+                yield Ok::<_, Infallible>(format!("{frame}\n"));
+            }
+        };
+        return Ok((
+            [
+                ("content-type", "application/x-ndjson; charset=utf-8"),
+                ("x-accel-buffering", "no"),
+            ],
+            Body::from_stream(stream),
+        )
+            .into_response());
     }
     let value = post(&office, &route, key.to_owned(), data).await?;
     let notice = match route.as_slice() {
@@ -583,6 +625,123 @@ async fn events(office: Arc<Office>, mut after: i64) -> Result<Response> {
         ),
     )
         .into_response())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn task_plan_checks_session_scope_and_limits_before_starting() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (_stop, done) = tokio::sync::watch::channel(false);
+    let mut office = crate::runtime::test_office(
+        temp.path().to_owned(),
+        temp.path().join("unused.sqlite"),
+        rusqlite::Connection::open_in_memory()?,
+        true,
+        done,
+    );
+    let post = |path: &str, data: Value| {
+        Request::post(path)
+            .header(HOST, "127.0.0.1:3426")
+            .header(COOKIE, "office=fixture")
+            .header(ORIGIN, "http://127.0.0.1:3426")
+            .header("x-office-client", "board")
+            .header("idempotency-key", "plan-check")
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(data.to_string()))
+            .unwrap()
+    };
+    let path = "/api/v1/projects/project/task-plan";
+    let data = json!({"purpose":"discuss", "version":1, "projectVersion":1,
+        "messages":[{"role":"user","text":"확인해 주세요."}]});
+    let mut anonymous = post(path, data.clone());
+    anonymous.headers_mut().remove(COOKIE);
+    let mut cross = post(path, data.clone());
+    cross
+        .headers_mut()
+        .insert(ORIGIN, "https://example.org".parse().unwrap());
+    let mut unkeyed = post(path, data.clone());
+    unkeyed.headers_mut().remove("idempotency-key");
+    let mut image = data.clone();
+    image["images"] = json!(["x".repeat(50000)]);
+    for (request, code) in [
+        (anonymous, 401),
+        (cross, 403),
+        (unkeyed, 422),
+        (post(path, json!({"purpose":"run"})), 422),
+        (post(&format!("{path}?other=1"), data.clone()), 422),
+        (post(path, json!({"images":["x".repeat(3*1024*1024)]})), 413),
+        (post(path, image), 403), // valid envelope, but demo mode forbids AI
+    ] {
+        assert_eq!(
+            dispatch(office.clone(), request).await.unwrap_err().status,
+            code
+        );
+    }
+    Arc::get_mut(&mut office).unwrap().demo = false;
+    // Holding the lock forces a safe worker conflict without starting Codex.
+    let _guard = office.account.read().await;
+    let res = handle(State(office.clone()), post(path, data)).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        res.headers()[CONTENT_TYPE],
+        "application/x-ndjson; charset=utf-8"
+    );
+    assert_eq!(res.headers()[CACHE_CONTROL], "no-store");
+    let bytes = to_bytes(res.into_body(), 4096).await.unwrap();
+    assert!(bytes.ends_with(b"\n"));
+    assert_eq!(serde_json::from_slice::<Value>(&bytes)?["type"], "error");
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn planning_runs_the_real_worker_without_starting_a_job_or_sharing_data() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("office.sqlite");
+    let db = crate::db::open(&path, true)?;
+    let cursor = queries::cursor(&db)?;
+    let profile = queries::ai(&db, "p-demo")?;
+    assert_ne!(profile["project"]["directorEnabled"], true);
+    let version: i64 = db.query_row("SELECT version FROM projects WHERE id='p-demo'", [], |r| {
+        r.get(0)
+    })?;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    let (_stop, done) = tokio::sync::watch::channel(false);
+    let office = crate::runtime::test_office(root.to_owned(), path, db, false, done);
+    let mut notices = office.changes.subscribe();
+    let req = Request::post("/api/v1/projects/p-demo/task-plan")
+        .header(HOST, &office.host)
+        .header(COOKIE, &office.cookie)
+        .header(ORIGIN, format!("http://{}", office.host))
+        .header("x-office-client", "board")
+        .header("idempotency-key", "plan-disabled")
+        .header(CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "purpose":"discuss","version":profile["version"],"projectVersion":version,
+                "messages":[{"role":"user","text":"주문 검색을 개선하고 싶어요."}]
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let res = handle(State(office.clone()), req).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let data = to_bytes(res.into_body(), 4096).await.unwrap();
+    let records = std::str::from_utf8(&data)
+        .unwrap()
+        .lines()
+        .map(serde_json::from_str::<Value>)
+        .collect::<serde_json::Result<Vec<_>>>()?;
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["type"], "status");
+    assert_eq!(records[1]["type"], "error");
+    assert!(records[1]["message"].as_str().unwrap().contains("기술이사"));
+    assert!(notices.try_recv().is_err());
+    assert_eq!(office.sql(|db| queries::cursor(db)).await?, cursor);
+    Ok(())
 }
 
 #[cfg(test)]

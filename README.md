@@ -22,7 +22,7 @@ The conversation on the right shows who the AI technical director assigned, what
 
 ## Run on Windows
 
-1. Download **OMDC-0.4.0-alpha.4-windows-x64.zip** under [Releases](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest). Use the matching `.sha256` file to verify the archive. This preview is unsigned and Windows may display a warning.
+1. Download **OMDC-0.5.0-alpha.1-windows-x64.zip** under [Releases](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest). Use the matching `.sha256` file to verify the archive. This preview is unsigned and Windows may display a warning.
 2. Extract the **entire ZIP** to a new local folder and double-click **omdc.exe**. Keep its companion files together. The ZIP includes Node.js. You need [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), Git for development and a compatible Microsoft Store Codex app for live AI work.
 3. For a simulated workspace without sign-in, run `.\omdc.exe --demo` from that folder. [See the demo screens](docs/tour.md).
 
@@ -74,7 +74,7 @@ Allow time for the first npm and Cargo downloads. The first local check may repo
 1. Open the **exact local address printed in the terminal**. The demo chooses a temporary port. [See the first screen](docs/images/board-before.jpg).
 2. Select **주문 목록 검색 조건 유지** (keep order list filters). In **대화** (conversation), click the branch icon beside a message to inspect its **업무 흐름** (workflow).
 3. Check **결과물** (artifacts), **코드 변경** (changes) and **최종 보고** (final report). To try another round, use **추가 지시** (follow up) on the latest report.
-4. To try your own example, choose **새 업무 지시** (new task), enter a title and instructions, then choose **모의 실행 시작** (start simulation). If you register a folder, use the temporary `project` path printed at startup.
+4. Choose **새 업무 지시** (new task), describe the outcome, and select **의논하기** (discuss). Answer the sample question, select **프롬프트 만들기** (draft prompt), then **모의 실행 시작** (start simulation). This offline walkthrough uses a scripted reply. If you register a folder, use the temporary `project` path printed at startup.
 5. Press Ctrl+C in PowerShell to stop the demo and remove its data under `.runtime/qa-*/`.
 
 ## Use a real project
@@ -98,7 +98,11 @@ Open [the local board](http://127.0.0.1:3426/board). For the desktop window, sto
 1. In **전역 설정 → AI 연동** (global settings → AI connection), review **외부로 보내는 정보** (outbound data). Choose **ChatGPT로 로그인** (sign in), authenticate in your browser and return to the app. The app checks the account and available models. Account changes and sign-out apply across projects.
 2. Select **프로젝트 → ＋ 추가** (add project), choose a small local folder, verify its path and pick channels. In **조직도** (organization), you can rename the fictional team members. Use **AI 직원 관리** (AI staff) to review roles, models and access.
 3. Under **처음 시작하기 → 업무 자료와 전송 허용** (getting started → materials and permission), choose **파일 선택** and pick one non-sensitive document such as a sample README. Allow sharing for this project and choose **프로젝트 AI 설정 저장**. The selection persists until you remove it. You can analyze a manually selected document without Git.
-4. Try “List the setup steps in this README and flag any missing prerequisites.” Review the scope and choose **Codex 분석 시작** (start analysis). Open the final report and verify the cited lines.
+4. Try “List the setup steps in this README and flag any missing prerequisites.” Select **의논하기** (discuss) for a planning conversation with the AI director or **직접 작성** to write the task yourself. Review the scope before choosing **이대로 업무 지시** (start this task). Open the final report and verify the cited lines.
+
+### Plan before starting work
+
+Describe the outcome in **새 업무 지시**. The director can ask about important decisions and suggest answers. Watch progress and replies as they arrive. Press **프롬프트 만들기** or ask for a prompt in chat. Edit the proposed title and instructions, check the channel, scope and files, or choose **더 의논하기** to continue. Only the final start button creates a task. Copy any draft you need before restarting the app. A planning image is shared for one request and must be attached again if needed during execution.
 
 ### Conversation and follow-ups
 

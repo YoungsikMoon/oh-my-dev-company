@@ -1,0 +1,272 @@
+import { workflows, type Board, type Project } from '../../../packages/contracts/index.ts';
+import {
+  taskPlanLimits as limits,
+  type TaskPlanRequest,
+  type TaskPlanEvent,
+  type TaskPlanResult,
+} from '../../../packages/contracts/taskPlan.ts';
+import { activeBoards, domainOf } from './domainView.ts';
+import { startForm, type TaskForm } from './newTaskForm.ts';
+
+export type Discussion = {
+  messages: TaskPlanRequest['messages'];
+  input: string;
+  options: string[];
+  domainId?: string;
+  boardId?: string;
+  view?: 'draft' | 'manual';
+  hasDraft?: boolean;
+  draftTurns?: number[];
+};
+export type TaskEditor = TaskForm & { discussion?: Discussion };
+
+export function newDiscussion(
+  projects: Project[],
+  projectId?: string,
+  boardId?: string,
+  domainId?: string,
+): TaskEditor {
+  const form = startForm(projects, projectId, boardId, domainId);
+  const project = projects.find((p) => p.id === form.projectId);
+  const domain = domainId || domainOf(project, boardId)?.id;
+  // Do not silently replace a channel that was archived while the window was opening.
+  const pin = boardId && !form.boardId ? boardId : undefined;
+  return {
+    ...form,
+    discussion: { messages: [], input: '', options: [], domainId: domain, boardId: pin },
+  };
+}
+export function promptText(form: TaskForm) {
+  return [
+    form.title.trim(),
+    form.instruction.trim(),
+    form.criteria.trim() && '완료 기준\n' + form.criteria.trim(),
+    form.restrictions.trim() && '제한 사항\n' + form.restrictions.trim(),
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+export function planMessages(d: Discussion, input: string) {
+  const messages = [...d.messages];
+  if (input.trim()) messages.push({ role: 'user', text: input.trim() });
+  if (!messages.length || messages[0].role !== 'user')
+    throw Error('원하는 업무를 먼저 적어 주세요.');
+  if (
+    messages.length > limits.messages ||
+    messages.some((m) => m.text.length > limits[m.role]) ||
+    messages.reduce((n, m) => n + m.text.length, 0) > limits.total
+  )
+    throw Error('대화 길이 한도에 도달했습니다. 필요한 내용을 복사한 뒤 새로 시작해 주세요.');
+  return messages;
+}
+export function acceptPlan(
+  form: TaskEditor,
+  project: Project,
+  messages: Discussion['messages'],
+  result: TaskPlanResult,
+): TaskEditor {
+  const d = form.discussion!;
+  const next: Discussion = {
+    ...d,
+    messages: [...messages, { role: 'director', text: result.text }],
+    input: '',
+    options: result.options,
+    hasDraft: false,
+  };
+  if (result.kind !== 'draft') return { ...form, discussion: next };
+  const draft = result.draft!;
+  if (
+    !activeBoards(project).some(
+      (b) =>
+        b.id === draft.boardId &&
+        (!d.domainId || b.domainId === d.domainId) &&
+        (!d.boardId || b.id === d.boardId),
+    )
+  )
+    throw Error('추천한 채널을 사용할 수 없습니다. 등록 위치를 다시 확인해 주세요.');
+  return { ...form, ...draft, discussion: { ...next, view: 'draft', hasDraft: true } };
+}
+export function resumeDiscussion(form: TaskEditor): TaskEditor {
+  const d = form.discussion!;
+  if (d.view !== 'draft')
+    return { ...form, discussion: { ...d, input: form.instruction, view: undefined } };
+  // Keep the reviewed, possibly edited prompt in the next turn. Replace it on repeated visits.
+  const messages = [...d.messages];
+  messages[messages.length - 1] = {
+    role: 'director',
+    text: [
+      '검토 중인 업무 초안',
+      workflows[form.workflow],
+      form.mode === 'development' ? '개발·검증' : '분석·설계',
+      promptText(form),
+    ].join('\n'),
+  };
+  const draftTurns = [...new Set([...(d.draftTurns ?? []), messages.length - 1])];
+  return { ...form, discussion: { ...d, messages, draftTurns, options: [], view: undefined } };
+}
+
+function validText(v: unknown, max: number, empty = false): v is string {
+  return (
+    typeof v === 'string' && v.length <= max && (empty || !!v.trim()) && !/[\0\p{Cs}]/u.test(v)
+  );
+}
+function parseResult(value: unknown): TaskPlanResult {
+  const r = value as TaskPlanResult;
+  if (
+    r &&
+    ['question', 'answer', 'draft'].includes(r.kind) &&
+    validText(r.text, limits.text) &&
+    Array.isArray(r.options) &&
+    r.options.length <= limits.options &&
+    r.options.every((o) => validText(o, limits.option))
+  ) {
+    const d = r.draft;
+    if (r.kind !== 'draft' && !d) return { kind: r.kind, text: r.text, options: r.options };
+    if (
+      r.kind === 'draft' &&
+      d &&
+      validText(d.title, limits.title) &&
+      validText(d.instruction, limits.instruction) &&
+      validText(d.criteria, limits.criteria, true) &&
+      validText(d.restrictions, limits.restrictions, true) &&
+      validText(d.boardId, 180) &&
+      Object.hasOwn(workflows, d.workflow) &&
+      (d.mode === 'analysis' || d.mode === 'development')
+    ) {
+      const { title, instruction, criteria, restrictions, workflow, mode, boardId } = d;
+      return {
+        kind: r.kind,
+        text: r.text,
+        options: [],
+        draft: { title, instruction, criteria, restrictions, workflow, mode, boardId },
+      };
+    }
+  }
+  throw Error('업무 초안의 형식을 확인할 수 없습니다. 다시 의논해 주세요.');
+}
+export async function readPlanStream(
+  response: Response,
+  progress: (e: TaskPlanEvent) => void,
+): Promise<TaskPlanResult> {
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw Error(
+      validText(error?.message, 500)
+        ? error.message
+        : '기술이사 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+    );
+  }
+  const invalid = '기술이사의 응답이 완성되지 않았습니다. 다시 시도해 주세요.';
+  if (
+    !response.body ||
+    !/^application\/x-ndjson(?:;|$)/i.test(response.headers.get('content-type') ?? '')
+  )
+    throw Error(invalid);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let buffer = '',
+    bytes = 0,
+    length = 0,
+    complete = false;
+  let result: TaskPlanResult | undefined;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) {
+        complete = true;
+        break;
+      }
+      bytes += chunk.value.byteLength;
+      if (bytes > 512 * 1024) throw Error(invalid);
+      buffer += decoder.decode(chunk.value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        if (result) throw Error(invalid);
+        let event;
+        try {
+          event = JSON.parse(line);
+        } catch {
+          throw Error(invalid);
+        }
+        if (event?.type === 'error')
+          throw Error(validText(event.message, 500) ? event.message : invalid);
+        if (event?.type === 'result') {
+          result = parseResult(event.value);
+          continue;
+        }
+        if (event?.type === 'status' && validText(event.text, 500))
+          progress({ type: 'status', text: event.text });
+        else if (
+          event?.type === 'delta' &&
+          validText(event.text, 6000, true) &&
+          (length += event.text.length) <= 6000
+        )
+          progress({ type: 'delta', text: event.text });
+        else throw Error(invalid);
+      }
+    }
+    if (!result || (buffer + decoder.decode()).trim()) throw Error(invalid);
+    return result;
+  } finally {
+    if (!complete) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+export async function askPlanner(
+  projectId: string,
+  body: TaskPlanRequest,
+  signal: AbortSignal,
+  progress: (e: TaskPlanEvent) => void,
+) {
+  const response = await fetch('/api/v1/projects/' + encodeURIComponent(projectId) + '/task-plan', {
+    method: 'POST',
+    cache: 'no-store',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(170000)]),
+    headers: {
+      'X-Office-Client': 'board',
+      'Idempotency-Key': crypto.randomUUID(),
+      'Content-Type': 'application/json',
+      Accept: 'application/x-ndjson',
+    },
+    body: JSON.stringify(body),
+  });
+  return readPlanStream(response, progress);
+}
+
+// Offline walkthrough. Never contact a provider or pretend that a model reviewed the task.
+export function demoPlan(req: TaskPlanRequest, boards: Board[]): TaskPlanResult {
+  if (req.purpose === 'discuss' && !req.messages.some((m) => m.role === 'director'))
+    return {
+      kind: 'question',
+      text: '이 업무에서 어떤 결과를 원하시나요?',
+      options: ['원인과 개선안만 정리해 주세요.', '수정한 뒤 검증 결과도 알려 주세요.'],
+    };
+  if (req.purpose === 'discuss')
+    return {
+      kind: 'answer',
+      text: '요청에 답변을 반영했습니다. 더 의논하거나 프롬프트를 만들어 검토하세요.',
+      options: [],
+    };
+  const input = req.messages.filter((m) => m.role === 'user').map((m) => m.text);
+  const instruction = input.join('\n\n');
+  if (instruction.length > limits.instruction)
+    throw Error('데모에서는 지시 내용을 3,000자 이내로 줄여 주세요.');
+  const board = boards.find((b) => !req.boardId || req.boardId === b.id);
+  if (!board) throw Error('채널을 선택해 주세요.');
+  return {
+    kind: 'draft',
+    text: '모의 업무 초안입니다.',
+    options: [],
+    draft: {
+      title: input[0].split('\n')[0].slice(0, 80),
+      instruction,
+      criteria: '요청한 내용을 반영하고 결과를 보고합니다.',
+      restrictions: '원본에 반영하지 않습니다.',
+      boardId: board.id,
+      mode: 'analysis',
+      workflow: board.workflow,
+    },
+  };
+}

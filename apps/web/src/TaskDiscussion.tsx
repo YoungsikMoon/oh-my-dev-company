@@ -1,0 +1,522 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowUp, ChevronDown, FilePenLine, LoaderCircle, RotateCcw, Square } from 'lucide-react';
+import { type Project } from '../../../packages/contracts/index.ts';
+import { type AiSettingsData } from '../../../packages/contracts/ai.ts';
+import {
+  taskPlanLimits,
+  type TaskPlanRequest,
+  type TaskPlanEvent,
+} from '../../../packages/contracts/taskPlan.ts';
+import { api, client, explain } from './api';
+import { useChatImages } from './ChatImages';
+import { channelGroups, channelLabel, byDomain } from './domainView';
+import { taskTargets, startForm } from './newTaskForm';
+import {
+  acceptPlan,
+  askPlanner,
+  demoPlan,
+  newDiscussion,
+  planMessages,
+  type TaskEditor,
+} from './taskPlanning';
+import type { Execution } from './execution';
+
+function Waiting({ text }: { text: string }) {
+  const [seconds, update] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const t = setInterval(() => update(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div className="plan-status">
+      <LoaderCircle size={14} aria-hidden="true" />
+      <span role="status">{text}</span>
+      <time>{seconds}초</time>
+    </div>
+  );
+}
+
+export function TaskDiscussion({
+  form,
+  edit,
+  projects,
+  execution,
+  blocked,
+}: {
+  form: TaskEditor;
+  edit: (next: TaskEditor) => void;
+  projects: Project[];
+  execution: Execution;
+  blocked: boolean;
+}) {
+  const d = form.discussion!;
+  const demo = execution === 'demo';
+  const targets = taskTargets(projects);
+  const { project, boards = [] } = targets.find((t) => t.project.id === form.projectId) ?? {};
+  const candidates = boards.filter(
+    (b) => (!d.domainId || b.domainId === d.domainId) && (!d.boardId || b.id === d.boardId),
+  );
+  const chosen =
+    project && d.boardId && candidates[0]
+      ? channelLabel(project, candidates[0])
+      : byDomain(project, d.domainId)?.name;
+  const path = '/projects/' + encodeURIComponent(form.projectId);
+  const query = useQuery({
+    queryKey: ['ai', form.projectId],
+    enabled: execution === 'codex' && !!project,
+    queryFn: ({ signal }) => api<AiSettingsData>(path + '/ai', { signal }),
+    staleTime: 0,
+  });
+  const settings = query.data;
+  const enabled = settings?.project.directorEnabled;
+  const hasChat = d.messages.length > 0;
+  const [choosing, choose] = useState(false);
+  const [resetting, reset] = useState(false);
+  const [pending, setPending] = useState<'ask' | 'enable'>();
+  const [error, fail] = useState('');
+  const [stage, showStage] = useState('');
+  const [partial, stream] = useState('');
+  const [images, attach] = useState<string[]>([]);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const timeline = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const active = useRef<AbortController | null>(null);
+  const locked = !!pending || blocked;
+  const media = useChatImages(images, attach, editor, locked || !project);
+  const disabled = locked || media.reading;
+  const hasImages = !!images.length;
+  const input = d.input.trim();
+  const canPick = !disabled && !hasChat && !hasImages;
+  function setupMessage() {
+    if (!project) return '프로젝트를 선택해 주세요.';
+    if (!candidates.length) return '현재 위치를 사용할 수 없습니다. 새 위치를 선택해 주세요.';
+    if (demo) return '';
+    if (execution !== 'codex') return '앱에 다시 연결한 뒤 시도해 주세요.';
+    if (query.isError) return 'AI 설정을 불러오지 못했습니다.';
+    if (!settings) return 'AI 설정을 확인하고 있습니다.';
+    if (!enabled)
+      return '기술이사 대화를 켜면 이 프로젝트에서 의논할 때마다 대화와 업무 규칙을 OpenAI로 보냅니다.';
+    if (!settings.connection?.ready || settings.connection.login !== 'chatgpt')
+      return '전역 설정의 AI 연동에서 ChatGPT에 로그인해 주세요.';
+    if (!project.members.some((m) => m.active && m.role === 'lead'))
+      return '프로젝트에 기술이사를 배정해 주세요.';
+    return '';
+  }
+  const notReady = setupMessage();
+  const available =
+    !resetting &&
+    !disabled &&
+    !notReady &&
+    (demo || !query.isFetching) &&
+    (!hasImages || media.agreed);
+  useLayoutEffect(
+    () => () => {
+      active.current?.abort();
+      active.current = null;
+    },
+    [form.projectId],
+  );
+  useLayoutEffect(() => {
+    const box = timeline.current;
+    if (box && follow.current) box.scrollTop = box.scrollHeight;
+  }, [partial, stage, d.messages, pending, error]);
+  useEffect(() => {
+    if (!pending && !choosing) editor.current?.focus({ preventScroll: true });
+  }, [pending, choosing]);
+  function setInput(value: string) {
+    edit({ ...form, discussion: { ...d, input: value } });
+    fail('');
+  }
+  function changeLocation(id: string, board?: string, domain?: string) {
+    if (!canPick) return;
+    const next = newDiscussion(projects, id, board, domain);
+    edit({
+      ...next,
+      omitted: form.omitted,
+      discussion: { ...next.discussion!, input: d.input, boardId: board },
+    });
+    fail('');
+    choose(false);
+  }
+  async function perform(
+    kind: 'ask' | 'enable',
+    run: (controller: AbortController) => Promise<void>,
+  ) {
+    if (active.current || disabled) return;
+    const job = new AbortController();
+    active.current = job;
+    setPending(kind);
+    fail('');
+    stream('');
+    showStage('기술이사 연결 중');
+    follow.current = true;
+    try {
+      await run(job);
+    } catch (e) {
+      if (!job.signal.aborted) {
+        fail(
+          e instanceof Error && e.name === 'TimeoutError'
+            ? '응답 시간이 길어 중단했습니다. 입력 내용을 확인하고 다시 보내세요.'
+            : e instanceof Error && e.name === 'Error'
+              ? e.message
+              : explain(e),
+        );
+        if (!demo) void query.refetch();
+      }
+    } finally {
+      if (active.current === job) {
+        active.current = null;
+        setPending(undefined);
+        stream('');
+        showStage('');
+      }
+    }
+  }
+  function enable() {
+    if (!settings || enabled) return;
+    void perform('enable', async (job) => {
+      await api(path + '/director-setting', {
+        signal: job.signal,
+        key: crypto.randomUUID(),
+        body: { version: settings.version, enabled: true },
+        timeoutMs: 30000,
+      });
+      await client.invalidateQueries({ queryKey: ['ai'] });
+    });
+  }
+  function ask(purpose: TaskPlanRequest['purpose']) {
+    if (!available || !project || (!input && (!hasChat || purpose === 'discuss'))) return;
+    void perform('ask', async (job) => {
+      const messages = planMessages(d, input);
+      const request: TaskPlanRequest = {
+        purpose,
+        projectVersion: project.version,
+        version: settings?.version ?? 0,
+        messages,
+        ...(d.boardId ? { boardId: d.boardId } : d.domainId ? { domainId: d.domainId } : {}),
+        ...(hasImages ? { images, shareImages: true } : {}),
+      };
+      function progress(event: TaskPlanEvent) {
+        if (active.current !== job || job.signal.aborted) return;
+        if (event.type === 'delta') stream((text) => text + event.text);
+        else showStage(event.text);
+      }
+      const result = demo
+        ? demoPlan(request, candidates)
+        : await askPlanner(project.id, request, job.signal, progress);
+      if (job.signal.aborted || active.current !== job) return;
+      const next = acceptPlan(form, project, messages, result);
+      attach([]);
+      media.reset();
+      edit(next);
+    });
+  }
+  function stop() {
+    active.current?.abort();
+    active.current = null;
+    setPending(undefined);
+    stream('');
+    showStage('');
+    fail('응답을 중지했습니다. 업무는 시작되지 않았습니다.');
+  }
+  function manual() {
+    const next = startForm(projects, form.projectId, form.boardId || undefined, d.domainId);
+    edit({
+      ...next,
+      title: form.title,
+      criteria: form.criteria,
+      restrictions: form.restrictions,
+      omitted: form.omitted,
+      instruction: d.input,
+      discussion: { ...d, view: 'manual' },
+    });
+  }
+  const lead = project?.members.find((m) => m.role === 'lead' && m.active)?.name;
+  const choosingTarget = choosing || !project || !candidates.length;
+  return (
+    <div className="plan-body">
+      <div className="plan-bar">
+        <button
+          type="button"
+          className="plan-place"
+          aria-label={['업무 위치 변경', project?.name, chosen].filter(Boolean).join(' · ')}
+          aria-expanded={choosingTarget}
+          disabled={!canPick}
+          onClick={() => choose(!choosing)}
+        >
+          {project && <i style={{ background: project.color }} />}
+          <span>
+            {project?.name ?? '프로젝트 선택'}
+            {chosen && ' / ' + chosen}
+          </span>
+          {canPick && <ChevronDown size={14} />}
+        </button>
+        {hasChat && !resetting && (
+          <button
+            type="button"
+            className="plan-small"
+            disabled={disabled}
+            onClick={() => reset(true)}
+          >
+            <RotateCcw size={14} />
+            새로 시작
+          </button>
+        )}
+        {!hasChat && project && <span>{d.boardId ? '채널 지정' : '채널 자동 선택'}</span>}
+      </div>
+      {choosingTarget && canPick && (
+        <div className="plan-select">
+          <label>
+            프로젝트
+            <select value={project?.id ?? ''} onChange={(e) => changeLocation(e.target.value)}>
+              {!project && (
+                <option value="" disabled>
+                  프로젝트 선택
+                </option>
+              )}
+              {targets.map((t) => (
+                <option value={t.project.id} key={t.project.id}>
+                  {t.project.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {project && (
+            <label>
+              업무 위치
+              <select
+                value={d.boardId ? 'b' + d.boardId : d.domainId ? 'd' + d.domainId : ''}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  changeLocation(
+                    project.id,
+                    v.startsWith('b') ? v.slice(1) : undefined,
+                    v.startsWith('d') ? v.slice(1) : undefined,
+                  );
+                }}
+              >
+                <option value="">기술이사가 자동 선택</option>
+                {channelGroups(project)
+                  .filter((g) => g.boards.length)
+                  .map((g) => (
+                    <optgroup key={g.domain?.id ?? ''} label={g.domain?.name ?? '공통 채널'}>
+                      {g.domain && (
+                        <option value={'d' + g.domain.id}>{g.domain.name} / 채널 자동 선택</option>
+                      )}
+                      {g.boards.map((b) => (
+                        <option value={'b' + b.id} key={b.id}>
+                          {channelLabel(project, b)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+      {resetting && (
+        <div className="plan-reset">
+          이 대화와 초안을 지울까요?
+          <button type="button" className="plain" onClick={() => reset(false)}>
+            취소
+          </button>
+          <button
+            type="button"
+            className="outline"
+            disabled={disabled}
+            onClick={() => {
+              edit(newDiscussion(projects, form.projectId, d.boardId, d.domainId));
+              reset(false);
+              fail('');
+              attach([]);
+              media.reset();
+            }}
+          >
+            지우기
+          </button>
+        </div>
+      )}
+      {(hasChat || pending === 'ask') && (
+        <div
+          className="plan-log"
+          ref={timeline}
+          role="log"
+          aria-label="업무 의논 내역"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 45;
+          }}
+        >
+          {d.messages.map((m, i) => (
+            <div className={'plan-' + m.role} key={i}>
+              {m.role === 'director' && <strong>{lead ? lead + ' · ' : ''}기술이사</strong>}
+              {d.draftTurns?.includes(i) ? (
+                <details className="plan-old-draft">
+                  <summary>검토한 프롬프트 보기</summary>
+                  {m.text}
+                </details>
+              ) : (
+                <div>{m.text}</div>
+              )}
+            </div>
+          ))}
+          {pending === 'ask' && (
+            <>
+              <div className="plan-user">
+                <div>{input || '지금까지 의논한 내용으로 프롬프트를 만들어 주세요.'}</div>
+              </div>
+              {!!partial && (
+                <div className="plan-director">
+                  <strong>기술이사</strong>
+                  <div>{partial}</div>
+                </div>
+              )}
+            </>
+          )}
+          {!pending && d.options.length > 0 && (
+            <div className="plan-options" aria-label="답변 예시">
+              {d.options.map((o, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  disabled={disabled || input.length + o.length + 1 > taskPlanLimits.user}
+                  onClick={() => {
+                    setInput([input, o].filter(Boolean).join('\n'));
+                    editor.current?.focus();
+                  }}
+                >
+                  {o}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {pending === 'ask' && <Waiting text={stage} />}
+      {error && (
+        <div role="alert" className="plan-error">
+          {error}
+        </div>
+      )}
+      {notReady && project && (
+        <div className="plan-reason" role="status">
+          {notReady}
+          {query.isError ? (
+            <button className="link" onClick={() => void query.refetch()}>
+              다시 불러오기
+            </button>
+          ) : (
+            !demo &&
+            settings &&
+            !enabled && (
+              <button
+                type="button"
+                className="link"
+                disabled={disabled || query.isFetching}
+                onClick={enable}
+              >
+                {pending === 'enable' ? '설정 중' : '기술이사 대화 켜기'}
+              </button>
+            )
+          )}
+        </div>
+      )}
+      <div className="plan-write" data-dragging={media.dragging} {...(!demo && media.events)}>
+        <label htmlFor="plan-text">{hasChat ? '답변 또는 추가 요청' : '어떤 일을 맡길까요?'}</label>
+        <textarea
+          ref={editor}
+          id="plan-text"
+          value={d.input}
+          disabled={!!pending}
+          autoFocus
+          rows={hasChat ? 2 : 4}
+          maxLength={taskPlanLimits.user}
+          placeholder={
+            hasChat
+              ? '답변을 적거나 “프롬프트 주세요”라고 입력하세요.'
+              : '예를 들어, 설문 결과를 엑셀로 받고 싶어요.'
+          }
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              e.key === 'Enter' &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229
+            ) {
+              e.preventDefault();
+              if (!e.repeat) ask('discuss');
+            }
+          }}
+        />
+        {!demo && media.preview}
+        {hasImages && media.consent}
+        <div className="plan-tools">
+          {!demo && media.picker}
+          {!hasChat && !pending && (
+            <button
+              className="plan-small"
+              type="button"
+              disabled={disabled || !project || hasImages}
+              onClick={manual}
+            >
+              직접 작성
+            </button>
+          )}
+          <span className="plan-spacer" />
+          {pending === 'ask' ? (
+            <button type="button" className="outline" onClick={stop}>
+              <Square size={13} />
+              응답 중지
+            </button>
+          ) : (
+            <>
+              {hasChat && (
+                <button
+                  type="button"
+                  className="outline"
+                  disabled={!available}
+                  onClick={() => {
+                    if (d.hasDraft && !input && !hasImages)
+                      edit({ ...form, discussion: { ...d, view: 'draft' } });
+                    else ask('draft');
+                  }}
+                >
+                  <FilePenLine size={15} />
+                  {d.hasDraft && !input && !hasImages ? '초안 보기' : '프롬프트 만들기'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="primary"
+                disabled={!available || !input}
+                onClick={() => ask('discuss')}
+              >
+                <ArrowUp size={16} />
+                {hasChat ? '보내기' : '의논하기'}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="plan-note">
+        {demo ? (
+          <span>모의 대화입니다. AI 연결과 자료 전송 없이 연습합니다.</span>
+        ) : (
+          <>
+            <span>초안을 확인한 뒤에만 업무가 시작됩니다.</span>
+            <details>
+              <summary>OpenAI 전송 안내</summary>
+              대화할 때마다 이 대화와 프로젝트 이름·규칙, 허용한 채널 및 도메인 정보를 보냅니다.
+              계정 사용량이 발생합니다. 프로젝트 파일은 보내지 않습니다. 이미지는 동의한 이번
+              대화에만 사용합니다.
+            </details>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

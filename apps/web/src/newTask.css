@@ -44,30 +44,362 @@
   accent-color: var(--accent);
 }
 
-.new-task-target {
-  flex: 1;
+.task-dialog .MuiDialog-paper.MuiPaper-root {
+  width: min(670px, calc(100% - 36px));
+  max-width: 670px;
+  max-height: calc(100dvh - 44px);
+  background: var(--surface);
+  background-image: none;
+  color: var(--ink);
+  border-radius: 16px;
+  border: 1px solid var(--border);
+}
+.task-dialog .MuiDialogTitle-root {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px 4px;
+  font-weight: 700;
+  font-size: 19px;
+}
+.task-dialog .MuiDialogContent-root {
+  padding: 0 22px 19px;
+}
+.task-dialog .icon:hover,
+.plan-tools .om-image-add:hover,
+.plan-place:enabled:hover {
+  background: var(--hover);
+}
+.plan-body {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  gap: 12px;
+}
+.plan-bar,
+.plan-place,
+.plan-tools,
+.plan-note,
+.plan-small,
+.plan-status,
+.plan-reset,
+.plan-share {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.plan-bar,
+.plan-note,
+.plan-status {
   color: var(--muted);
   font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
 }
-
-.new-task-target strong {
-  display: block;
+.plan-bar,
+.plan-note,
+.plan-share {
+  justify-content: space-between;
+}
+.plan-bar {
+  min-height: 30px;
+}
+.plan-place,
+.plan-small {
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 32px;
+  font-weight: 550;
+}
+.plan-place {
+  margin-left: -6px;
+  padding: 3px 6px;
+  border-radius: 7px;
   color: var(--ink);
 }
-
-.new-task-target .dot {
-  display: inline-block;
+.plan-place:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.plan-place span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.plan-place i {
+  flex: none;
   width: 8px;
   height: 8px;
-  margin-right: 6px;
   border-radius: 50%;
 }
-
-@media (max-width: 600px) {
-  .new-task-target {
-    flex-basis: 100%;
+.plan-bar > span,
+.plan-small {
+  flex: none;
+}
+.plan-small:hover:enabled {
+  color: var(--accent);
+}
+.plan-select {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 10px;
+}
+.plan-select label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+.plan-select select {
+  width: 100%;
+  font-size: 14px;
+}
+.plan-error,
+.plan-reason,
+.plan-reset {
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+.plan-reset {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.plan-error {
+  color: var(--warning);
+}
+.plan-reason button {
+  display: inline-flex;
+  margin-left: 7px;
+}
+.plan-write {
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--soft);
+  padding: 14px 14px 11px;
+}
+.plan-write:focus-within,
+.plan-write[data-dragging='true'] {
+  border-color: var(--accent);
+}
+.plan-write > label {
+  font-size: 14px;
+  font-weight: 650;
+  display: block;
+}
+.plan-write textarea {
+  display: block;
+  width: 100%;
+  padding: 8px 0;
+  border: none;
+  resize: vertical;
+  max-height: 30dvh;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+}
+.plan-tools {
+  margin-top: 6px;
+  gap: 10px;
+}
+.plan-tools .om-image-add {
+  width: 31px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.plan-spacer {
+  flex: 1;
+}
+.plan-note {
+  align-items: baseline;
+  line-height: 1.6;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.plan-note details {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.plan-note summary,
+.plan-section > summary {
+  cursor: pointer;
+}
+.plan-note summary {
+  font-weight: 500;
+}
+.plan-log {
+  min-height: 64px;
+  max-height: min(42dvh, 430px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 5px 6px 0;
+  border-top: 1px solid var(--line);
+  scrollbar-width: thin;
+  line-height: 1.7;
+  font-size: 14px;
+}
+.plan-log > div {
+  flex: none;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.plan-director strong {
+  display: block;
+  font-size: 13px;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.plan-old-draft summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+}
+.plan-old-draft[open] summary {
+  margin-bottom: 8px;
+}
+.plan-user {
+  align-self: flex-end;
+  max-width: 90%;
+  padding: 9px 13px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.plan-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 2px;
+}
+.plan-options button {
+  text-align: left;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  white-space: normal;
+  color: var(--ink);
+}
+.plan-options button:hover {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.plan-status {
+  color: var(--accent);
+  min-height: 22px;
+}
+.plan-status time {
+  margin-left: auto;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plan-status svg {
+    animation: plan-rotate 1.2s linear infinite;
+  }
+}
+@keyframes plan-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.plan-review {
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.plan-bar strong {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: var(--ink);
+}
+.plan-review .plan-section {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 13px;
+}
+.plan-review .plan-section > summary {
+  font-size: 13px;
+  line-height: 1.6;
+  font-weight: 550;
+}
+.plan-section .form-pair,
+.plan-section .task-frames {
+  margin-top: 10px;
+}
+.plan-share {
+  width: 100%;
+  text-align: left;
+  line-height: 1.6;
+}
+.plan-share span + span {
+  color: var(--accent);
+  white-space: nowrap;
+}
+.plan-review .ai-choice {
+  margin-top: 8px;
+  padding: 11px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.plan-review .actions {
+  position: sticky;
+  bottom: -19px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  padding: 12px 0 16px;
+  margin-bottom: -16px;
+}
+.plan-review .actions .plan-small {
+  margin-right: auto;
+}
+@media (max-width: 540px) {
+  .task-dialog .MuiDialog-paper.MuiPaper-root {
+    width: calc(100% - 20px);
+    margin: 10px;
+    max-height: calc(100dvh - 20px);
+  }
+  .task-dialog .MuiDialogTitle-root {
+    padding: 12px 14px 2px;
+    font-size: 17px;
+  }
+  .task-dialog .MuiDialogContent-root {
+    padding: 0 14px 16px;
+  }
+  .plan-write {
+    padding: 11px;
+  }
+  .plan-tools {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .plan-tools .primary,
+  .plan-tools .outline {
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+  .plan-select {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plan-bar,
+  .plan-place,
+  .plan-small {
+    font-size: 12px;
+  }
+  .plan-log {
+    max-height: 36dvh;
+  }
+  .plan-note {
+    gap: 2px;
+  }
+  .plan-review .actions {
+    bottom: -16px;
   }
 }

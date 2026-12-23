@@ -27,6 +27,8 @@ export interface CodexInput {
   webSearch?: boolean;
   images?: string[];
   onEvent: (event: WireEvent) => void;
+  // Internal to the task-plan parser. Never forward raw JSON to a client or the event log.
+  onDelta?: (text: string) => void;
 }
 
 const inboxTool = {
@@ -210,6 +212,7 @@ class Session {
   private searched = false;
   private early: Json[] = [];
   private answer?: { id: string; text: string };
+  private streaming?: { id: string; length: number };
   private tokens?: number;
   private reason?: string;
   private accountOnly = false;
@@ -373,13 +376,14 @@ class Session {
       }
       if (
         method === 'turn/start' &&
-        [
+        ([
           'turn/completed',
           'turn/started',
           'item/started',
           'item/completed',
           'thread/tokenUsage/updated',
-        ].includes(String(frame.method))
+        ].includes(String(frame.method)) ||
+          (this.input?.onDelta && frame.method === 'item/agentMessage/delta'))
       ) {
         ensure(this.early.length < 256);
         this.early.push(frame);
@@ -557,6 +561,31 @@ class Session {
       return; // An interrupt acknowledgement never confirms termination.
     }
     const { method } = frame;
+    if (method === 'item/agentMessage/delta') {
+      const input = this.input;
+      if (!input?.onDelta || !this.streaming || this.reason || input.signal.aborted) return;
+      const params = obj(frame.params);
+      if (
+        params.threadId !== this.threadId ||
+        params.turnId !== this.turnId ||
+        params.itemId !== this.streaming.id
+      )
+        return;
+      ensure(typeof params.delta === 'string');
+      if (!this.streaming.length) {
+        // Older providers can omit the phase. Ignore non-JSON prose before
+        // it reaches even the private streaming parser.
+        if (!params.delta.trimStart()) return;
+        if (!params.delta.trimStart().startsWith('{')) {
+          this.streaming = undefined;
+          return;
+        }
+      }
+      this.streaming.length += params.delta.length;
+      ensure(this.streaming.length <= 128 * 1024);
+      if (params.delta) input.onDelta(params.delta);
+      return;
+    }
     if (
       ![
         'turn/started',
@@ -620,11 +649,30 @@ class Session {
       return;
     }
     if (type === 'agentMessage') {
-      if (method === 'item/completed' && item.phase === 'final_answer') {
+      const stream = this.input?.onDelta && this.input.schema.type === 'object';
+      // Keep ordinary jobs strict. The planning consumer also validates
+      // structured output from models that omit the optional message phase.
+      const unphased = stream && item.phase == null;
+      if (item.phase !== 'final_answer' && !unphased) {
+        ensure(this.streaming?.id !== itemId);
+        return;
+      }
+      if (method === 'item/started' && stream) {
+        ensure(!this.answer && (!this.streaming || this.streaming.id === itemId));
+        this.streaming ??= { id: itemId, length: 0 };
+      }
+      if (method === 'item/completed') {
+        if (unphased && (typeof item.text !== 'string' || !item.text.trimStart().startsWith('{'))) {
+          if (this.streaming?.id === itemId) this.streaming = undefined;
+          return;
+        }
         ensure(
           typeof item.text === 'string' && item.text.length > 0 && item.text.length <= 128 * 1024,
         );
+        if (unphased) obj(JSON.parse(item.text));
         ensure(!this.answer || (this.answer.id === itemId && this.answer.text === item.text));
+        ensure(!this.streaming || this.streaming.id === itemId);
+        this.streaming = undefined;
         this.answer = { id: itemId, text: item.text };
       }
     } else if (!['userMessage', 'reasoning', 'plan', 'contextCompaction'].includes(type)) {
