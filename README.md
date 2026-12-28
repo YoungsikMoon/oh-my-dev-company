@@ -2,29 +2,29 @@
 
 [한국어 안내](README.ko.md) · [Download for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest) · [Screenshots](docs/tour.md) · Korean interface · [MIT](LICENSE)
 
-**Give an AI team one task. Follow the handoffs, review the code and decide what ships.**
+**Plan a feature with an AI technical director, review the team's work and decide when it's done.**
 
-Oh My Dev Company (OMDC) is a Windows development environment for one person working with an AI team. Describe an outcome, refine it with the AI technical director and approve a plan. The team works in an isolated Git repository. You can inspect the changes and tests before applying a commit locally or pushing it to GitHub.
+Oh My Dev Company (OMDC) is a Windows app for one person working with an AI development team. Discuss a task in one conversation. Once you confirm the plan, developers work in an isolated Git repository and a reviewer checks their results. You control changes to the original project and pushes to GitHub.
 
-> Let me copy a survey without copying responses. Check that cancelling leaves the survey list unchanged.
+> “Copy a survey without the responses. If I cancel halfway through, the list should stay the same.”
 
-[![Team Portal showing the survey feature channel and the conversation about copying a survey](docs/images/domain-workspace.jpg)](docs/tour.md)
+[![A follow-up in the survey task with the AI director’s reply and a saved report update](docs/images/director-chat.jpg)](docs/tour.md)
 
-Use **Project → Domain → Channel** to find the work. In this simulated **팀 포털** (Team Portal) project, the survey task starts in **설문 → 기능 개발** (Surveys → Feature development). **품질 관리 → 기능 검증** (Quality → Feature verification) reviews it and requests a revision. Both channels open the same task. The final report returns to the original conversation.
+**Project → Domain → Channel.** In this example, the developer works in **Team Portal → Surveys → Feature development**. The QA reviewer opens the same task from **Quality → Feature verification**. After the report arrives, you can share what you tested, review the director’s update and mark the task complete. The screenshot uses a fictional project and simulated replies.
 
-[Browse the sidebar](docs/images/domain-tree.jpg) · [See the workflow](docs/images/workflow.jpg) · [GitHub and Actions](#optional-github-delivery)
+[Browse the workspace](docs/images/domain-workspace.jpg) · [Follow the handoffs](docs/images/workflow.jpg) · [Compare report versions](docs/images/report-v2.jpg) · [GitHub and Actions](#optional-github-delivery)
 
 [Set up domains and channels](#how-it-works) · [Try the demo](#try-the-demo) · [Use a real project](#use-a-real-project) · [Privacy](SECURITY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Run on Windows
 
-1. Open [v0.6.0-alpha.2](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.6.0-alpha.2) and download **OMDC-0.6.0-alpha.2-windows-x64.zip** under **Assets**. Check it against the matching `.sha256` file. The executable is unsigned and Windows may display a warning.
+1. Open [v0.6.0-alpha.4](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.6.0-alpha.4) and download **OMDC-0.6.0-alpha.4-windows-x64.zip** under **Assets**. Check it against the matching `.sha256` file. The executable is unsigned and Windows may display a warning.
 2. Extract the **entire ZIP** to a new local folder and double-click **omdc.exe**. Keep its companion files together. The ZIP includes Node.js. You need [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), Git for development and a compatible Microsoft Store Codex app for live AI work.
 3. For a simulated workspace without sign-in, run `.\omdc.exe --demo` from that folder. [See the demo screens](docs/tour.md).
 
 Select the version beside the app name for release notes, **업데이트 확인** (check for updates) and **다운로드 페이지** (open the latest release). The Windows app checks GitHub on startup, when connectivity returns and every six hours while online. The demo checks only on request. To update, close the app, extract the new ZIP into a fresh folder and launch it. Updates are manual.
 
-**Upgrading from 0.5?** Close OMDC and back up `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. The new ZIP uses the same data directory. On first launch, OMDC verifies a database backup before upgrading to schema v4. Keep credentials and work databases out of shared archives. Source builds use a separate data location.
+**Upgrading a ZIP installation?** Close OMDC and back up `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. The new ZIP uses the same data directory. When upgrading from 0.5, OMDC verifies a database backup before moving to schema v4. Previously reported tasks without a completion decision appear under **검토 대기**. Existing local notes stay private until you select one to share. Keep credentials and work databases out of shared archives. Source builds use a separate data location.
 
 ## How it works
 
@@ -39,6 +39,16 @@ To reorganize a project, drag a channel into another domain or choose **⋯ → 
 
 Permitted work can use domain guidance, role and skill preferences and up to three relevant, reviewed notes. Path hints never grant access. A director can draft a note from the latest completed report after you review what will be sent. Review the draft before saving. See the [domain guide and database migration notes](docs/domains.md) and [demo workspace](docs/images/domain-workspace.jpg).
 
+### Continue the conversation after a report
+
+With AI chat enabled for the project, type your question in **대화**. The director uses the task history and reports to answer. Ask for a prompt to turn a discussion into an editable draft. Starting a new round requires your confirmation.
+
+1. **Share a result.** Try “I tested cancelling a copy. The list stayed the same. Please update the report.” For a private comment you previously saved, select **기술이사에게 전달** (send to the director) on that comment.
+2. **Review the proposed update.** Choose **최종 보고 보완** (supplement report). Check what you supplied and what the team verified. Save it as v2 to keep the original and the evidence together.
+3. **Decide when to close the task.** The report stays in **검토 대기** (awaiting review) until you select **업무 완료** (complete). You can still ask questions afterward.
+
+[![Version 2 of the survey report with its evidence, original report and review controls](docs/images/report-v2.jpg)](docs/tour.md)
+
 ### Review the result
 
 | Decision | Where to look |
@@ -47,7 +57,7 @@ Permitted work can use domain guidance, role and skill preferences and up to thr
 | Is the proposed change ready? | Inspect **코드 변경** (diff), then check tests, QA feedback and remaining risks in **최종 보고** (final report). Approve the exact commit to update your local branch. |
 | Should it go to GitHub? | If you connected a repository, review the targets, commit and deployment effects. After you approve a push, the task shows the matching Actions run and required checks for each target. |
 
-After a successful final report, look under **검토 대기** (awaiting your review). Reading the report clears its unread flag. Choose **업무 완료** under the latest report or in **최종 보고** to accept the result, or **완료 취소** to reopen it. OMDC saves your decision for that round in its local database. Required source approvals and any GitHub delivery checks must finish first. A follow-up round or a new delivery needs fresh review.
+Reading a report clears its unread flag. Use **완료 취소** to reopen a completed task. OMDC saves your decision for that round in its local database. Required source approvals and any GitHub delivery checks must finish first. A follow-up round or a new delivery needs fresh review.
 
 Open a closed task and choose **⋯ → 업무 삭제** to delete it. Deletion removes all rounds, messages, attachments, reports, linked domain notes and isolated development copies. Pending changes are discarded. Original files, Git history and previously applied changes are preserved.
 
@@ -98,7 +108,7 @@ npm.cmd start
 
 The native build prepares the Windows helper. The second check verifies the Codex installation and isolation settings. Open [the local board](http://127.0.0.1:3426/board). For the desktop window, stop the server with Ctrl+C and run `npm.cmd run desktop`. Both source modes need the checkout, web assets and Node worker. Run only one live instance at a time.
 
-**Codex compatibility.** This release adds the reviewed CLI `0.180.0-alpha.5.1` shipped with the Windows x64 Microsoft Store Codex app `26.1218.6710.0`. The compatibility review covers the signature and protocol. At runtime, OMDC checks the Store installation path and matches the executable's SHA-256 to a [reviewed CLI build](apps/server/codexBuilds.ts). A Store update can temporarily block live AI until the new build is reviewed.
+**Codex compatibility.** OMDC supports the reviewed CLI `0.180.0-alpha.5.1` shipped with the Windows x64 Microsoft Store Codex app `26.1218.6710.0`. The compatibility review covers the signature and protocol. At runtime, OMDC checks the Store installation path and matches the executable's SHA-256 to a [reviewed CLI build](apps/server/codexBuilds.ts). A Store update can temporarily block live AI until the new build is reviewed.
 
 1. In **전역 설정 → AI 연동** (global settings → AI connection), review **외부로 보내는 정보** (outbound data). Choose **ChatGPT로 로그인** (sign in), authenticate in your browser and return to the app. The app checks the account and available models. Account changes and sign-out apply across projects.
 2. Select **프로젝트 → ＋ 추가** (add project), choose a small local folder, verify its path and pick channels. In **조직도** (organization), you can rename the fictional team members. Use **AI 직원 관리** (AI staff) to review roles, models and access.
