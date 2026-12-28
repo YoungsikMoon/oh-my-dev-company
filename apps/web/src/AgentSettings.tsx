@@ -133,13 +133,14 @@ function ProjectScope({
       </div>
       <div className="agent-guide">
         <p>
-          <strong>조회만</strong> 업무와 대화, 검증 결과, 보고서를 읽을 수 있습니다.
+          <strong>조회만</strong> 업무와 대화, 목표, 검증 결과, 보고서를 읽고 목표 초안을 만들 수
+          있습니다. 초안은 저장되지 않습니다.
         </p>
         <p>
           <strong>조회·대화</strong> 댓글을 쓰고 기술이사와 대화하거나 지시 초안을 만들 수 있습니다.
         </p>
         <p>
-          <strong>대화·업무 관리</strong> 업무 지시와 취소, 완료와 재개, 보고서 보완도 허용합니다.
+          <strong>대화·업무 관리</strong> 업무 지시와 취소, 보고서 보완도 허용합니다.
         </p>
       </div>
       {roles.some((role) => role !== 'read') && (
@@ -149,7 +150,8 @@ function ProjectScope({
         </p>
       )}
       <p className="mg-text">
-        원본 파일 조회·반영, GitHub 푸시, 삭제, 설정 변경은 허용되지 않습니다.
+        자동 보완 허용, 업무 완료 및 완료 취소는 대표만 할 수 있습니다. 외부 AI는 원본 파일
+        조회·반영, GitHub 푸시, 삭제, 설정 변경을 할 수 없습니다.
       </p>
     </>
   );

@@ -310,6 +310,31 @@ async fn goal_state_and_counts_are_scoped_and_paused_or_spent_follow_ups_are_ref
     let arg = json!({"task":task});
     let previous = dispatch(&office, &auth, "task.brief", &arg).await?;
     assert!(previous.get("goal").is_none());
+    let locked =
+        json!({"task":task,"revision":previous["revision"],"confirm":true,"requestId":uuid()});
+    for op in ["task.complete", "task.reopen"] {
+        assert_eq!(
+            dispatch(&office, &auth, op, &locked)
+                .await
+                .unwrap_err()
+                .status,
+            403
+        );
+    }
+    for field in ["automatic", "goal", "goalConsent"] {
+        let mut injected = locked.clone();
+        injected[field] = true.into();
+        injected["text"] = "작업".into();
+        assert_eq!(
+            dispatch(&office, &auth, "task.submit", &injected)
+                .await
+                .unwrap_err()
+                .status,
+            422
+        );
+    }
+    let original = dispatch(&office, &auth, "task.brief", &arg).await?;
+    assert_eq!(previous, original);
     let id = task.as_str().unwrap().to_owned();
     office.sql(move |db| {
         db.execute("INSERT INTO task_goals(id,postId,objective,criteria,baseRound,budget,state,updatedAt)
@@ -336,6 +361,25 @@ async fn goal_state_and_counts_are_scoped_and_paused_or_spent_follow_ups_are_ref
     office
         .sql(|db| {
             db.execute("UPDATE task_goals SET state='active'", [])?;
+            db.execute(
+                "INSERT INTO goal_control(goalId,automatic) VALUES('goal-id',1)",
+                [],
+            )?;
+            Ok(())
+        })
+        .await?;
+    for op in ["task.preview", "task.submit"] {
+        assert_eq!(
+            dispatch(&office, &auth, op, &request)
+                .await
+                .unwrap_err()
+                .status,
+            409
+        );
+    }
+    office
+        .sql(|db| {
+            db.execute("UPDATE goal_control SET automatic=0", [])?;
             Ok(())
         })
         .await?;

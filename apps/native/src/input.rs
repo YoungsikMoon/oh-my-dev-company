@@ -133,7 +133,10 @@ pub fn normalize(body: &mut Value, follow: bool, demo: bool) -> Result<()> {
             "chatImagesId",
         ])
     } else {
-        allowed.extend(["projectId", "boardId", "title"])
+        allowed.extend(["projectId", "boardId", "title", "goal"])
+    }
+    if follow && !demo {
+        allowed.push("goalConsent");
     }
     fields(body, &allowed)?;
     if follow {

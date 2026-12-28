@@ -1,4 +1,4 @@
-import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
+import { newQuickJSWASMModuleFromVariant, type QuickJSWASMModule } from 'quickjs-emscripten-core';
 import variant from '@jitl/quickjs-wasmfile-release-sync';
 import ts from 'typescript';
 import type { Source } from './analysisPolicy.ts';
@@ -79,6 +79,7 @@ export async function runChecks(
   current: Source[],
   tests: Case[],
   ownerFiles: string[][] = [],
+  criteria: string[] = [],
 ) {
   let after: string;
   try {
@@ -128,6 +129,30 @@ export async function runChecks(
     detectsChange = true;
     return '통과 · ' + name + (before ? ' (변경 전 실패)' : ' (변경 전 구문 오류로 비교 불가)');
   });
+  // A performance-only edit must preserve output. Only an owner-specified
+  // measurement may replace the usual failing-before/passing-after witness.
+  if (ok && criteria.length && criteria.every(timingTarget)) {
+    if (!before || detectsChange || !timingOnly(original, current, tests, ownerFiles, criteria)) {
+      checks.push(
+        '실패 · 성능 목표는 지정한 기존 파일만 수정하고 측정과 다른 입력의 함수 반환값을 변경 전후에 직접 비교해야 합니다.',
+      );
+      return { ok: false, checks };
+    }
+    const timings = await measureGoalTimings(original, current, criteria);
+    let passed = true;
+    for (const [i, criterion] of criteria.entries()) {
+      const timing = timings.get(criterion);
+      if (timing?.verdict !== 'verified') passed = false;
+      const status =
+        timing?.verdict === 'verified'
+          ? '통과'
+          : timing?.verdict === 'missing'
+            ? '실패 · 성능 미달'
+            : '실패 · 성능 비교 불가';
+      checks.push(status + ' · 기준 ' + (i + 1) + ' · ' + (timing?.reason ?? '측정 기록 없음'));
+    }
+    return { ok: passed, checks, timings };
+  }
   if (!detectsChange)
     checks.push('실패 · 변경 전에는 실패하고 변경 후에는 통과하는 검사가 필요합니다.');
   // A passing test for one patch cannot stand in for a second, unrelated patch.
@@ -151,4 +176,223 @@ export async function runChecks(
     }
   }
   return { ok: ok && detectsChange, checks };
+}
+
+type Timing = { verdict: 'verified' | 'missing' | 'unknown'; reason: string };
+const notMeasured = (reason: string): Timing => ({ verdict: 'unknown', reason });
+const samples = 9;
+
+function timingTarget(criterion: string) {
+  const match =
+    /^(\S+\.[cm]?[jt]s)\s+([a-zA-Z_$][\w$]*)\((.*)\)\s+실행\s*시간\s+([1-9]\d?)%\s*(?:이상\s*)?단축$/u.exec(
+      criterion,
+    );
+  if (!match) return;
+  const [, file, fn, inputs, target] = match;
+  try {
+    const args: unknown[] = JSON.parse('[' + inputs + ']', (_, value) => {
+      // Do not silently benchmark null or zero in place of a supplied number.
+      if (typeof value === 'number' && (!Number.isFinite(value) || Object.is(value, -0)))
+        throw Error();
+      return value;
+    });
+    return { file, fn, args, target: Number(target) };
+  } catch {
+    return;
+  }
+}
+
+function timingOnly(
+  original: Source[],
+  current: Source[],
+  tests: Case[],
+  owners: string[][],
+  criteria: string[],
+) {
+  if (owners.length > 1 || current.length !== original.length) return false;
+  const changed = current.filter((s, i) => s.text !== original[i].text);
+  if (changed.length !== 1 || current.some((s, i) => s.path !== original[i].path)) return false;
+  const file = changed[0].path;
+  if (owners.length && !owners[0].includes(file)) return false;
+  // Only direct equality with a JSON literal counts as a separate functional
+  // check. A loaded module, a source substring or "… || true" proves nothing.
+  return criteria.every((criterion) => {
+    const target = timingTarget(criterion);
+    if (!target || target.file !== file) return false;
+    return tests.some(({ expression }) => {
+      const direct =
+        /^load\(\s*(["'])([^"'\\]+)\1\s*\)\.([a-zA-Z_$][\w$]*)\((.*)\)\s*===\s*(.+)$/u.exec(
+          expression.trim(),
+        );
+      if (!direct || direct[2] !== file || direct[3] !== target.fn) return false;
+      try {
+        const args: unknown[] = JSON.parse('[' + direct[4] + ']');
+        const expected: unknown = JSON.parse(direct[5]);
+        return (
+          ['boolean', 'number', 'string'].includes(typeof expected) &&
+          args.length === target.args.length &&
+          JSON.stringify(args) !== JSON.stringify(target.args)
+        );
+      } catch {
+        return false;
+      }
+    });
+  });
+}
+
+// Compare paired, alternating batches. A noisy target crossing is not a pass.
+export function compareTiming(before: number[], after: number[], target: number): Timing {
+  const sorted = (a: number[]) => [...a].sort((a, b) => a - b);
+  if (
+    before.length !== samples ||
+    after.length !== samples ||
+    [...before, ...after].some((n) => !Number.isFinite(n) || n < 0.1) ||
+    target <= 0 ||
+    target >= 100
+  )
+    return notMeasured('시간 표본이 부족하거나 측정하기에 너무 짧습니다.');
+  const a = sorted(before),
+    b = sorted(after);
+  const changes = sorted(before.map((v, i) => 100 * (1 - after[i] / v)));
+  const reason =
+    'QuickJS 동일 입력 9쌍 · 묶음 중앙값 ' +
+    a[4].toFixed(2) +
+    ' → ' +
+    b[4].toFixed(2) +
+    ' ms · 단축률 중앙값 ' +
+    changes[4].toFixed(1) +
+    '% (중간 50% ' +
+    changes[2].toFixed(1) +
+    '~' +
+    changes[6].toFixed(1) +
+    '%)';
+  if (
+    [a, b].some((x) => (x[6] - x[2]) / x[4] > 0.25) ||
+    (changes[2] < target && changes[6] >= target)
+  )
+    return notMeasured(reason + ' · 편차가 커 재확인 필요');
+  return { verdict: changes[2] >= target ? 'verified' : 'missing', reason };
+}
+
+// No model-chosen command or benchmark. The owner fixes the *same* source,
+// function and literal JSON inputs in a criterion. Execute only in QuickJS.
+function workload(
+  engine: QuickJSWASMModule,
+  files: Source[],
+  file: string,
+  fn: string,
+  args: unknown[],
+  deadline: number,
+) {
+  const vm = engine.newContext();
+  try {
+    vm.runtime.setMemoryLimit(12 * 1024 * 1024);
+    vm.runtime.setMaxStackSize(256 * 1024);
+    vm.runtime.setInterruptHandler(() => Date.now() > deadline);
+    const init = vm.evalCode(
+      bundle(files) +
+        '\n;(() => {' +
+        'const stringify=JSON.stringify, parse=JSON.parse, finite=Number.isFinite, is=Object.is, own=Object.hasOwn, input=' +
+        JSON.stringify(JSON.stringify(args)) +
+        ';' +
+        'const exports=load(' +
+        JSON.stringify(file) +
+        '), name=' +
+        JSON.stringify(fn) +
+        ';if(!own(exports,name))throw Error();const fn=exports[name];' +
+        'return n=>{let first; for(let i=0;i<n;i++){const v=fn(...parse(input));' +
+        'const t=typeof v;if(t!=="boolean"&&t!=="string"&&!(t==="number"&&finite(v)))throw Error();' +
+        'const out=is(v,-0)?"-0":stringify(v); if(i===0) first=out;else if(first!==out)throw Error();}return first;};})()',
+    );
+    if (init.error) {
+      init.error.dispose();
+      throw Error();
+    }
+    const call = init.value;
+    return {
+      batch(n: number) {
+        const arg = vm.newNumber(n);
+        try {
+          const start = performance.now();
+          const result = vm.callFunction(call, vm.undefined, arg);
+          const ms = performance.now() - start;
+          if (result.error) {
+            result.error.dispose();
+            throw Error();
+          }
+          const answer = result.value;
+          try {
+            return { value: vm.getString(answer), ms };
+          } finally {
+            answer.dispose();
+          }
+        } finally {
+          arg.dispose();
+        }
+      },
+      close() {
+        call.dispose();
+        vm.dispose();
+      },
+    };
+  } catch (error) {
+    vm.dispose();
+    throw error;
+  }
+}
+
+export async function measureGoalTimings(
+  original: Source[],
+  current: Source[],
+  criteria: string[],
+) {
+  const result = new Map<string, Timing>();
+  for (const criterion of criteria) {
+    const parsed = timingTarget(criterion);
+    if (!parsed) continue;
+    const { file, fn, args, target } = parsed;
+    if (!original.some((f) => f.path === file) || !current.some((f) => f.path === file)) continue;
+    const deadline = Date.now() + 1200;
+    let a: ReturnType<typeof workload> | undefined, b: ReturnType<typeof workload> | undefined;
+    try {
+      const engine = await newQuickJSWASMModuleFromVariant(variant);
+      a = workload(engine, original, file, fn, args, deadline);
+      b = workload(engine, current, file, fn, args, deadline);
+      const expected = a.batch(1).value;
+      if (b.batch(1).value !== expected) {
+        result.set(criterion, notMeasured('변경 전후의 함수 반환값이 다릅니다.'));
+        continue;
+      }
+      let n = 1;
+      while (n < 8192) {
+        const x = a.batch(n);
+        const y = b.batch(n);
+        if (x.value !== expected || y.value !== expected) throw Error();
+        // Short batches amplify timer and scheduler jitter. Keep the slower
+        // side bounded while allowing a larger sample for similar workloads.
+        if (Math.min(x.ms, y.ms) >= 12 || Math.max(x.ms, y.ms) >= 24) break;
+        n *= 2;
+      }
+      const pre: number[] = [],
+        post: number[] = [];
+      for (let i = 0; i < samples; i++) {
+        if (Date.now() > deadline) throw Error();
+        const [left, right] = i % 2 ? [b.batch(n), a.batch(n)] : [a.batch(n), b.batch(n)];
+        if (left.value !== expected || right.value !== expected) throw Error();
+        pre.push(i % 2 ? right.ms : left.ms);
+        post.push(i % 2 ? left.ms : right.ms);
+      }
+      const timing = compareTiming(pre, post, target);
+      result.set(criterion, { ...timing, reason: '묶음당 ' + n + '회 · ' + timing.reason });
+    } catch {
+      result.set(
+        criterion,
+        notMeasured('동일 입력과 출력으로 격리 시간 측정을 끝내지 못했습니다.'),
+      );
+    } finally {
+      a?.close();
+      b?.close();
+    }
+  }
+  return result;
 }

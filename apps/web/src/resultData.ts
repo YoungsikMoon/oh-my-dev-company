@@ -162,9 +162,13 @@ export function resultData(run: Run) {
       documents.push({ id, task, text });
     }
   }
-  const checks = view.nodes.some((n) => n.id === 'I' && n.role === 'system')
-    ? events.findLast((e) => e.activity?.node === 'I' && e.activity.names.length)?.activity?.names
-    : undefined;
+  // An initial failed integration check can be superseded by a later repair.
+  // Leave the earlier evidence on its node, but summarize only the latest checks.
+  const checks =
+    events.findLast((e) => e.goalStep?.checks?.length)?.goalStep?.checks ??
+    (view.nodes.some((n) => n.id === 'I' && n.role === 'system')
+      ? events.findLast((e) => e.activity?.node === 'I' && e.activity.names.length)?.activity?.names
+      : undefined);
   return {
     people: [...people.values()],
     documents,

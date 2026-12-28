@@ -2,28 +2,201 @@ use super::*;
 use std::path::Path;
 
 fn fixture() -> Result<Connection> {
+    snapshot(None, Value::Null, Value::Null)
+}
+fn snapshot(instruction: Option<&str>, goal: Value, review: Value) -> Result<Connection> {
     let db = crate::db::open(Path::new(":memory:"), false)?;
-    db.execute_batch(r#"
+    db.execute_batch(
+        r#"
         INSERT INTO posts(id,projectId,boardId,title,instruction,mode,createdAt,updatedAt)
         SELECT 'post',projectId,id,'설문 검토','초대 토큰: privateKey','analysis','1','2'
         FROM boards WHERE projectId='p-demo' AND position=0;
+    "#,
+    )?;
+    db.execute(r#"
         INSERT INTO runs(id,postId,round,instruction,mode,status,seq,createdAt,closedAt,settings)
-        SELECT 'r',id,1,instruction,mode,'succeeded',2,'1','2',
-          json_object('boardId',boardId,'workflow','analysis','members',json_array(),'live',json_object())
-        FROM posts WHERE id='post';
+        SELECT 'r',id,1,coalesce(?1,instruction),mode,'succeeded',2,'1','2',
+          json_object('boardId',boardId,'workflow','analysis','members',json_array(),'live',json_object(),'goal',json(?2))
+        FROM posts WHERE id='post'"#,params![instruction,goal.to_string()])?;
+    db.execute_batch(
+        r#"
         INSERT INTO comments VALUES ('c','post','r',NULL,'report','근거 확인 완료','2',NULL);
         INSERT INTO comments VALUES ('n','post','r',NULL,'note','local message','3',NULL);
         INSERT INTO commands(key,hash,postId,commentId) VALUES('receipt','hash','post','n');
         INSERT INTO comments VALUES ('a','post','r','c','reply','보완','3',NULL);
         INSERT INTO report_addenda VALUES ('add','post','r','c',2,'a','a','범위 확인 필요','3');
-        INSERT INTO events(postId,runId,seq,kind,createdAt,payload,evidence) VALUES
+    "#,
+    )?;
+    db.execute(r#"INSERT INTO events(postId,runId,seq,kind,createdAt,payload,evidence) VALUES
           ('post','r',1,'task.assigned','1','{"seq":1,"status":"running","add":[{"id":"Q","role":"qa","state":"running","title":"검토","parents":[]}]}',NULL),
-          ('post','r',2,'round.closed','2','{"seq":2,"status":"succeeded","changes":{"Q":"passed"},"execution":{"model":"예시","node":"Q","tokens":99}}','{"Q":"private evidence"}');
-    "#)?;
+          ('post','r',2,'round.closed','2',json_set('{"seq":2,"status":"succeeded","changes":{"Q":"passed"},"execution":{"model":"예시","node":"Q","tokens":99}}','$.report.goalReview',json(?1)),'{"Q":"private evidence"}');
+    "#,[review.to_string()])?;
     Ok(db)
 }
 fn grants() -> Value {
     json!({"p-demo":"read"})
+}
+
+#[test]
+fn goal_drafts_are_scoped_read_only_and_reject_unsafe_input() -> Result<()> {
+    let db = fixture()?;
+    let changes = db.total_changes();
+    let args = json!({"task":1,"text":"검색 유지\r\n태그 유지\r\n페이지 유지","budget":2});
+    let draft = read(&db, "task.goal-draft", &args, &grants())?;
+    assert_eq!(draft["objective"], "검색 유지");
+    assert_eq!(draft["criteria"], json!(["태그 유지", "페이지 유지"]));
+    assert_eq!(draft["budget"], 2);
+    assert_eq!(draft["executed"], false);
+    assert_eq!(draft["saved"], false);
+    assert!(draft.get("draftId").is_none());
+    assert_eq!(
+        read(&db, "task.goal-draft", &args, &json!({}))
+            .unwrap_err()
+            .status,
+        404
+    );
+    for text in [
+        "No checks",
+        "Goal\nitem\nitem",
+        "Goal\n   ",
+        "Goal\npassword=fixture",
+        "Goal\n1\n2\n3\n4\n5\n6\n7",
+        &format!("Goal\n{}", "😀".repeat(91)),
+    ] {
+        let bad = json!({"task":1,"text":text});
+        assert_eq!(
+            read(&db, "task.goal-draft", &bad, &grants())
+                .unwrap_err()
+                .status,
+            422
+        );
+    }
+    for (k, v) in [
+        ("automatic", json!(true)),
+        ("confirm", json!(true)),
+        ("budget", json!(0)),
+        ("budget", json!(6)),
+    ] {
+        let mut bad = args.clone();
+        bad[k] = v;
+        assert_eq!(
+            read(&db, "task.goal-draft", &bad, &grants())
+                .unwrap_err()
+                .status,
+            422
+        );
+    }
+    assert_eq!(changes, db.total_changes());
+    Ok(())
+}
+
+#[test]
+fn goal_details_only_disclose_the_sent_revision_and_final_review() -> Result<()> {
+    let db = fixture()?;
+    let args = json!({"task":1});
+    db.execute_batch(r#"
+        INSERT INTO task_goals VALUES('g','post','Sensitive local goal','["Unsent local criterion"]',1,2,'active','1');
+    "#)?;
+    let local = read(&db, "task.goal", &args, &grants())?;
+    assert_eq!(local["shared"], false);
+    assert!(!local.to_string().contains("local"));
+    assert_eq!(
+        read(&db, "task.goal", &args, &json!({}))
+            .unwrap_err()
+            .status,
+        404
+    );
+    let sent = json!({"id":"g","count":1,"objective":"검색 유지","criteria":["기존 필터 보존"]});
+    let review = json!({"id":"g","checks":[{"verdict":"verified","source":"search.ts:8","reason":"필터가 유지됩니다.","private":"should not leak"}],"next":"password=fixture"});
+    let db = snapshot(None, sent, review)?;
+    db.execute_batch(
+        r#"
+        INSERT INTO task_goals VALUES('g','post','검색 유지','["기존 필터 보존"]',1,2,'active','1');
+    "#,
+    )?;
+    let detail = read(&db, "task.goal", &args, &grants())?;
+    assert_eq!(detail["shared"], true);
+    assert_eq!(detail["objective"], "검색 유지");
+    assert_eq!(detail["criteria"][0], "기존 필터 보존");
+    assert_eq!(detail["review"]["checks"][0]["source"], "search.ts:8");
+    for marker in ["should not leak", "fixture", "private", "local"] {
+        assert!(!detail.to_string().contains(marker), "{marker}");
+    }
+    assert_eq!(
+        read(&db, "task.brief", &args, &grants())?["goal"]["review"]["verified"],
+        1
+    );
+    db.execute_batch(r#"
+        UPDATE task_goals SET state='ended';
+        INSERT INTO task_goals VALUES('new','post','Revised, private','["private"]',1,1,'active','2');
+    "#)?;
+    let fresh = read(&db, "task.goal", &args, &grants())?;
+    assert_eq!(fresh["shared"], false);
+    assert!(fresh["review"].is_null());
+    let historical = read(&db, "task.goal", &json!({"task":1,"round":1}), &grants())?;
+    assert_eq!(historical["objective"], "검색 유지");
+    assert_eq!(historical["review"]["checks"][0]["verdict"], "verified");
+    Ok(())
+}
+
+#[test]
+fn goal_history_tracks_used_attempts_and_omits_private_details() -> Result<()> {
+    let db = snapshot(
+        Some(
+            "목표 · 검색 유지\n완료 기준\n1. 필터 보존\n기준별 근거와 확인하지 못한 범위를 구분해 보고해 주세요.\n추가 조건",
+        ),
+        json!({"id":"g","count":1}),
+        Value::Null,
+    )?;
+    db.execute_batch(r#"
+        INSERT INTO task_goals VALUES('g','post','검색 유지','["필터 보존"]',1,3,'active','1');
+        INSERT INTO goal_control VALUES('g',1,2);
+        INSERT INTO goal_steps(goalId,runId,step,createdAt) VALUES
+           ('g','r','{"attempt":0,"node":"Q","outcome":"missing","reason":"초기 검증 미달","calls":3,"tokens":123,"review":{"id":"g","checks":[{"verdict":"missing","reason":"필터 초기화"}]}}','2'),
+           ('g','r','{"attempt":1,"node":"C","outcome":"repair","reason":"재검토","calls":4,"files":["hello.ts","../outside"],"secret":"private","plan":"password=fixture"}','3');
+    "#)?;
+    let args = json!({"task":1});
+    let summary = read(&db, "task.brief", &args, &grants())?;
+    assert_eq!(summary["goal"]["remaining"], 1);
+    assert_eq!(summary["goal"]["autoUsed"], 2);
+    assert_eq!(summary["goal"]["automatic"], true);
+    assert_eq!(summary["goal"]["lastOutcome"], "repair");
+    assert!(summary["goal"]["review"].is_null());
+    let goal = read(&db, "task.goal", &args, &grants())?;
+    assert_eq!(goal["objective"], "검색 유지");
+    assert_eq!(goal["criteria"], json!(["필터 보존"]));
+    let page = read(
+        &db,
+        "task.goal-history",
+        &json!({"task":1,"full":true,"limit":1}),
+        &grants(),
+    )?;
+    assert_eq!(page["total"], 2);
+    assert_eq!(page["nextCursor"], 1);
+    assert_eq!(page["items"][0]["attempt"], 1);
+    assert_eq!(page["items"][0]["files"], json!(["hello.ts"]));
+    for raw in ["private", "fixture", "outside"] {
+        assert!(!page.to_string().contains(raw));
+    }
+    let older = read(
+        &db,
+        "task.goal-history",
+        &json!({"task":1,"cursor":1,"full":true}),
+        &grants(),
+    )?;
+    assert_eq!(
+        older["items"][0]["review"]["checks"][0]["reason"],
+        "필터 초기화"
+    );
+    assert_eq!(older["items"][0]["tokens"], 123);
+    assert!(older["nextCursor"].is_null());
+    assert_eq!(
+        read(&db, "task.goal-history", &args, &json!({}))
+            .unwrap_err()
+            .status,
+        404
+    );
+    Ok(())
 }
 
 #[test]

@@ -6,6 +6,7 @@ import type { ServerResponse } from 'node:http';
 import { chooseFolder, chooseSource, inspectFolder } from './folders.ts';
 import { workflow } from './projects.ts';
 import { Store } from './store.ts';
+import { goalInput } from './taskGoal.ts';
 import { productVersion } from '../../packages/contracts/product.ts';
 import { scanSettingsInventory } from './inventory.ts';
 import { providerAvailability } from './providerAvailability.ts';
@@ -512,12 +513,14 @@ export function createOffice(opts: Options) {
       'criteria',
       'restrictions',
       'live',
+      'goal',
       'title',
       'instruction',
       'mode',
     ]);
     requireMode(b);
     const result = store.create(key(req), {
+      ...(b.goal !== undefined && { goal: goalInput(b.goal) }),
       projectId: string(b.projectId),
       boardId: optional(b.boardId),
       ...policy(b),
@@ -558,11 +561,13 @@ export function createOffice(opts: Options) {
       'expectedRound',
       'expectedLastCommentId',
       'chatImagesId',
+      'goalConsent',
       'instruction',
       'mode',
     ]);
     requireMode(b);
     const result = store.followUp(key(req), id(req), {
+      ...(b.goalConsent !== undefined && { goalConsent: string(b.goalConsent, 200) }),
       reportId: string(b.reportId),
       ...policy(b),
       expectedVersion: number(b.expectedVersion),

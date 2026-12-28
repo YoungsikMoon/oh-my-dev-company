@@ -15,10 +15,46 @@
   background: var(--soft);
   color: var(--accent);
 }
+.room-goal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.room-goal span:first-child,
+.room-goal .goal-reason {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.room-goal b {
+  color: var(--ink);
+  font-weight: 550;
+}
+.room-goal span + span {
+  font-variant-numeric: tabular-nums;
+}
+.room-goal .goal-reason {
+  grid-column: 1 / -1;
+}
+@container task (max-width: 520px) {
+  .room-goal {
+    display: block;
+    font-size: 12px;
+  }
+  .room-goal span {
+    display: block;
+  }
+}
 .goal-content.MuiDialogContent-root {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 13px;
   line-height: 1.6;
   font-size: 14px;
   overflow-wrap: anywhere;
@@ -32,7 +68,7 @@
   gap: 6px;
   font-weight: 600;
 }
-.goal-content :is(textarea, input, select) {
+.goal-content :is(textarea, input:not([type='checkbox']), select) {
   font: inherit;
   font-weight: 400;
   padding: 9px 11px;
@@ -45,50 +81,156 @@
 }
 .goal-content small,
 .goal-help,
-.goal-content li p,
-.goal-count {
+.plan-section > small,
+.goal-count,
+.goal-consent small,
+.goal-checks li p {
   color: var(--muted);
   font-weight: 400;
   font-size: 13px;
+  line-height: 1.6;
 }
-.goal-content strong {
+.plan-section > small,
+.goal-consent small {
+  display: block;
+  margin-block-start: 4px;
+}
+.goal-content label + small {
+  margin-top: -9px;
+}
+.goal-content .goal-budget,
+.new-task .goal-budget {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.goal-content .goal-budget select,
+.new-task .goal-budget select {
+  width: auto;
+}
+.goal-toggle,
+.new-task .goal-toggle,
+.goal-content .goal-toggle {
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 14px;
+  line-height: 1.6;
+  font-weight: 600;
+  color: var(--ink);
+}
+.goal-toggle input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 3px 0 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.goal-consent small {
+  margin-left: 24px;
+}
+.om-options .goal-consent {
+  margin-top: 10px;
+}
+.goal-content > strong {
   font-size: 16px;
 }
-.goal-content ol {
+.goal-checks,
+.goal-history ol {
   padding: 0;
   list-style: none;
+  margin-block: 0;
 }
-.goal-content li {
-  padding: 10px 0;
+.goal-checks > li,
+.goal-history ol > li {
+  padding: 9px 0;
   border-block-start: 1px solid var(--line);
 }
 .goal-count,
-.goal-content li div,
-.goal-content li span {
+.goal-checks li div,
+.goal-checks li span {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
 }
-.goal-content li span {
+.goal-count {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.goal-checks b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.goal-checks li span {
   font-size: 13px;
-  align-items: center;
-  gap: 4px;
   white-space: nowrap;
   color: var(--muted);
 }
-.goal-content li .verified {
-  color: var(--ok, var(--ink));
+.goal-checks li .verified {
+  color: var(--success);
 }
-.goal-content li .missing,
-.goal-content [role='alert'] {
+.goal-checks li .working {
+  color: var(--accent);
+}
+.goal-checks li .decision {
+  color: var(--warning);
+}
+.goal-checks li .missing,
+.goal-content [role='alert'],
+.plan-section > small[role='alert'],
+.goal-missing {
   color: var(--danger);
 }
-.goal-content li p {
+.goal-checks li p {
   padding-block-start: 4px;
 }
-.goal-content .link {
-  align-self: start;
+.goal-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+.goal-tools .link,
+.goal-history .link {
+  min-height: 28px;
+  padding: 0;
+  font-size: 13px;
+}
+.goal-history {
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.goal-history time {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.goal-history summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.goal-history small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.goal-history ul {
+  padding-left: 18px;
+  margin-block: 2px;
+}
+.goal-report {
+  margin-bottom: 18px;
+}
+.goal-report > .goal-checks {
+  margin-top: 8px;
 }
 .goal-actions.MuiDialogActions-root {
   padding: 12px 18px 18px;

@@ -153,6 +153,25 @@ async function verify(origin, api) {
   const session = await get('/session');
   assert.equal((await session.json()).demo, true);
   headers.cookie = session.headers.get('set-cookie').split(';')[0];
+  // Only the test's isolated demo owner can authorize lifecycle changes.
+  // The CLI and MCP processes never receive this cookie.
+  async function owner(task, action, data) {
+    const response = await fetch(
+      origin + '/api/v1/posts/' + encodeURIComponent(task) + '/' + action,
+      {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': randomUUID(),
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(20000),
+        body: JSON.stringify(data),
+      },
+    );
+    assert.equal(response.status, 200, action + ' ' + (await response.text()));
+  }
   assert.equal(cli(['version']).cli, productVersion);
   assert.equal(cli(['status']).demo, true);
   cli(['project', 'list'], { token: key(), fail: 'not_connected' });
@@ -354,15 +373,181 @@ async function verify(origin, api) {
     ).changed,
     false,
   );
-  const write = ['task', 'complete', ...scope, '--confirm', '--revision'];
-  cli([...write, String(brief.revision + 1), '--request-id', randomUUID()], { fail: 'conflict' });
-  const done = [...write, String(brief.revision), '--request-id', randomUUID()];
-  cli(done);
-  cli(done);
+  const proposal = '검색 조건 보존\n태그 유지\n페이지 유지';
+  const proposed = cli(['task', 'goal-draft', ...scope, '--stdin', '--budget', '2'], {
+    input: proposal,
+    metric: 'CLI goal draft',
+  });
+  assert.deepEqual(proposed.criteria, ['태그 유지', '페이지 유지']);
+  assert.equal(proposed.budget, 2);
+  assert.equal(proposed.saved, false);
+  assert.equal(proposed.executed, false);
+  assert.deepEqual(
+    await api.tool(
+      'omdc_task_read',
+      { project, task, action: 'goal-draft', text: proposal, budget: 2 },
+      'MCP goal draft',
+    ),
+    proposed,
+  );
+  assert.deepEqual(cli(['task', 'brief', ...scope]), brief);
+  assert.equal(cli(['task', 'goal', ...scope]).state, 'none');
+  for (const action of ['complete', 'reopen', 'goal-start', 'goal-resume']) {
+    cli(
+      [
+        'task',
+        action,
+        ...scope,
+        '--confirm',
+        '--revision',
+        String(brief.revision),
+        '--request-id',
+        randomUUID(),
+      ],
+      { fail: 'invalid_arguments' },
+    );
+    const blocked = await api.call('tools/call', {
+      name: 'omdc_task_write',
+      arguments: {
+        action,
+        project,
+        task,
+        revision: brief.revision,
+        requestId: randomUUID(),
+        confirm: true,
+      },
+    });
+    assert.equal(blocked.isError, true);
+  }
+  const goalWait = api.tool(
+    'omdc_task_wait',
+    { project, task, sinceRevision: brief.revision, fields: ['revision', 'goal'], timeout: 15 },
+    'MCP wait for goal',
+  );
+  const path = '/posts/' + encodeURIComponent(task);
+  const { objective, criteria, budget } = proposed;
+  await owner(task, 'goal', {
+    action: 'start',
+    runId: brief.runId,
+    expectedVersion: brief.postVersion,
+    objective,
+    criteria,
+    budget,
+  });
+  const updated = cli(
+    [
+      'task',
+      'wait',
+      ...scope,
+      '--since-revision',
+      String(brief.revision),
+      '--fields',
+      'revision,goal',
+      '--timeout',
+      '8',
+    ],
+    { metric: 'CLI wait for goal' },
+  );
+  assert.deepEqual(await goalWait, updated);
+  assert.equal(updated.matched, true);
+  assert.equal(updated.state.goal.remaining, 2);
+  assert.equal(updated.state.goal.criteriaCount, 2);
+  const goal = cli(['task', 'goal', ...scope], { metric: 'CLI goal' });
+  assert.deepEqual(
+    await api.tool('omdc_task_read', { project, task, action: 'goal' }, 'MCP goal'),
+    goal,
+  );
+  assert.equal(goal.shared, false);
+  assert(!JSON.stringify(goal).includes(objective));
+  assert.equal(goal.review, null);
+  const history = cli(['task', 'goal-history', ...scope, '--full'], { metric: 'CLI goal history' });
+  assert.deepEqual(
+    await api.tool(
+      'omdc_task_read',
+      { project, task, action: 'goal-history', full: true },
+      'MCP goal history',
+    ),
+    history,
+  );
+  assert.equal(history.total, 0);
+  const ownerState = await (await get(path)).json();
+  assert.equal(ownerState.goal.objective, objective);
+  assert.equal(ownerState.runId, submitted.runId);
+  await owner(task, 'goal', {
+    action: 'pause',
+    runId: brief.runId,
+    expectedVersion: ownerState.version,
+    goalId: ownerState.goal.id,
+  });
+  const paused = cli(['task', 'brief', ...scope]);
+  assert.equal(paused.goal.state, 'paused');
+  cli(
+    [
+      'task',
+      'submit',
+      '--task',
+      task,
+      ...selected,
+      '--text',
+      text,
+      '--request-id',
+      randomUUID(),
+      '--revision',
+      String(paused.revision),
+      '--confirm',
+    ],
+    { fail: 'conflict' },
+  );
+  await owner(task, 'goal', {
+    action: 'end',
+    runId: brief.runId,
+    expectedVersion: paused.postVersion,
+    goalId: ownerState.goal.id,
+  });
+  const reviewed = cli(['task', 'brief', ...scope]);
+  assert.equal(reviewed.status, 'review_pending');
+  await owner(task, 'completion', {
+    completed: true,
+    runId: brief.runId,
+    reportId: brief.reportId,
+    expectedVersion: reviewed.postVersion,
+    expectedRevision: reviewed.completionRevision,
+  });
   assert.equal(cli(['task', 'brief', ...scope]).status, 'done');
   const revision = cli(['task', 'brief', ...scope]).revision;
   assert(revision > brief.revision);
-  cli([...write, String(brief.revision), '--request-id', randomUUID()], { fail: 'conflict' });
+  cli(
+    [
+      'task',
+      'submit',
+      '--task',
+      task,
+      ...selected,
+      '--text',
+      text,
+      '--request-id',
+      randomUUID(),
+      '--revision',
+      String(revision),
+      '--confirm',
+    ],
+    { fail: 'conflict' },
+  );
+  cli(
+    [
+      'task',
+      'comment',
+      ...scope,
+      '--text',
+      text,
+      '--confirm',
+      '--revision',
+      String(brief.revision),
+      '--request-id',
+      randomUUID(),
+    ],
+    { fail: 'conflict' },
+  );
   const privateComment = '테스트용 로컬 메모입니다.';
   // Wait on a task already marked done. A local note has no new workflow
   // event; the revision must still advance without disclosing the note.

@@ -39,6 +39,7 @@ import {
 import './workResults.css';
 import { GitHubDelivery } from './GitHubDelivery';
 import { useGitHubRun } from './GitHubRun';
+import { GoalReport } from './GoalResults';
 
 type Tab = 'artifacts' | 'changes' | 'report';
 type Props = WorkScope & {
@@ -407,6 +408,7 @@ function FinalReport({
         disabled={props.blocked || !visible}
         verify={isCurrent(props) ? (seed) => props.follow(report, 'follow', seed) : undefined}
       />
+      <GoalReport run={run} />
       <dl className="wr-recap">
         <dt>최초 업무 지시</dt>
         <dd>
@@ -420,12 +422,13 @@ function FinalReport({
             </dd>
           </>
         )}
-        {run.settings?.criteria && (
-          <>
-            <dt>완료 기준</dt>
-            <dd>{run.settings.criteria}</dd>
-          </>
-        )}
+        {run.settings?.criteria &&
+          run.settings.criteria !== run.settings.goal?.criteria?.join('\n') && (
+            <>
+              <dt>완료 기준</dt>
+              <dd>{run.settings.criteria}</dd>
+            </>
+          )}
         {routes.length > 0 && (
           <>
             <dt>참여 채널</dt>
@@ -467,7 +470,7 @@ function FinalReport({
               {usage.known > 0 && usage.known < usage.attempts && (
                 <span className="wr-secondary"> ({usage.known}회만 확인)</span>
               )}
-              {github?.report && <span className="wr-secondary"> · AI 단가와 실청구액 미확인</span>}
+              <span className="wr-secondary"> · AI 단가와 실청구액 미확인</span>
             </>
           ) : (
             '모의 실행 · 실제 사용량 없음'

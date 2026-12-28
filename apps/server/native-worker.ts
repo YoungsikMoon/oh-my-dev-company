@@ -43,7 +43,7 @@ type Command = { database: string; id: string; key: string } & (
         | 'source-preview';
       body: unknown;
     }
-  | { op: 'create'; body: PostInput }
+  | { op: 'create' | 'demo-goal'; body: PostInput }
   | { op: 'follow'; body: FollowInput }
 );
 type Request =
@@ -100,6 +100,7 @@ async function dispatch(request: Request, signal?: AbortSignal) {
       'skill-export',
       'mcp',
       'create',
+      'demo-goal',
       'follow',
       'cancel',
       'ci-repair',
@@ -191,6 +192,10 @@ async function dispatch(request: Request, signal?: AbortSignal) {
           op,
           body,
         );
+      case 'demo-goal':
+        if (!body?.goal || body.live !== undefined || body.goal.automatic)
+          reject('데모에서는 자동 보완이나 실제 업무를 시작할 수 없습니다.');
+        return store.create(key, body);
       case 'create':
         return store.create(key, body);
       case 'follow':

@@ -39,7 +39,8 @@ import { WorkResults } from './WorkResults';
 import { ChatFiles } from './ChatFiles';
 import { byDomain } from './domainView';
 import { LocationPath } from './LocationPath';
-import { TaskGoal } from './TaskGoal';
+import { ResolveGoal, TaskGoal } from './TaskGoal';
+import { GoalProgress } from './GoalResults';
 const Flow = lazy(() => import('./Flow'));
 
 const sections = {
@@ -295,15 +296,19 @@ export function TaskRoom({
           )}
           <LocationPath compact project={project} boardId={post.boardId} task={post} go={go} />
           {activeRun && (post.goal || (report && !readOnly)) && (
-            <TaskGoal
-              key={post.id}
-              post={post}
-              run={run}
-              demo={execution === 'demo'}
-              disabled={disabled || busy || !online}
-              prepare={(text) => report && follow(report, 'follow', text)}
-              results={() => navigate(report ? 'report' : 'flow')}
-            />
+            <ChatFiles key={post.id} runId={runId} root={project?.folder?.path}>
+              <TaskGoal
+                post={post}
+                run={run}
+                demo={execution === 'demo'}
+                disabled={disabled || busy || !online}
+                mayRevoke={online && !readOnly}
+                prepare={(text) => report && follow(report, 'follow', text)}
+                results={() => navigate(report ? 'report' : 'flow')}
+                inspect={(step) => navigate('flow', step.runId, step.node)}
+                stop={() => setStop(post.runId)}
+              />
+            </ChatFiles>
           )}
           <People members={participants} size={desk.width < 440 ? 21 : 25} />
           <button
@@ -329,6 +334,7 @@ export function TaskRoom({
           <Heading title={post.title}>{post.title}</Heading>
           <Status post={post} />
         </div>
+        {activeRun && post.goal && <GoalProgress goal={post.goal} post={post} run={run} />}
         <div className="tab-row">
           <div className="desk-tabs" role="tablist" aria-label="업무 보기" ref={tabList}>
             {tabs.map((name, index) => {
@@ -387,6 +393,17 @@ export function TaskRoom({
       {readOnly && (
         <div className="room-banner">읽기 전용 채널입니다. 저장된 업무만 확인할 수 있습니다.</div>
       )}
+      {activeRun &&
+        !readOnly &&
+        post.status === 'reconciling' &&
+        run?.id === post.runId &&
+        run.settings?.goal?.automatic && (
+          <ResolveGoal
+            key={post.runId + ':' + post.version}
+            post={post}
+            disabled={disabled || busy || !online}
+          />
+        )}
       {!activeRun && (
         <div className="room-banner">
           {report?.round}차 기록을 보고 있습니다. 상단 상태는 최신 업무 기준입니다.{' '}

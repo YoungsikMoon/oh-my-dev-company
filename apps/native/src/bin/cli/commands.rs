@@ -33,6 +33,9 @@ const READ: &[&str] = &[
     "comments",
     "report",
     "report-history",
+    "goal",
+    "goal-history",
+    "goal-draft",
     "files",
     "diff",
     "commits",
@@ -55,8 +58,6 @@ const WRITE: &[&str] = &[
     "reply",
     "followup",
     "cancel",
-    "complete",
-    "reopen",
     "report-apply",
 ];
 const COMMON: &str = "project fields limit cursor maxBytes full timeout";
@@ -89,6 +90,9 @@ fn writes(op: &str) -> bool {
 fn keys(op: &str) -> String {
     match op {
         "task.list" => format!("{COMMON} status domain channel"),
+        "task.goal" => "project task round fields maxBytes timeout".into(),
+        "task.goal-history" => format!("{COMMON} task round"),
+        "task.goal-draft" => "project task text budget fields maxBytes timeout".into(),
         "employee.show" => format!("{COMMON} employee"),
         "domain.list" | "channel.list" | "project.tree" => format!("{COMMON} domain"),
         "task.wait" => format!("{WAIT_ARGS} sinceRevision"),
@@ -104,6 +108,7 @@ fn schema(key: &str) -> Value {
     match key {
         "task" => json!({"oneOf":[{"type":"integer","minimum":1},{"type":"string","minLength":1}]}),
         "limit" => json!({"type":"integer","minimum":1,"maximum":100}),
+        "budget" => json!({"type":"integer","minimum":1,"maximum":5}),
         "maxBytes" => json!({"type":"integer","minimum":256,"maximum":262144}),
         "round" | "turns" => json!({"type":"integer","minimum":1}),
         "cursor" | "after" | "sinceRevision" | "revision" => json!({"type":"integer","minimum":0}),
@@ -168,6 +173,7 @@ fn valid(k: &str, v: &Value) -> bool {
         "task" => text(v) || integer(v, 1, max),
         "timeout" => integer(v, 1, 86400),
         "limit" => integer(v, 1, 100),
+        "budget" => integer(v, 1, 5),
         "maxBytes" => integer(v, 256, 262144),
         "round" | "turns" => integer(v, 1, max),
         "cursor" | "after" | "sinceRevision" | "revision" => integer(v, 0, max),
@@ -218,7 +224,12 @@ fn validate(op: String, mut args: Value) -> Result<Command> {
         || matches!(op.as_str(), "task.preview" | "task.submit") && (has("text") == has("draft"))
         || matches!(
             op.as_str(),
-            "task.draft" | "task.discuss" | "task.chat" | "task.reply" | "task.comment"
+            "task.goal-draft"
+                | "task.draft"
+                | "task.discuss"
+                | "task.chat"
+                | "task.reply"
+                | "task.comment"
         ) && !has("text")
     {
         return Err(Error::usage());
@@ -310,7 +321,9 @@ fn position(op: &str, i: usize) -> Result<&'static str> {
         ("employee.show", 0) => Ok("employee"),
         ("task.preview" | "task.discuss" | "task.draft" | "task.submit", 0) => Ok("text"),
         ("task.node", 1) => Ok("node"),
-        ("task.chat" | "task.reply" | "task.comment" | "task.followup", 1) => Ok("text"),
+        ("task.chat" | "task.reply" | "task.comment" | "task.followup" | "task.goal-draft", 1) => {
+            Ok("text")
+        }
         (_, 0) if op.starts_with("task.") || op.starts_with("ci.") || op == "github.preview" => {
             Ok("task")
         }
@@ -421,7 +434,7 @@ pub(super) fn parse(
         return Ok(Command { op, args, timeout });
     }
     if use_stdin {
-        if interactive || !writes(&op) {
+        if interactive || (!writes(&op) && op != "task.goal-draft") {
             return Err(Error::new(
                 "invalid_arguments",
                 "--stdin에는 UTF-8 텍스트를 파이프로 전달하세요.",
@@ -480,9 +493,9 @@ fn catalog() -> [Tool; 6] {
         },
         Tool {
             name: "omdc_task_read",
-            description: "Start with brief. Fetch evidence on demand. Use after for events, file for diff.",
+            description: "Start with brief. goal-history for attempts. goal-draft validates text (objective + 1–6 checks, one per line) without saving or starting work.",
             actions: READ,
-            keys: format!("{COMMON} {READ_ARGS}"),
+            keys: format!("{COMMON} {READ_ARGS} text budget"),
             required: &["task", "action"],
             read_only: true,
         },

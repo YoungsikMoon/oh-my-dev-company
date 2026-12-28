@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
 import { Check, Copy, X, ArrowLeft } from 'lucide-react';
 import { workflows, type PolicyInput, type Project } from '../../../packages/contracts/index.ts';
@@ -10,6 +10,9 @@ import { startForm, taskTargets, type TaskForm } from './newTaskForm';
 import { channelLabel, boardPath } from './domainView';
 import { TaskDiscussion } from './TaskDiscussion';
 import { promptText, resumeDiscussion, type TaskEditor } from './taskPlanning';
+import type { GoalInput } from '../../../packages/contracts/goal.ts';
+import { draftGoal } from './goalView';
+import { GoalFields, GoalConsent, useGoalConsent } from './GoalFields';
 import './newTask.css';
 
 type Props = {
@@ -25,7 +28,9 @@ type Props = {
       practice?: false;
       execution: Execution;
       connect: () => void;
-      submit: (body: Omit<TaskForm, 'omitted'> & Pick<PolicyInput, 'live'>) => void;
+      submit: (
+        body: Omit<TaskForm, 'omitted'> & Pick<PolicyInput, 'live'> & { goal?: GoalInput },
+      ) => void;
     }
 );
 
@@ -81,6 +86,11 @@ function TaskReview({
   const fromAI = discussion?.view === 'draft';
   const [copied, setCopied] = useState('');
   const [transfer, showTransfer] = useState(false);
+  const [track, setTrack] = useState(false);
+  const criteriaPanel = useRef<HTMLDetailsElement>(null);
+  const criteriaId = useId();
+  const [objective, setObjective] = useState<string>();
+  const [budget, setBudget] = useState(2);
   const choice = useAiChoice(
     execution,
     board ? project : undefined,
@@ -90,16 +100,25 @@ function TaskReview({
     { omitted, change: (next) => edit({ ...form, omitted: next }) },
     board?.id,
   );
+  const values = { objective: objective ?? form.title, criteria: form.criteria, budget };
+  const consent = useGoalConsent(
+    track && choice.live?.auto ? JSON.stringify([body, values, choice.live]) : undefined,
+  );
+  const goal = track
+    ? draftGoal(values.objective, values.criteria, budget, consent.checked)
+    : undefined;
+  const request = goal?.input ? { ...body, goal: goal.input } : body;
   const frames = useTaskFrames(
     form.projectId,
     form.boardId,
     board ? choice.mediaVersion : undefined,
-    JSON.stringify([body, project?.version, choice.live, blocked]),
+    JSON.stringify([request, project?.version, choice.live, blocked]),
   );
   const valid =
     !!board &&
     !blocked &&
     !choice.invalid &&
+    (!track || !!goal?.input) &&
     !frames.invalid &&
     !!form.title.trim() &&
     !!form.instruction.trim();
@@ -121,7 +140,7 @@ function TaskReview({
     if (practice) return close();
     uploading(true);
     try {
-      await frames.send(choice.live, (live) => submit(live ? { ...body, live } : body));
+      await frames.send(choice.live, (live) => submit(live ? { ...request, live } : request));
     } finally {
       uploading(false);
     }
@@ -178,25 +197,67 @@ function TaskReview({
           }}
         />
       </label>
-      <details className="plan-section">
+      {!practice && (
+        <label className="goal-toggle">
+          <input
+            type="checkbox"
+            checked={track}
+            aria-controls={criteriaId}
+            onChange={(e) => {
+              setTrack(e.target.checked);
+              if (e.target.checked && criteriaPanel.current) criteriaPanel.current.open = true;
+            }}
+          />
+          첫 회차부터 목표 추적
+        </label>
+      )}
+      <details className="plan-section" ref={criteriaPanel} id={criteriaId}>
         <summary>
-          완료 기준·제한 사항{form.criteria || form.restrictions ? ' 확인 및 수정' : ' 추가'}
+          {track ? '목표와 완료 기준 · 추가 ' + budget + '회 한도' : '완료 기준·제한 사항'}
+          {consent.checked && ' · 자동 보완 허용'}
           {!!form.restrictions.trim() && (
             <span className="plan-constraint">제한 사항 · {form.restrictions.trim()}</span>
           )}
         </summary>
-        <label>
-          완료 기준
-          <textarea
-            rows={3}
-            maxLength={1000}
-            value={form.criteria}
-            onChange={(e) => {
-              setCopied('');
-              edit({ ...form, criteria: e.target.value });
-            }}
-          />
-        </label>
+        {track ? (
+          <>
+            <GoalFields
+              value={values}
+              issue={goal?.issue ?? ''}
+              maxCriteria={1000}
+              change={(patch) => {
+                if (patch.objective !== undefined) setObjective(patch.objective);
+                if (patch.budget !== undefined) setBudget(patch.budget);
+                if (patch.criteria !== undefined) {
+                  setCopied('');
+                  edit({ ...form, criteria: patch.criteria });
+                }
+              }}
+            />
+            <p className="goal-help">
+              후속 지시와 자동 보완이 이 한도를 함께 씁니다.{' '}
+              {execution === 'demo'
+                ? '모의 실행은 실제 검증과 자동 보완을 하지 않습니다.'
+                : '목표와 기준은 독립 QA에 전달되며 조회 권한이 있는 외부 AI에도 보입니다.'}
+            </p>
+            {choice.live?.auto && (
+              <GoalConsent {...consent} repairs={budget} turns={choice.live.turns} />
+            )}
+          </>
+        ) : (
+          <label>
+            완료 기준
+            <textarea
+              rows={3}
+              maxLength={1000}
+              value={form.criteria}
+              onChange={(e) => {
+                setCopied('');
+                edit({ ...form, criteria: e.target.value });
+              }}
+            />
+          </label>
+        )}
         <label>
           제한 사항
           <textarea
@@ -210,6 +271,11 @@ function TaskReview({
           />
         </label>
       </details>
+      {track && !goal?.input && (
+        <small className="goal-missing" role="status">
+          목표 추적에서 목표와 완료 기준을 확인해 주세요.
+        </small>
+      )}
       <details className="plan-section" open={!board || undefined}>
         <summary>
           {board ? workflows[form.workflow] + ' · ' + summary : '업무 위치와 실행 방식 선택'}
@@ -306,7 +372,9 @@ function TaskReview({
               ? '등록 중'
               : execution === 'demo'
                 ? '모의 실행 시작'
-                : '이대로 업무 지시'}
+                : consent.checked
+                  ? '자동 보완 포함해 지시'
+                  : '이대로 업무 지시'}
         </button>
       </div>
     </div>

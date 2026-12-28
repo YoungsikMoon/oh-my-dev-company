@@ -1,6 +1,6 @@
 # Oh My Dev Company
 
-[한국어 안내](README.ko.md) · [Windows x64 download](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.7.1) · [Screenshot tour](docs/tour.md) · Korean interface · [MIT](LICENSE)
+[한국어 안내](README.ko.md) · [Windows x64 v0.8.0 download](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.8.0) · [Screenshot tour](docs/tour.md) · Korean interface · [MIT](LICENSE)
 
 **Oh My Dev Company (OMDC) is a Windows app for running an AI development team from one task thread.**
 
@@ -8,28 +8,36 @@
 
 Describe the problem, review the director’s draft, then follow the team as developers work in an isolated Git copy and a separate reviewer checks the result. Find the task under **Project → Domain → Channel**. You approve changes to the original repository and any push to GitHub.
 
-[![OMDC 0.7.1 showing the sample store, its order management domain and a team discussion about restoring search filters](docs/images/domain-workspace.jpg)](docs/tour.md)
+[![OMDC 0.8.0 showing the sample store, its order management domain and a team discussion about restoring search filters](docs/images/domain-workspace-080.jpg)](docs/tour.md)
 
-In this demo, QA finds that refreshing page three sends the user back to page one. The developer fixes the issue and QA checks it again. The task stays open for review.
+In the sample store, the team checks whether search filters survive a return to the order list. Review the evidence for each criterion and prepare a follow-up for any gaps.
 
-## New in v0.7.1
+## Set a goal in v0.8.0
 
-| What you need | Where to start |
-| --- | --- |
-| Turn a request into a task | Choose **초안 만들기** (create draft). The director asks about missing decisions before you start. [Review a draft](docs/images/task-draft.jpg) |
-| Check the same criteria after a fix | After the first report, use **목표** (goal) to set up to six criteria and allow one to five more rounds. [Track a goal](docs/goal-mode.md) |
-| Find work that needs your decision | **대표 확인** (owner review) brings uncertain results, approval requests and final reports together. [Open the review queue](docs/images/owner-review.jpg) to see an example. |
-| Ask Codex about a project | Grant read access to one project and connect the bundled CLI, Codex skill or MCP server. [Set up access](docs/agent-tools.md) |
+1. Describe the task and review the director’s draft. Choose **첫 회차부터 목표 추적** to include acceptance criteria from the first run.
+2. In live auto-assignment mode, you can opt into repairs for that run. If a check fails, the director can propose a different approach within the same scope and send the revised work through independent QA. Uncertain evidence, stalled progress or an exhausted budget stops further repairs.
+3. Review the history and remaining checks in **목표**. You decide whether to apply changes, push to GitHub and mark the task complete.
 
-[![Goal tracking in the demo with four checks for order search and two follow-up rounds remaining](docs/images/goal-tracking.jpg)](docs/goal-mode.md)
+[![Reviewing a goal and three acceptance criteria before starting a simulated task](docs/images/goal-new.jpg)](docs/goal-mode.md)
 
-The screenshots use simulated tasks. Saving a goal does not start a run. In a live follow-up, keep the goal and criteria at the start of the instructions so QA can report what it verified, what needs work and what remains unknown.
+The demo uses synthetic data. Live QA and repairs require a Codex connection.
+
+<details>
+<summary>What happens when QA rejects a change?</summary>
+
+The director reviews the failed criteria, the assigned developer revises the patch, and independent QA checks the full set again. This replay uses scripted model replies with real tests in an isolated Git workspace.
+
+[![Replanning, revision, independent review and the owner approval step](docs/images/goal-replay.jpg)](docs/images/goal-replay.jpg)
+
+</details>
+
+[Track a goal](docs/goal-mode.md) · [Read progress using the CLI, skill or MCP](docs/agent-tools.md) · [Local verification and limits](docs/verification-0-8-0.md)
 
 [Try the demo](#try-the-demo) · [Set up domains](#how-it-works) · [Connect a project](#use-a-real-project) · [GitHub and Actions](#optional-github-delivery) · [Privacy](SECURITY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Run on Windows
 
-1. Get the [Windows x64 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.7.1/OMDC-0.7.1-windows-x64.zip) and its [SHA-256 checksum](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.7.1/OMDC-0.7.1-windows-x64.zip.sha256) from [v0.7.1](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.7.1). Verify the download before opening it. The executable is unsigned and Windows may display a warning.
+1. Get the [Windows x64 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.8.0/OMDC-0.8.0-windows-x64.zip) and its [SHA-256 checksum](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.8.0/OMDC-0.8.0-windows-x64.zip.sha256) from [v0.8.0](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.8.0). Verify the download before opening it. The executable is unsigned and Windows may display a warning.
 2. Extract the **entire ZIP** to a new local folder and double-click **omdc.exe**. Keep its companion files together. The ZIP includes Node.js. You need [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), Git for development and a compatible Microsoft Store Codex app for live AI work.
 3. For a simulated workspace without sign-in, run `.\omdc.exe --demo` from that folder. [See the demo screens](docs/tour.md).
 
@@ -43,7 +51,7 @@ In the desktop app, go to **전역 설정 → 외부 AI 연동** (Global Setting
 
 > Which OMDC tasks need my review? For each one, list only the remaining uncertainty and the decision I need to make.
 
-External access starts off. Work management permission also allows a client to submit, cancel, complete and reopen tasks. Applying a change to the original or approving a push still requires the desktop app. If you move the ZIP installation, check the connection key and registered paths. [CLI examples and permission levels](docs/agent-tools.md)
+External access starts off. Work management permission also allows a client to submit and cancel tasks. Only the desktop owner can authorize automatic repairs, complete or reopen tasks, apply changes or approve a push. If you move the ZIP installation, check the connection key and registered paths. [CLI examples and permission levels](docs/agent-tools.md)
 
 ## How it works
 
@@ -60,7 +68,7 @@ The correction uses one extra Codex call. The [earlier survey review example](do
 
 To reorganize a project, drag a channel into another domain or choose **⋯ → 채널 이동** (move channel). Tasks and their conversations, attachments and reports move together. With **AI 추천으로 구성하기**, review the materials before sending them to OpenAI, then edit and apply the suggestions you want.
 
-Permitted work can use domain guidance, role and skill preferences and up to three relevant, reviewed notes. Path hints never grant access. A director can draft a note from the latest completed report after you review what will be sent. Review the draft before saving. See the [domain guide and database migration notes](docs/domains.md) and [demo workspace](docs/images/domain-workspace.jpg).
+Permitted work can use domain guidance, role and skill preferences and up to three relevant, reviewed notes. Path hints never grant access. A director can draft a note from the latest completed report after you review what will be sent. Review the draft before saving. See the [domain guide and database migration notes](docs/domains.md) and [demo workspace](docs/images/domain-workspace-080.jpg).
 
 ### Continue the conversation after a report
 

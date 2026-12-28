@@ -476,10 +476,22 @@ pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
         item[field] = Value::Array(rows);
     }
     if let Some(mut goal) = tx.query_row(
-        "SELECT id,objective,criteria,baseRound,budget,state FROM task_goals WHERE postId=? AND state!='ended'",
+        "SELECT g.id,g.objective,g.criteria,g.baseRound,g.budget,g.state,coalesce(c.automatic,0) automatic,coalesce(c.autoUsed,0) autoUsed FROM task_goals g LEFT JOIN goal_control c ON c.goalId=g.id WHERE g.postId=? AND g.state!='ended'",
         [id], object,
     ).optional()? {
         goal["criteria"] = serde_json::from_str(goal["criteria"].as_str().ok_or_else(Error::internal)?).map_err(|_|Error::internal())?;
+        goal["automatic"] = Value::Bool(goal["automatic"] == 1);
+        let mut steps=tx.prepare("SELECT s.runId,r.round,s.createdAt,s.step FROM goal_steps s JOIN runs r ON r.id=s.runId WHERE r.postId=? AND s.goalId=? ORDER BY s.seq")?;
+        let mut rows=steps.query(params![id,goal["id"].as_str()])?;
+        let mut attempts=vec![];
+        while let Some(row)=rows.next()? {
+           let mut attempt:Value=serde_json::from_str(&row.get::<_,String>(3)?)?;
+           attempt["runId"]=row.get::<_,String>(0)?.into();
+           attempt["round"]=row.get::<_,i64>(1)?.into();
+           attempt["createdAt"]=row.get::<_,String>(2)?.into();
+           attempts.push(attempt);
+        }
+        if !attempts.is_empty(){goal["attempts"]=Value::Array(attempts);}
         item["goal"]=goal;
     }
     tx.commit()?;

@@ -1,0 +1,423 @@
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempDisposableSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { analyze, type Tick, type Ticket } from '../apps/server/team.ts';
+import type { GoalStep } from '../packages/contracts/goal.ts';
+
+const original = 'export const due = (n:number) => n - 1;';
+const initial = 'export const due = (n:number) => n;';
+const fixed = 'export const due = (n:number) => Math.max(0,n);';
+const guard = { name: '음수를 제외한다', expression: 'load("due.ts").due(-1) === 0' };
+const positive = { name: '양수를 유지한다', expression: 'load("due.ts").due(10) === 10' };
+const objective = '청구액의 최솟값은 0원이다';
+
+type Scenario = {
+  automatic?: boolean;
+  remaining?: number;
+  turns?: number;
+  stop?: boolean;
+  firstFailed?: boolean;
+  stubborn?: boolean;
+  blocked?: boolean;
+  unknown?: boolean;
+  badPlan?: boolean;
+  firstSuccess?: boolean;
+  analysis?: boolean;
+  peers?: boolean;
+  tamper?: boolean;
+  workspaceDrift?: boolean;
+  manualGoal?: boolean;
+  dirty?: boolean;
+  alone?: boolean;
+};
+
+async function run(t: TestContext, opts: Scenario = {}) {
+  const tmp = mkdtempDisposableSync(join(tmpdir(), 'goal-team-'));
+  t.after(() => tmp.remove());
+  const dir = realpathSync(tmp.path);
+  const root = join(dir, 'source'),
+    workspace = join(dir, 'workspace');
+  mkdirSync(root);
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      ['-c', 'user.name=fixture', '-c', 'user.email=fixture@localhost', ...args],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        windowsHide: true,
+        env: {
+          PATH: process.env.PATH,
+          SystemRoot: process.env.SystemRoot,
+          GIT_CONFIG_NOSYSTEM: '1',
+          GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+        },
+      },
+    ).trim();
+  git('init', '--template=', '--initial-branch=trunk', '-q');
+  writeFileSync(join(root, 'due.ts'), original);
+  git('add', '--', 'due.ts');
+  if (opts.tamper) {
+    writeFileSync(join(root, 'due.test.ts'), original);
+    git('add', '--', 'due.test.ts');
+  }
+  git('commit', '-qm', 'base');
+  const head = git('rev-parse', 'HEAD');
+  const ticket: Ticket = {
+    mode: opts.analysis ? 'analysis' : 'development',
+    id: 'run',
+    postId: 'post',
+    projectId: 'p',
+    title: '청구액 고치기',
+    instruction: '기존 할인 규칙은 유지해주세요.',
+    settings: {
+      workflow: 'development',
+      collaboration: '',
+      criteria: '',
+      restrictions: '',
+      boardId: 'b',
+      boardName: '계산',
+      live: { stamp: 'x', version: 1, auto: true, turns: opts.turns ?? 12 },
+      goal: {
+        id: 'g',
+        count: 2,
+        automatic: opts.automatic ?? true,
+        remaining: opts.remaining ?? 3,
+        objective,
+        criteria: ['양수 유지', opts.unknown ? '운영 서버 응답 속도 30% 향상' : '음수 제외'],
+      },
+      members: (['lead', 'dev', 'front', 'qa'] as const).map((role) => ({
+        id: role,
+        name: role,
+        role,
+        active: true,
+        projectId: 'p',
+        position: role,
+        manager: null,
+        responsibility: role,
+        specialty: '',
+        instructions: '',
+        skills: [],
+      })),
+    },
+  };
+  if (opts.manualGoal) {
+    delete ticket.settings.goal;
+    ticket.settings.manualGoal = true;
+  }
+  const defaults = { model: '', effort: '', models: [], allow: [], instructions: '' };
+  const events: Tick[] = [],
+    history: GoalStep[] = [],
+    reserved: number[] = [],
+    prompts: string[] = [];
+  let author = 0,
+    qa = 0;
+  const result = await analyze(ticket, {
+    root,
+    workspace,
+    data: {
+      version: 1,
+      system: defaults,
+      project: {
+        ...defaults,
+        enabled: true,
+        sources: opts.tamper ? ['due.ts', 'due.test.ts'] : ['due.ts'],
+        useGuides: false,
+      },
+      members: {},
+      recent: [],
+      inventory: null,
+      connection: {
+        login: 'chatgpt',
+        version: 'a',
+        ready: true,
+        message: '',
+        checkedAt: '',
+        models: [
+          {
+            id: 'm',
+            name: 'm',
+            efforts: ['high', 'medium'],
+            defaultEffort: 'medium',
+            isDefault: true,
+          },
+        ],
+      },
+    },
+    registeredSkill: () => assert.fail(),
+    lookup: () => assert.fail(),
+    signal: new AbortController().signal,
+    publish: (e) => events.push(e),
+    check: () => {},
+    goalLoop: opts.alone
+      ? undefined
+      : {
+          reserve: (n) => {
+            reserved.push(n);
+            if (opts.stop) throw new Error('권한 회수');
+          },
+          record: (step) => history.push(structuredClone(step)),
+        },
+    runner: async ({ prompt, schema, onEvent, model, effort }) => {
+      prompts.push(prompt);
+      if (!opts.manualGoal) assert.ok(prompt.includes(objective));
+      onEvent({ kind: 'thread', id: 't' });
+      const fields = schema.properties as object;
+      const response = (value: object) => ({
+        text: JSON.stringify(value),
+        tokens: 10,
+        model,
+        effort,
+      });
+      const cite = (quote: string) => [{ path: 'due.ts', line: 1, quote }];
+      if ('assignments' in fields)
+        return response({
+          status: 'done',
+          role: 'dev',
+          summary: '청구 계산 수정',
+          citations: [],
+          assignments: [
+            {
+              role: 'dev',
+              task: '할인 계산을 고치고 검증',
+              files: opts.analysis ? [] : opts.tamper ? ['due.test.ts'] : ['due.ts'],
+              readFiles: ['due.ts'],
+              after: [],
+            },
+            ...(opts.peers
+              ? [
+                  {
+                    role: 'front',
+                    task: '화면에 표시할 수치 조건 검토',
+                    readFiles: ['due.ts'],
+                    files: [],
+                    after: [],
+                  },
+                ]
+              : []),
+          ],
+        });
+      if ('change' in fields) {
+        assert.match(prompt, /음수/);
+        return response({
+          status: opts.blocked ? 'blocked' : 'done',
+          role: opts.peers && qa === 1 ? 'front' : 'dev',
+          summary: opts.blocked ? '정책을 다시 검토해 주세요.' : '금액 범위 수정',
+          citations: [],
+          cause: '음수 입력에 대한 하한 처리가 없음',
+          change: qa === 2 ? '금액 단위와 음수 경계 대조' : '청구 연산 결과와 0 중 큰 값을 반환',
+          verification: '양수와 음수 각각의 결과 검사',
+          files: opts.badPlan ? ['pay.ts'] : opts.analysis ? [] : ['due.ts'],
+        });
+      }
+      if (opts.analysis && !('checks' in fields) && !prompt.includes('"role":"qa"')) {
+        author++;
+        return response({
+          status: 'done',
+          summary: '계산식의 부호 분석',
+          role: '',
+          citations: cite(original),
+        });
+      }
+      if ('edits' in fields) {
+        author++;
+        const before = author === 1 ? original : initial;
+        const after = opts.firstSuccess
+          ? fixed
+          : author === 1
+            ? initial
+            : opts.stubborn
+              ? 'export const due = (n:number) => +n;'
+              : fixed;
+        if (author === 2) assert.ok(prompt.includes('청구 연산 결과와 0 중 큰 값'));
+        return response({
+          role: '',
+          summary: '입력 범위 수정',
+          status: 'done',
+          citations: opts.tamper
+            ? [{ path: 'due.test.ts', line: 1, quote: original }]
+            : cite(before),
+          edits: [{ path: opts.tamper ? 'due.test.ts' : 'due.ts', before, after }],
+          tests:
+            author === 1
+              ? opts.firstFailed
+                ? [positive, guard]
+                : [positive]
+              : opts.stubborn
+                ? [positive]
+                : [guard],
+        });
+      }
+      if (opts.manualGoal) {
+        assert.ok(!('checks' in fields));
+        return response({
+          role: '',
+          status: 'needs_changes',
+          summary: '미달',
+          citations: cite(original),
+        });
+      }
+      assert.ok('checks' in fields);
+      if (opts.workspaceDrift) writeFileSync(join(workspace, 'due.ts'), original);
+      if (opts.dirty) git('commit', '--allow-empty', '-qm', '원본 기준 이동');
+      qa++;
+      const quote = opts.analysis
+        ? original
+        : opts.firstSuccess
+          ? fixed
+          : author === 1
+            ? initial
+            : opts.stubborn
+              ? 'export const due = (n:number) => +n;'
+              : fixed;
+      const missing = opts.unknown ? false : opts.peers ? qa < 3 : quote !== fixed;
+      return response({
+        status: 'done',
+        summary: missing ? '음수 처리 보완' : '범위 확인',
+        role: '',
+        citations: cite(quote),
+        checks: [
+          {
+            reason: '양수 유지',
+            citation: 1,
+            verdict: opts.peers && qa === 1 ? 'missing' : 'verified',
+          },
+          {
+            reason: missing ? '음수 포함' : '계산식 대조',
+            citation: 1,
+            verdict: missing ? 'missing' : 'verified',
+          },
+        ],
+        next: missing ? '하한 보완' : '',
+      });
+    },
+  });
+  assert.equal(git('rev-parse', 'HEAD'), head);
+  assert.equal(git('status', '--porcelain'), '');
+  assert.equal(readFileSync(join(root, 'due.ts'), 'utf8'), original);
+  return {
+    result,
+    history,
+    reserved,
+    prompts,
+    events,
+    author,
+    qa,
+    changed: opts.analysis ? undefined : readFileSync(join(workspace, 'due.ts'), 'utf8'),
+  };
+}
+
+test('자동 보완은 같은 격리 작업본에서 목표 미달 원인을 기술이사가 재계획하고 QA가 모든 기준을 재검증한다', async (t) => {
+  const { result, history, reserved, events, changed } = await run(t);
+  assert.equal(result.ok, true);
+  assert.ok(result.delivery);
+  assert.equal(changed, fixed);
+  assert.deepEqual(reserved, [1]);
+  assert.deepEqual(
+    history.map(({ node, outcome }) => [node, outcome]),
+    [
+      ['Q', 'missing'],
+      ['P2', 'repair'],
+      ['Q2', 'verified'],
+    ],
+  );
+  assert.equal(history[2].tokens, 60);
+  assert.equal(history[2].calls, 6);
+  assert.equal(history[2].commit, result.delivery.commit);
+  assert.notEqual(history[0].commit, history[2].commit);
+  assert.deepEqual(
+    events.flatMap((e) => e.add ?? []).map((n) => n.id),
+    ['L', 'D', 'I', 'Q', 'P2', 'D2', 'Q2'],
+  );
+  assert.ok(history[1].plan?.includes('청구 연산 결과'));
+  assert.ok(history[0].review?.checks.some((c) => c.verdict === 'missing'));
+  assert.ok(result.goalReview?.checks.every((c) => c.verdict === 'verified'));
+});
+
+test('잘 해결된 업무는 여유가 있어도 추가 호출하지 않는다', async (t) => {
+  const { result, reserved, prompts, history } = await run(t, { firstSuccess: true });
+  assert.ok(result.delivery);
+  assert.deepEqual(reserved, []);
+  assert.equal(prompts.length, 3);
+  assert.equal(history.at(-1)?.outcome, 'verified');
+});
+
+test('초기 인수 검사 실패를 수정하고 기존 검사와 새 검사를 함께 통과한 후보만 독립 QA에 보낸다', async (t) => {
+  const { result, history, qa } = await run(t, { firstFailed: true });
+  assert.equal(result.ok, true);
+  assert.equal(qa, 1);
+  assert.deepEqual(
+    history.map((s) => s.node),
+    ['I', 'P2', 'Q2'],
+  );
+  assert.ok(history[0].checks?.some((c) => c.startsWith('실패')));
+});
+
+test('실패한 검사식을 다음 제출에서 빼거나 같은 기준에 반복 실패하면 자동 실행을 종료한다', async (t) => {
+  for (const firstFailed of [true, false]) {
+    const { result, history, author, qa, reserved } = await run(t, { firstFailed, stubborn: true });
+    assert.equal(result.ok, false);
+    assert.equal(result.delivery, undefined);
+    assert.equal(author, 2);
+    assert.equal(qa, firstFailed ? 0 : 2);
+    assert.deepEqual(reserved, [1]);
+    assert.equal(history.at(-1)?.outcome, 'decision');
+  }
+});
+
+test('한도 부족, 권한 회수, 미허용, 외부 근거 부재, 허용되지 않은 재계획에서 보완이 시작되지 않는다', async (t) => {
+  for (const [opts, outcome] of [
+    [{ turns: 5 }, 'limit'],
+    [{ remaining: 0 }, 'limit'],
+    [{ blocked: true }, 'decision'],
+    [{ badPlan: true }, 'decision'],
+    [{ unknown: true }, 'unknown'],
+    [{ automatic: false }, undefined],
+    [{ manualGoal: true }, undefined],
+  ] as const) {
+    const { result, history, author } = await run(t, { ...opts, analysis: true });
+    assert.equal(result.delivery, undefined);
+    assert.equal(author, 1);
+    assert.equal(history.at(-1)?.outcome, outcome);
+    if (outcome === 'unknown') assert.equal(result.goalReview?.checks[1].verdict, 'unknown');
+  }
+  await assert.rejects(run(t, { stop: true, analysis: true }), /권한 회수/);
+  await assert.rejects(run(t, { alone: true }), /자동 보완/);
+});
+
+test('미달 항목이 줄면 기존 담당자 중에서 다시 배정하고 보완별 실행 기록과 QA를 분리한다', async (t) => {
+  const { history, events, result, reserved } = await run(t, { analysis: true, peers: true });
+  assert.equal(result.ok, true);
+  assert.deepEqual(reserved, [1, 2]);
+  assert.deepEqual(
+    history.map((h) => h.node),
+    ['Q', 'P2', 'Q2', 'P3', 'Q3'],
+  );
+  const fixes = events.flatMap((e) =>
+    (e.add ?? []).filter((n) => /^D[23]$/.test(n.id)).map((n) => [n.role, e.reworkOf]),
+  );
+  assert.deepEqual(fixes, [
+    ['front', 'W1'],
+    ['dev', 'D'],
+  ]);
+  assert.deepEqual(
+    history.map((h) => h.calls),
+    [4, 5, 7, 8, 10],
+  );
+  assert.match(result.summary, /자동 보완 2회/);
+});
+
+test('직원의 기존 테스트 변경과 검토 중 변경된 원본 커밋을 차단한다', async (t) => {
+  await assert.rejects(run(t, { tamper: true }), /기존 테스트/);
+  await assert.rejects(run(t, { dirty: true, firstSuccess: true }), /저장소 또는 검토한 변경/);
+  await assert.rejects(run(t, { workspaceDrift: true, firstSuccess: true }), /검사 대상 파일/);
+});

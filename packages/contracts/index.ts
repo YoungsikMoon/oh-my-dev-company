@@ -129,7 +129,16 @@ export function parallelTeam(turns: LiveChoice['turns']) {
   return turns === 4 || turns === 6;
 }
 export interface RunSettings {
-  goal?: { id: string; count: number };
+  /** This round did not share a stored goal. Do not infer retry consent. */
+  manualGoal?: true;
+  goal?: {
+    id: string;
+    count: number;
+    objective?: string;
+    criteria?: string[];
+    automatic?: boolean;
+    remaining?: number;
+  };
   route?: FlowRoute;
   live?: LiveChoice & { stamp: string };
   boardId: string;
@@ -153,6 +162,7 @@ export interface Managed {
   version: number;
 }
 export interface PostInput extends PolicyInput {
+  goal?: import('./goal.ts').GoalInput;
   boardId?: string;
   projectId: string;
   title: string;
@@ -160,6 +170,7 @@ export interface PostInput extends PolicyInput {
   mode: Mode;
 }
 export interface FollowInput extends PolicyInput {
+  goalConsent?: string;
   chatImagesId?: string;
   reportId: string;
   expectedLastCommentId?: string;
@@ -189,7 +200,7 @@ export const postStatuses = [
   'failed',
 ] as const;
 export type PostStatus = (typeof postStatuses)[number];
-export interface Post extends PostInput {
+export interface Post extends Omit<PostInput, 'goal'> {
   // The CEO's decision belongs to this run, independent of the model's result.
   completedAt?: string | null;
   completionRevision?: number;
@@ -274,10 +285,12 @@ export interface ExecutionDetail {
   skipped: string[];
   guides: string[];
   tokens?: number;
+  tokenSplit?: { input: number; output: number };
   elapsedMs?: number;
   confirmed?: boolean;
 }
 export interface FlowEvent {
+  goalStep?: import('./goal.ts').GoalStep;
   // Final, verified workspace changes. Per-turn proposals are in ExecutionDetail.
   changedFiles?: string[];
   // A suggested participant only. This never authorizes repository access.

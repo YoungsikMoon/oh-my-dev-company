@@ -101,6 +101,7 @@ async fn lookup(o: &Arc<Office>, auth: &Access, op: &str, args: &Value) -> Resul
         let mut result = json!({"version":env!("CARGO_PKG_VERSION"),"api":1,"connected":true,"demo":o.demo,"grants":auth.grants,"diff":auth.diff,"ownerActions":false});
         if op == "capabilities" {
             result["writes"] = json!(writes::OPS);
+            result["goalReads"] = json!(["task.goal", "task.goal-history", "task.goal-draft"]);
             result["maxWaitSeconds"] = 20.into();
         }
         if matches!(op, "doctor" | "status") {
@@ -285,6 +286,9 @@ async fn dispatch(o: &Arc<Office>, auth: &Access, op: &str, args: &Value) -> Res
         return Err(invalid());
     }
     let result = match op {
+        // Old API 1 clients may still advertise these actions. Reject them
+        // before reservation so even historical receipts cannot be replayed.
+        "task.complete" | "task.reopen" => Err(denied()),
         "task.wait" | "ci.wait" => wait(o, auth, op == "ci.wait", args).await,
         "task.preview" => writes::execute(o, auth, op, args).await,
         name if writes::OPS.contains(&name) => writes::execute(o, auth, op, args).await,

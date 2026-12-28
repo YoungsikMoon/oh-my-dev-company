@@ -369,6 +369,11 @@ pub fn follow_up(db: &mut Connection, key: &str, post_id: &str, body: &Value) ->
     }
     command(db, key, image_identity(args, body), |db| {
         let post = current(db, post_id)?;
+        if key.starts_with("agent-") && (body.get("goalConsent").is_some()
+            || db.prepare("SELECT 1 FROM task_goals g JOIN goal_control c ON c.goalId=g.id WHERE g.postId=?1 AND g.state!='ended' AND c.automatic=1
+            UNION ALL SELECT 1 FROM task_completion WHERE runId=?2 AND completedAt IS NOT NULL")?.exists(params![post_id, post.run])?) {
+            return Err(Error::new(403, "대표가 업무를 직접 재개하거나 자동 보완 설정을 확인해 주세요."));
+        }
         let report_id = body["reportId"].as_str();
         let report_run = required(db.query_row(
             "SELECT runId FROM comments WHERE id=? AND postId=? AND kind='report'",
@@ -400,7 +405,7 @@ pub fn follow_up(db: &mut Connection, key: &str, post_id: &str, body: &Value) ->
         }
 
         let time = now();
-        if db.prepare("SELECT 1 FROM task_goals WHERE postId=? AND (state='paused' OR (state='active' AND baseRound+budget<=?))")?
+        if db.prepare("SELECT 1 FROM task_goals WHERE postId=? AND (state='paused' OR (state='active' AND baseRound+budget<=?+coalesce((SELECT autoUsed FROM goal_control c WHERE c.goalId=task_goals.id),0)))")?
             .exists(params![post_id, post.round])? {
             return Err(Error::new(409, "목표가 일시정지 상태이거나 추가 회차 한도에 도달했습니다. 목표를 확인하세요."));
         }

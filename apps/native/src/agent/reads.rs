@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 mod catalog;
 mod detail;
 mod flow;
+mod goals;
 mod safe;
 #[cfg(test)]
 mod tests;
@@ -239,6 +240,10 @@ pub(super) fn read(db: &Connection, op: &str, args: &Value, grants: &Value) -> R
         "project.list" | "project.show" | "project.tree" | "domain.list" | "channel.list"
         | "employee.list" | "employee.show" => catalog::get(db, op, args, grants, &page)?,
         "task.list" => tasks(db, args, grants, &page)?,
+        "task.goal" | "task.goal-history" | "task.goal-draft" => {
+            let (project, id) = resolve_task(db, args, grants)?;
+            goals::get(db, &project, &id, op, args, &page)?
+        }
         "github.status" | "github.preview" if args.get("task").is_none() => {
             catalog::get(db, op, args, grants, &page)?
         }

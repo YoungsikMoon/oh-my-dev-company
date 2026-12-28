@@ -155,6 +155,21 @@
 .flow-team-stats > span {
   white-space: nowrap;
 }
+.flow-team-stats .flow-fold {
+  color: var(--accent);
+  padding: 4px 6px;
+}
+.flow-list ol {
+  list-style: none;
+  padding: 0;
+}
+.flow-list summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 8px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
 .flow-roster {
   display: flex;
   flex: none;

@@ -12,8 +12,6 @@ pub(super) const OPS: &[&str] = &[
     "task.reply",
     "task.followup",
     "task.cancel",
-    "task.complete",
-    "task.reopen",
     "task.report-apply",
 ];
 const PRIVATE: &str =
@@ -158,10 +156,7 @@ fn reserve(
         (reads::resolve_project(&tx, args, &a.grants)?, None)
     };
     let level = a.grants[&project].as_str().ok_or_else(denied)?;
-    let work = matches!(
-        op,
-        "task.submit" | "task.cancel" | "task.complete" | "task.reopen" | "task.report-apply"
-    );
+    let work = matches!(op, "task.submit" | "task.cancel" | "task.report-apply");
     if (work && level != "work") || level == "read" {
         return Err(denied());
     }
@@ -249,6 +244,12 @@ fn reserve(
             ));
         }
         if matches!(op, "task.preview" | "task.submit") {
+            if brief["status"] == "done" || brief["goal"]["automatic"] == true {
+                return Err(Error::new(
+                    409,
+                    "완료한 업무나 자동 보완이 켜진 업무는 대표가 앱에서 다음 지시를 확인해 주세요.",
+                ));
+            }
             if brief["goal"]["state"] == "paused" {
                 return Err(Error::new(
                     409,
@@ -529,11 +530,6 @@ async fn run(
         "task.cancel" => {
             route = vec!["runs", b["runId"].as_str().ok_or_else(invalid)?, "cancel"];
             "cancel"
-        }
-        "task.complete" | "task.reopen" => {
-            body = json!({"completed":op=="task.complete","runId":b["runId"],"reportId":b["reportId"],"expectedVersion":b["postVersion"],"expectedRevision":b["completionRevision"]});
-            route.push("completion");
-            "completion"
         }
         "task.report-apply" => {
             body = json!({"runId":b["runId"],"reportId":b["reportId"],"answerId":text(&args["message"],128)?,"expectedVersion":b["postVersion"],"expectedReportVersion":b["reportVersion"],"expectedLastCommentId":b["lastCommentId"]});

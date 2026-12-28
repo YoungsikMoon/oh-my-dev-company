@@ -1,9 +1,29 @@
-export type Goal = {
-  id: string;
+export type GoalInput = {
   objective: string;
   criteria: string[];
-  baseRound: number;
   budget: number;
+  automatic?: boolean;
+};
+
+export type GoalStep = {
+  attempt: number;
+  node: string;
+  outcome: 'verified' | 'missing' | 'unknown' | 'decision' | 'repair' | 'limit';
+  reason: string;
+  review?: GoalReview;
+  checks?: string[];
+  commit?: string;
+  files?: string[];
+  calls: number;
+  tokens?: number;
+  plan?: string;
+};
+export type GoalAttempt = GoalStep & { runId: string; round: number; createdAt: string };
+export type Goal = GoalInput & {
+  id: string;
+  autoUsed?: number;
+  attempts?: GoalAttempt[];
+  baseRound: number;
   state: 'active' | 'paused';
 };
 
@@ -14,7 +34,7 @@ export type GoalReview = {
 };
 
 export function goalRemaining(goal: Goal, round: number) {
-  return Math.max(0, goal.baseRound + goal.budget - round);
+  return Math.max(0, goal.baseRound + goal.budget - round - (goal.autoUsed ?? 0));
 }
 
 // The text is visible in the existing editable confirmation. Never insert goal

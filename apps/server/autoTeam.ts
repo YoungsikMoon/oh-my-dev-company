@@ -5,15 +5,18 @@ import type { Tick } from './team.ts';
 import type { Case } from './developmentChecks.ts';
 import { reject } from './projects.ts';
 import { runPlan, type Assignment } from './teamPlan.ts';
+import type { AutomaticGoal, Replan, changedPlan } from './goalLoop.ts';
 
 export type Proposal = { edits: { path: string; before: string; after: string }[]; tests: Case[] };
 export type Submission = ReturnType<typeof verifyResult> & {
+  repair?: ReturnType<typeof changedPlan>;
   goalReview?: import('../../packages/contracts/goal.ts').GoalReview;
   assignments?: Assignment[];
   questionTo?: Role;
   proposal?: Proposal;
 };
 export type Unit = {
+  reworkOf?: string;
   assignment: Assignment;
   sources: Source[];
   targets?: Role[];
@@ -31,9 +34,12 @@ type Execute = (
   transfers: Transfer,
   rework?: boolean,
   unit?: Unit,
+  replanning?: Replan,
 ) => Promise<Submission>;
 type Completed = { node: string; result: Submission };
 type Options = {
+  goal?: AutomaticGoal;
+  holdRepairs?: boolean;
   plan: Submission;
   leadNode: string;
   actor: (role: Role) => Member;
@@ -50,6 +56,8 @@ type Options = {
 };
 
 export async function runAutomatic({
+  goal,
+  holdRepairs,
   plan,
   leadNode,
   actor,
@@ -198,7 +206,7 @@ export async function runAutomatic({
     const text = resultFor(role, work);
     if (questions.has(role)) extra.push(questions.get(role)!);
     // Keep assignment instructions in the handoff, not in the final answer.
-    if (role !== plan.role) extra.push(actor(role).position + ' · ' + evidence[node]);
+    if (!goal && role !== plan.role) extra.push(actor(role).position + ' · ' + evidence[node]);
     transfers[node] = [questions.get(role), text].filter(Boolean).join('\n');
   }
   let findings = completed.get(plan.role)!.result;
@@ -246,8 +254,120 @@ export async function runAutomatic({
     findings.status === 'needs_changes'
       ? findings
       : await execute('qa', qa, 'Q', '독립 검토', transfers);
+  if (goal) {
+    // One run, one workspace, one absolute call ceiling. Only the server can
+    // reserve another attempt. A proposal never opens a new scope or delivery.
+    let parent = review === findings ? 'I' : 'Q';
+    let attempt = 0;
+    const steps: Replan = { jobs: dev ? writers : jobs, changes: [] };
+    const assigned = new Map([...completed].map(([role, { node }]) => [role, node]));
+    let lastRole = plan.role;
+    while (true) {
+      check();
+      const state =
+        review.status === 'blocked'
+          ? { outcome: 'decision' as const, reason: review.summary.slice(0, 240) }
+          : goal.decide(attempt, review.goalReview, review.status === 'done', dev);
+      goal.record(attempt, parent, state, review.goalReview, dev);
+      if (state.outcome !== 'missing') {
+        if (state.outcome !== 'verified') review.status = 'needs_changes';
+        break;
+      }
+      const issue = review.goalReview
+        ? review.goalReview.checks.flatMap((c, i) =>
+            c.verdict === 'missing' ? ['기준 ' + (i + 1) + ' · ' + c.reason] : [],
+          )
+        : dev!.checks.filter((c) => c.startsWith('실패'));
+      const request = [
+        ...new Set([state.reason, ...issue, review === findings ? '' : review.summary]),
+      ]
+        .filter(Boolean)
+        .join('\n');
+      goal.reserve(++attempt);
+      const suffix = String(attempt + 1);
+      const leadId = 'P' + suffix;
+      const response = await execute(
+        'lead',
+        actor('lead'),
+        leadId,
+        '자동 보완 ' + attempt + ' · 원인 분석 및 재배정',
+        { [parent]: request },
+        true,
+        undefined,
+        steps,
+      );
+      if (!response.repair) {
+        const reason = response.summary.slice(0, 240);
+        goal.record(attempt, leadId, { outcome: 'decision', reason });
+        review.status = 'needs_changes';
+        break;
+      }
+      const { assignment, change } = response.repair;
+      steps.changes.push(change);
+      goal.record(
+        attempt,
+        leadId,
+        { outcome: 'repair', reason: state.reason },
+        undefined,
+        undefined,
+        assignment.task,
+      );
+      extra.push(
+        '자동 보완 ' +
+          attempt +
+          ' · ' +
+          actor(assignment.role).position +
+          ' · ' +
+          state.reason +
+          ' → ' +
+          change,
+      );
+      const repairId = 'D' + suffix;
+      const prior = assigned.get(assignment.role)!;
+      // Keep unchanged peers' evidence for QA. Give the selected specialist
+      // only its own prior result, the rejected criteria and the revised plan.
+      const handoff = [request, assignment.task, evidence[prior]].join('\n');
+      findings = await execute(
+        'analyst',
+        actor(assignment.role),
+        repairId,
+        '자동 보완 ' + attempt + ' · ' + (dev ? '수정 및 재검사' : '분석 보완'),
+        { [leadId]: handoff },
+        true,
+        {
+          assignment,
+          reworkOf: prior,
+          sources: materials(assignment, dev?.sources ?? sources, []),
+        },
+      );
+      assigned.set(assignment.role, repairId);
+      lastRole = assignment.role;
+      if (findings.status !== 'done') {
+        review = findings;
+        parent = repairId;
+        continue;
+      }
+      const latest = [...assigned].map(
+        ([role, node]) => actor(role).position + ' · ' + evidence[node],
+      );
+      parent = 'Q' + suffix;
+      review = await execute(
+        'qa',
+        qa,
+        parent,
+        '자동 보완 ' + attempt + ' · 전체 기준 재검토',
+        { [repairId]: [assignment.task, ...latest].join('\n') },
+        true,
+      );
+    }
+    // The final answer uses the latest result only. Earlier attempts remain
+    // visible in the workflow without contradicting the corrected findings.
+    for (const [role, node] of assigned)
+      if (role !== lastRole) extra.push(actor(role).position + ' · ' + evidence[node]);
+    return { findings, review, extra, ids: Object.keys(evidence) };
+  }
   const remaining = turns - 1 - jobs.length - questions.size * 2 - (review === findings ? 0 : 1);
-  if (review.status === 'needs_changes' && remaining >= 2) {
+  if (!holdRepairs && review.status === 'needs_changes' && remaining >= 2) {
     const parent = evidence.Q ? 'Q' : 'I';
     extra.push(
       evidence.Q

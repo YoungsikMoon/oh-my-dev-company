@@ -7,7 +7,7 @@ import { director } from './director.ts';
 import { acceptSupplement } from './reportAddenda.ts';
 import type { DirectorMessage, ReportAddendum } from '../../packages/contracts/director.ts';
 import { taskPlan } from './taskPlan.ts';
-import { editGoal, goalForRound, taskGoal } from './taskGoal.ts';
+import { editGoal, goalForRound, initialGoal, taskGoal } from './taskGoal.ts';
 import type { TaskPlanEvent } from '../../packages/contracts/taskPlan.ts';
 import { domainAssist } from './domainAssist.ts';
 import { chatImages, saveImages, claimImages } from './chatImages.ts';
@@ -630,8 +630,20 @@ export class Store {
     const { projectId, title, instruction, mode } = input;
     return this.command(
       key,
-      ['create', projectId, title, instruction, mode, ...policyIdentity(input, input.boardId)],
-      () => this.insertPost(input),
+      [
+        'create',
+        projectId,
+        title,
+        instruction,
+        mode,
+        ...policyIdentity(input, input.boardId),
+        ...(input.goal === undefined ? [] : ['goal', input.goal]),
+      ],
+      () => {
+        if (key.startsWith('agent-') && input.goal !== undefined)
+          fail(403, '대표가 직접 목표를 설정해 주세요.');
+        return this.insertPost(input);
+      },
     );
   }
 
@@ -667,6 +679,10 @@ export class Store {
       settings.criteria,
       settings.restrictions,
     );
+    if (input.goal !== undefined) {
+      const goal = initialGoal(this.db, postId, input.goal, input.live);
+      if (input.live) settings.goal = goal;
+    }
     const runId = this.beginRound(postId, 1, input, createdAt, settings, sample, legacy);
     return { postId, runId };
   }
@@ -769,6 +785,19 @@ export class Store {
     return this.command(key, ['task-goal', postId, raw], () => {
       const post = this.post(postId);
       activeBoard(this.db, post.projectId, post.boardId);
+      if (key.startsWith('agent-')) fail(403, '목표 제어는 대표만 할 수 있습니다.');
+      if (raw && typeof raw === 'object' && 'action' in raw && raw.action === 'resolve') {
+        const b = fields(raw, ['action', 'expectedVersion', 'runId', 'confirmedStopped']);
+        if (
+          b.expectedVersion !== post.version ||
+          b.runId !== post.runId ||
+          b.confirmedStopped !== true ||
+          post.status !== 'reconciling'
+        )
+          fail(409, '최신 회차와 실제 호출 종료 여부를 확인해 주세요.');
+        const commentId = this.live.closeUnknown(post.runId, postId);
+        return { postId, runId: post.runId, commentId };
+      }
       return editGoal(this.db, post, raw);
     });
   }
@@ -850,8 +879,18 @@ export class Store {
         ...policyIdentity(input),
         ...(input.expectedLastCommentId === undefined ? [] : [input.expectedLastCommentId]),
         ...(input.chatImagesId === undefined ? [] : ['images', input.chatImagesId]),
+        ...(input.goalConsent === undefined ? [] : ['goalConsent', input.goalConsent]),
       ],
-      () => this.insertFollowUp(postId, input),
+      () => {
+        if (
+          key.startsWith('agent-') &&
+          (input.goalConsent !== undefined ||
+            taskGoal(this.db, postId)?.automatic ||
+            this.post(postId).completedAt)
+        )
+          fail(403, '대표가 업무를 직접 재개하거나 자동 보완 설정을 확인해 주세요.');
+        return this.insertFollowUp(postId, input);
+      },
     );
   }
 
@@ -892,7 +931,7 @@ export class Store {
     ) {
       fail(409, '대화가 변경됐습니다. 최신 메시지를 확인한 뒤 다시 보내세요.');
     }
-    const goal = goalForRound(this.db, post, instruction);
+    const goal = goalForRound(this.db, post, instruction, input.live, input.goalConsent);
     const createdAt = now();
     const runId = this.beginRound(
       postId,
@@ -907,6 +946,9 @@ export class Store {
           restrictions: input.restrictions ?? post.restrictions,
         }),
         ...(goal && input.live && !ciRepair && { goal }),
+        ...((!goal || ciRepair) &&
+          input.live &&
+          taskGoal(this.db, postId) && { manualGoal: true as const }),
         ...(ciRepair && { ciRepair }),
       },
     );
@@ -1012,6 +1054,14 @@ export class Store {
       createdAt,
       JSON.stringify(settings),
     );
+    if (settings.goal?.automatic) {
+      this.execute(
+        'INSERT INTO goal_dispatch(runId,goalId,startedAt) VALUES(?,?,?)',
+        id,
+        settings.goal.id,
+        Date.now(),
+      );
+    }
     if (input.live?.framesId !== undefined) {
       const { projectId } = required(
         this.one<{ projectId: string }>('SELECT projectId FROM posts WHERE id=?', postId),

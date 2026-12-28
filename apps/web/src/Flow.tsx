@@ -35,6 +35,8 @@ import {
   graphSize,
   deliveryHistory,
   projectFlow,
+  foldRepairs,
+  repairGroups,
   routeName,
   timelineLength,
   type Snapshot,
@@ -83,6 +85,30 @@ function TaskCard({ data }: NodeProps<CardNode>) {
       ? name
       : role;
   const route = routeName(task);
+  if (task.folded)
+    return (
+      <>
+        <Handle type="target" position={Position.Left} />
+        <button
+          type="button"
+          className="nopan flow-task"
+          onFocus={(e) => {
+            if (e.target.matches(':focus-visible')) focusTask();
+          }}
+          aria-label={'자동 보완 ' + task.folded + '회 · 세 단계 펼치기'}
+          aria-expanded={false}
+          onClick={() => open(task.id)}
+        >
+          <span className="flow-role">자동 보완 {task.folded}회</span>
+          <strong>계획 · 수정 · 재검토</strong>
+          <span className="flow-task-foot">
+            <Status task={task} state={task.state} />
+            <small>펼치기</small>
+          </span>
+        </button>
+        <Handle type="source" position={Position.Right} />
+      </>
+    );
   return (
     <>
       {task.id !== 'S' && <Handle type="target" position={Position.Left} />}
@@ -114,7 +140,9 @@ function TaskCard({ data }: NodeProps<CardNode>) {
           </span>
         )}
         <strong title={task.title}>
-          {task.reworkNumber && '보완 ' + task.reworkNumber + '차 · '}
+          {task.reworkNumber &&
+            !task.title.startsWith('자동 보완 ') &&
+            '보완 ' + task.reworkNumber + '차 · '}
           {task.title}
         </strong>
         <span className="flow-task-foot" title={task.waitReason}>
@@ -295,6 +323,7 @@ function activity(view: Snapshot) {
   if (view.step) return view.step.title;
   const event = view.last!;
   if (event.activity) return event.activity.state;
+  if (event.goalStep) return event.goalStep.reason;
   if (event.message) return event.message.kind === 'handoff' ? '작업 인계' : '업무 대화';
   if (event.kind === 'analysis.recorded') return '분석 결과 기록';
   if (event.report) return '보고 등록';
@@ -341,10 +370,14 @@ function TeamProgress({
   view,
   budget,
   open,
+  fold,
+  folded,
 }: {
   view: Snapshot;
   budget: number;
   open: (id: string) => void;
+  fold?: () => void;
+  folded: boolean;
 }) {
   const team = view.team!;
   return (
@@ -377,6 +410,11 @@ function TeamProgress({
             {view.turns} / {budget}회
           </b>
         </span>
+        {fold && (
+          <button type="button" className="flow-fold" aria-expanded={!folded} onClick={fold}>
+            {folded ? '보완 단계 펼치기' : '보완 단계 접기'}
+          </button>
+        )}
         <TaskJump view={view} open={open} />
       </div>
       {(team.workers.length > 0 || team.check) && (
@@ -399,6 +437,85 @@ function TeamProgress({
         </div>
       )}
     </>
+  );
+}
+
+function StepList({
+  view,
+  chosen,
+  open,
+}: {
+  view: Snapshot;
+  chosen?: TaskView;
+  open: (id: string) => void;
+}) {
+  const repairs = repairGroups(view.nodes);
+  function line(task: TaskView) {
+    return (
+      <li key={task.id}>
+        <button aria-pressed={task === chosen} onClick={() => open(task.id)}>
+          <span>
+            {person(task)[0]}
+            {task.member && ' · ' + task.member.name}
+          </span>
+          <strong>
+            {task.route && <small className="flow-route">{routeName(task)}</small>}
+            {task.reworkNumber &&
+              !task.title.startsWith('자동 보완 ') &&
+              '보완 ' + task.reworkNumber + '차 · '}
+            {task.title}
+            {task.waitReason && <small>{task.waitReason}</small>}
+          </strong>
+          <Status state={task.state} task={task} />
+        </button>
+      </li>
+    );
+  }
+  if (view.nodes.length < 9 && !repairs.size)
+    return <ol className="flow-list">{view.nodes.map(line)}</ol>;
+  const labels = new Map<string, string>();
+  for (const [id, group] of repairs) {
+    for (const task of group) labels.set(task.id, '자동 보완 ' + (Number(id.slice(1)) - 1) + '회');
+  }
+  const stages: { title: string; tasks: TaskView[] }[] = [];
+  for (const task of view.nodes) {
+    const title =
+      labels.get(task.id) ??
+      (task.id === 'F'
+        ? '최종 보고'
+        : task.delivery
+          ? '승인 및 GitHub'
+          : task.id === 'S' || task.role === 'lead'
+            ? '지시와 배정'
+            : task.id === 'I' || task.role === 'qa'
+              ? '통합 검사와 검토'
+              : '담당자 협업');
+    if (title !== stages.at(-1)?.title) stages.push({ title, tasks: [] });
+    stages.at(-1)!.tasks.push(task);
+  }
+  return (
+    <ol className="flow-list">
+      {stages.map(({ title, tasks }) =>
+        tasks.length === 1 ? (
+          line(tasks[0])
+        ) : (
+          <li key={'stage-' + tasks[0].id}>
+            <details
+              open={tasks.some(
+                (t) =>
+                  t === chosen ||
+                  ['running', 'queued', 'waiting', 'failed', 'changes_requested'].includes(t.state),
+              )}
+            >
+              <summary>
+                {title} · 작업 {tasks.length}개
+              </summary>
+              <ol>{tasks.map(line)}</ol>
+            </details>
+          </li>
+        ),
+      )}
+    </ol>
   );
 }
 
@@ -425,12 +542,15 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
   const workspace = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
   const [list, setList] = useState(false);
+  const [folded, setFolded] = useState(false);
   const [follow, setFollow] = useState(!initial.selected);
   const [cursor, setCursor] = useState(initial.cursor);
   const [playing, setPlaying] = useState(false);
   const end = cursor && cursor.end >= cursor.at ? Math.min(length, cursor.end) : length;
   const at = cursor && cursor.at <= end ? cursor.at : end;
   const view = projectFlow(run, at, delivery);
+  const compact = foldRepairs(view);
+  const canvas = folded && !list ? compact : view;
   const chosen = view.nodes.find((n) => n.id === selected);
   useEffect(() => {
     if (location.pathname !== (embedded ? '/board' : '/runs/' + run.id)) return;
@@ -446,15 +566,16 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
   useEffect(() => {
     if (!chosen) setWide(false);
   }, [chosen?.id]);
-  const latest = view.nodes.at(-1);
+  const latest = canvas.nodes.at(-1);
   const siblings = chosen ? view.nodes.filter((n) => n.column === chosen.column).length : 0;
-  const active = view.nodes.filter((n) => n.state === 'running');
+  const active = canvas.nodes.filter((n) => n.state === 'running');
   const target =
     view.report && !['waiting', 'approval', 'running', 'reconciling'].includes(view.status ?? '')
       ? undefined
-      : (active.at(-1) ?? view.nodes.at(-2));
+      : (active.at(-1) ?? canvas.nodes.at(-2));
   const rows = Math.max(1, ...view.nodes.map((n) => n.row + 1));
   function open(id: string) {
+    setFolded(false);
     setPlaying(false);
     setFollow(false);
     select(id);
@@ -531,7 +652,21 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
       <div className="flow-workspace" ref={workspace}>
         <div className="flow-stage">
           {view.team && run.settings?.live ? (
-            <TeamProgress view={view} budget={run.settings.live.turns} open={open} />
+            <TeamProgress
+              view={view}
+              budget={run.settings.live.turns}
+              open={open}
+              folded={folded}
+              fold={
+                !list && compact !== view
+                  ? () => {
+                      select(undefined);
+                      setFollow(true);
+                      setFolded(!folded);
+                    }
+                  : undefined
+              }
+            />
           ) : (
             <div className="flow-stats">
               <span>
@@ -556,29 +691,18 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
             </div>
           )}
           {list ? (
-            <ol className="flow-list">
-              {view.nodes.map((task) => (
-                <li key={task.id}>
-                  <button aria-pressed={task === chosen} onClick={() => open(task.id)}>
-                    <span>
-                      {person(task)[0]}
-                      {task.member && ' · ' + task.member.name}
-                    </span>
-                    <strong>
-                      {task.route && <small className="flow-route">{routeName(task)}</small>}
-                      {task.reworkNumber && '보완 ' + task.reworkNumber + '차 · '}
-                      {task.title}
-                      {task.waitReason && <small>{task.waitReason}</small>}
-                    </strong>
-                    <Status state={task.state} task={task} />
-                  </button>
-                </li>
-              ))}
-            </ol>
+            <StepList view={view} chosen={chosen} open={open} />
           ) : (
             <div className="flow-canvas">
               <ReactFlow<CardNode>
-                {...plot(view, chosen, open)}
+                {...plot(canvas, chosen, (id) => {
+                  if (canvas.nodes.find((n) => n.id === id)?.folded) {
+                    setFolded(false);
+                    setFollow(true);
+                    return;
+                  }
+                  open(id);
+                })}
                 nodeTypes={nodeTypes}
                 nodesDraggable={false}
                 nodesConnectable={false}

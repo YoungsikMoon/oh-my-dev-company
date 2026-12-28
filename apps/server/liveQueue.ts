@@ -1,3 +1,10 @@
+import {
+  automaticDuration,
+  chargeCall,
+  dispatchState,
+  recordStep,
+  reserveAttempt,
+} from './goalDispatch.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
@@ -106,6 +113,7 @@ export class LiveQueue {
   private emit: Publish;
   private slots: LiveSlots;
   private closed = false;
+  private nextRecovery?: number;
   constructor(db: DatabaseSync, tx: Tx, emit: Publish) {
     this.db = db;
     this.tx = tx;
@@ -158,6 +166,32 @@ export class LiveQueue {
         },
       },
       status,
+    );
+  }
+  // Owner attests that outstanding provider activity has stopped. Keep all
+  // evidence and spent budget. Do not infer a result or apply a workspace.
+  closeUnknown(id: string, postId: string) {
+    const r = this.current(id);
+    if (!r || r.postId !== postId || r.status !== 'reconciling')
+      reject('실행 결과를 대조할 수 없는 상태입니다.', 409);
+    const receipt = this.db
+      .prepare(
+        `UPDATE goal_dispatch SET revoked=1 WHERE runId=? AND EXISTS(
+      SELECT 1 FROM runs r JOIN task_goals g ON g.postId=r.postId
+      WHERE r.id=goal_dispatch.runId AND g.id=goal_dispatch.goalId AND r.postId=?
+      AND json_extract(r.settings,'$.goal.id')=g.id AND json_extract(r.settings,'$.goal.automatic')=1
+    ) RETURNING calls,used`,
+      )
+      .get(id, postId);
+    if (!receipt) reject('자동 실행 기록을 확인할 수 없습니다.', 409);
+    return this.terminate(
+      r,
+      '대표가 실행 종료를 대조했습니다. 결과 미확인으로 종료합니다. AI 호출 예약 ' +
+        receipt.calls +
+        '회 · 자동 보완 ' +
+        receipt.used +
+        '회 사용.',
+      'failed',
     );
   }
   cancel(id: string) {
@@ -217,14 +251,18 @@ export class LiveQueue {
     notify: () => void,
   ) {
     const id = ticket.id;
+    const guarded = ticket.settings.goal?.automatic === true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped: string | undefined;
     const owned = () => {
       const r = this.current(id);
-      return r && JSON.parse(r.plan).owner === owner ? r : undefined;
+      return r && r.status !== 'reconciling' && JSON.parse(r.plan).owner === owner ? r : undefined;
     };
     const check = () => {
       const round = owned();
       if (abort.signal.aborted || round?.status !== 'running' || JSON.parse(round.plan).unknown)
         reject('실행이 중단되었습니다.', 409);
+      if (guarded) dispatchState(this.db, ticket);
       const config = access(this.db, ticket.projectId);
       if (config.stamp !== ticket.settings.live.stamp)
         reject('배정 이후 정책 또는 직원 설정이 변경돼 추가 실행을 중단했습니다.', 409);
@@ -240,6 +278,16 @@ export class LiveQueue {
     };
     try {
       const config = check();
+      if (guarded) {
+        timer = setTimeout(
+          () => {
+            stopped = '자동 실행 제한 시간 30분에 도달했습니다. 대표가 결과를 확인해 주세요.';
+            abort.abort();
+          },
+          automaticDuration - dispatchState(this.db, ticket).elapsed,
+        );
+        timer.unref();
+      }
       // Keep knowledge out of persisted run settings. The project version in the
       // stamp is checked again before every turn, including after a queue restart.
       const scope = sharedDomain(this.db, ticket.projectId, ticket.settings.boardId);
@@ -279,7 +327,34 @@ export class LiveQueue {
         ...(ticket.settings.live.auto && {
           withSlot: this.slots.forRound(id, owner, abort.signal),
         }),
-        runner,
+        runner: !guarded
+          ? runner
+          : async (input) => {
+              this.tx(() => {
+                check();
+                chargeCall(this.db, ticket);
+              });
+              return runner(input);
+            },
+        ...(guarded && {
+          goalLoop: {
+            reserve: (attempt: number) => {
+              this.tx(() => {
+                check();
+                reserveAttempt(this.db, ticket, attempt);
+              });
+              notify();
+            },
+            record: (step: import('../../packages/contracts/goal.ts').GoalStep) => {
+              this.tx(() => {
+                check();
+                recordStep(this.db, ticket, step);
+                this.append(owned()!, { kind: 'goal.evaluated', goalStep: step });
+              });
+              notify();
+            },
+          },
+        }),
         inventoryHome,
         images: ticket.settings.live.framesId
           ? readSkillFrames(this.db, ticket.projectId, ticket.settings.live, ticket.id)
@@ -346,40 +421,58 @@ export class LiveQueue {
             [409, 422].includes(Number(err.statusCode)));
         this.terminate(
           r,
-          cancelled
-            ? '실행 중단을 확인했습니다.'
-            : safe && err instanceof Error
-              ? err.message
-              : '실행을 마치지 못했습니다. 연결과 설정을 확인해 주세요.',
+          stopped ??
+            (cancelled
+              ? '실행 중단을 확인했습니다.'
+              : safe && err instanceof Error
+                ? err.message
+                : '실행을 마치지 못했습니다. 연결과 설정을 확인해 주세요.'),
           cancelled ? 'cancelled' : 'failed',
         );
       });
     } finally {
+      if (timer) clearTimeout(timer);
       notify();
     }
   }
   // A single office listener owns the queue. Never replay an interrupted dispatch on startup.
   recover() {
+    this.nextRecovery = undefined;
     this.tx(() => {
       const previous = this.db
         .prepare(
-          `SELECT id,postId,seq,plan FROM runs WHERE closedAt IS NULL AND status IN ('running','cancelling') AND json_extract(settings,'$.live') IS NOT NULL`,
+          `SELECT r.id,r.postId,r.seq,r.plan,d.startedAt FROM runs r
+           LEFT JOIN goal_dispatch d ON d.runId=r.id
+           WHERE r.closedAt IS NULL AND r.status IN ('running','cancelling')
+           AND json_extract(r.settings,'$.live') IS NOT NULL`,
         )
-        .all() as (Ref & { plan: string })[];
+        .all() as (Ref & { plan: string; startedAt: number | null })[];
       for (const ref of previous) {
+        if (this.workers.has(ref.id)) continue;
         const pid = JSON.parse(ref.plan).pid;
-        if (pid === process.pid) continue;
-        try {
-          process.kill(pid, 0);
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code === 'ESRCH')
-            this.append(ref, { kind: 'execution.unknown' }, 'reconciling');
+        // A previous worker can still be shutting down, or its PID may have
+        // been reused. Never kill the owner or repeat its request.
+        let uncertain =
+          ref.startedAt !== null &&
+          (Date.now() < ref.startedAt || Date.now() - ref.startedAt >= automaticDuration);
+        if (!uncertain) {
+          try {
+            process.kill(pid, 0);
+          } catch (e) {
+            uncertain = (e as NodeJS.ErrnoException).code === 'ESRCH';
+          }
         }
+        if (uncertain) this.append(ref, { kind: 'execution.unknown' }, 'reconciling');
+        else this.nextRecovery = 0;
       }
     });
   }
   poll(runner: Runner, notify: () => void, inventoryHome?: string) {
     if (this.closed) return;
+    if (this.nextRecovery !== undefined && Date.now() >= this.nextRecovery) {
+      this.recover();
+      if (this.nextRecovery !== undefined) this.nextRecovery = Date.now() + 5000;
+    }
     this.slots.wake();
     for (const [id, worker] of this.workers) {
       const r = this.current(id);
@@ -389,11 +482,14 @@ export class LiveQueue {
       }
       const snapshot = this.db
         .prepare(
-          "SELECT json_extract(settings,'$.live.stamp') stamp,p.projectId FROM runs r JOIN posts p ON r.postId=p.id WHERE r.id=?",
+          "SELECT json_extract(settings,'$.live.stamp') stamp,p.projectId, json_extract(settings,'$.goal.automatic') guarded,d.revoked FROM runs r JOIN posts p ON r.postId=p.id LEFT JOIN goal_dispatch d ON d.runId=r.id WHERE r.id=?",
         )
         .get(id)!;
       try {
-        if (snapshot.stamp !== access(this.db, String(snapshot.projectId)).stamp)
+        if (
+          (snapshot.guarded && snapshot.revoked !== 0) ||
+          snapshot.stamp !== access(this.db, String(snapshot.projectId)).stamp
+        )
           worker.abort.abort();
       } catch {
         worker.abort.abort();

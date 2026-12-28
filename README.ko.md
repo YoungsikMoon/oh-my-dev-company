@@ -1,6 +1,6 @@
 # Oh My Dev Company
 
-[English](README.md) · [Windows x64 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.7.1) · [화면 둘러보기](docs/tour.md) · [MIT 라이선스](LICENSE)
+[English](README.md) · [공개판 v0.8.0 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.8.0) · [화면 둘러보기](docs/tour.md) · [MIT 라이선스](LICENSE)
 
 **오마이데브컴퍼니(OMDC)는 한 사람이 AI 개발팀에 업무를 맡기고, 근거를 검토한 뒤 결과를 반영하는 Windows 앱입니다.**
 
@@ -8,28 +8,36 @@
 
 AI 기술이사와 지시문을 다듬으면 개발자가 격리된 Git 작업본에서 수정하고, 품질 검증 담당자가 별도로 확인합니다. 대표는 **프로젝트 → 도메인 → 채널**에서 업무를 찾고 **대표 확인**에서 검토할 결과를 모아 봅니다. 원본 반영과 GitHub 푸시는 각각 승인이 필요합니다.
 
-[![예시 상점의 주문 관리 도메인에서 검색 조건 유지 업무에 참여한 AI 직원들의 대화와 재검증 결과](docs/images/domain-workspace.jpg)](docs/tour.md)
+[![예시 상점의 주문 관리 도메인에서 검색 조건 유지 업무에 참여한 AI 직원들의 대화와 재검증 결과](docs/images/domain-workspace-080.jpg)](docs/tour.md)
 
-데모에서는 새로고침하면 3쪽에서 1쪽으로 돌아가는 문제를 QA가 발견했습니다. 개발자가 고치고 QA가 다시 확인한 뒤에도, 업무는 대표의 검토를 기다립니다.
+예시 업무에서는 목록으로 돌아왔을 때 검색 조건이 유지되는지 확인합니다. 기준별 근거를 보고, 미달·미확인 항목부터 다시 살피도록 후속 지시를 준비할 수 있습니다.
 
-## v0.7.1에서 달라진 점
+## v0.8.0 · 목표를 정하고 검증 결과 받기
 
-| 하고 싶은 일 | 시작하는 곳 |
-| --- | --- |
-| 지시 내용을 먼저 검토하고 싶어요 | **새 업무 지시 → 초안 만들기**에서 제목, 완료 기준, 제한 사항을 확인합니다. 정할 것이 남아 있으면 기술이사가 질문합니다. [초안 화면](docs/images/task-draft.jpg) |
-| 지난번에 놓친 조건을 이어서 확인하고 싶어요 | 첫 보고 후 **목표**에서 완료 기준을 최대 6개, 추가 회차를 1~5회로 정합니다. **다음 지시 준비**를 누르면 보완할 기준을 지시문에서 확인할 수 있습니다. [목표 추적 안내](docs/goal-mode.md) |
-| 지금 내가 결정할 일만 보고 싶어요 | **대표 확인**에서 반영 결과가 불분명한 업무, 승인 요청, 최종 보고를 순서대로 엽니다. [대표 확인 화면](docs/images/owner-review.jpg)에서 보고를 읽어도 자동으로 완료되지 않습니다. |
-| Codex에서 업무 현황을 보고 싶어요 | **전역 설정 → 외부 AI 연동**에서 프로젝트에 **조회만** 권한을 부여합니다. CLI, Codex 스킬, MCP 서버를 사용할 수 있습니다. [연결 방법](docs/agent-tools.md) |
+1. **새 업무 지시**에서 원하는 결과를 적고 초안을 만듭니다. **첫 회차부터 목표 추적**을 켜고 완료 기준과 추가 실행 한도를 확인합니다.
+2. 실제 자동 배정 업무에서 **이번 실행에서 자동 보완 허용**을 선택할 수 있습니다. 미달한 조건이 있으면 기술이사가 원인을 검토하고 다른 방법으로 수정한 뒤 독립 QA에 다시 맡깁니다. 근거가 부족하거나 한도가 모자라면 멈춥니다.
+3. **업무 흐름**에서 누가 무엇을 고쳤는지, **목표**에서 아직 확인할 조건을 봅니다. 원본 반영과 GitHub 푸시는 별도 승인합니다. 마지막 **업무 완료**는 대표가 결정합니다.
 
-[![목표와 검증 결과에서 주문 검색 조건에 대한 기준 4개와 추가 회차 2회를 설정한 모습](docs/images/goal-tracking.jpg)](docs/goal-mode.md)
+[![첫 지시부터 목표와 세 가지 완료 기준을 함께 검토하는 모의 업무](docs/images/goal-new.jpg)](docs/goal-mode.md)
 
-위 화면은 모의 업무입니다. 목표를 저장해도 AI가 실행되지 않습니다. 목표와 기준을 담아 실제 후속 업무를 시작하면 독립 QA가 **확인한 근거**, **보완할 점**, **미확인 사항**을 구분합니다.
+데모에서는 사용 흐름을 연습할 수 있습니다. 실제 AI 호출과 자동 보완에는 Codex 연결이 필요합니다.
+
+<details>
+<summary>QA 반려 후에는 어떻게 진행되나요?</summary>
+
+기술이사가 미달 원인을 확인하고, 담당자가 수정한 뒤 독립 QA가 전체 기준을 다시 점검합니다. 아래는 모의 모델 응답과 실제 격리 Git 작업본·테스트 기록으로 재현한 예시입니다.
+
+[![보완 원인 분석부터 개발자 수정, QA 재검증 및 대표 승인 대기까지](docs/images/goal-replay.jpg)](docs/images/goal-replay.jpg)
+
+</details>
+
+[기존 업무에 목표 추가하기](docs/goal-mode.md) · [CLI·스킬·MCP에서 조회하기](docs/agent-tools.md) · [검증 결과와 지원 범위](docs/verification-0-8-0.md)
 
 [로그인 없이 체험](#모의-업무로-시작하기) · [프로젝트 설정](#프로젝트-도메인-채널-관리) · [협업 흐름](#지시부터-검토까지-한눈에-보기) · [GitHub와 CI](#github-반영과-ci-확인) · [변경 기록](CHANGELOG.md) · [보안](SECURITY.md) · [오픈소스 고지](THIRD_PARTY_NOTICES.md)
 
 ## Windows에서 실행하기
 
-1. [v0.7.1 릴리스](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.7.1)에서 [Windows x64 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.7.1/OMDC-0.7.1-windows-x64.zip)과 [SHA-256 체크섬](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.7.1/OMDC-0.7.1-windows-x64.zip.sha256)을 받는다. 코드 서명이 없어 Windows 경고가 표시될 수 있다.
+1. [v0.8.0 릴리스](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.8.0)에서 [Windows x64 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.8.0/OMDC-0.8.0-windows-x64.zip)과 [SHA-256 체크섬](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.8.0/OMDC-0.8.0-windows-x64.zip.sha256)을 받는다. 코드 서명이 없어 Windows 경고가 표시될 수 있다.
 2. ZIP 전체를 새 로컬 폴더에 풀고 **omdc.exe**를 더블클릭한다. 함께 들어 있는 폴더와 파일도 필요하다. Node.js는 포함되어 있다. [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)가 필요하며 개발 업무에는 Git, 실제 AI 연동에는 지원하는 Microsoft Store용 Codex 앱과 로그인이 필요하다.
 3. 로그인 없이 체험하려면 압축을 푼 폴더에서 `.\omdc.exe --demo`로 실행한다. [대표실부터 검토까지 화면으로 보기](docs/tour.md)
 
@@ -47,7 +55,7 @@ AI 기술이사와 지시문을 다듬으면 개발자가 격리된 Git 작업�
 
 > OMDC에서 내가 검토할 업무를 찾아줘. 미확인 사항과 다음 결정만 요약해 줘.
 
-외부 연결은 기본으로 꺼져 있다. **대화·업무 관리**까지 허용하면 업무 실행·취소·완료·재개도 요청할 수 있다. 원본 반영과 GitHub 승인은 앱에서 직접 한다. ZIP을 옮겼다면 연결 진단에서 키와 설치 경로도 확인한다. [권한별 차이와 CLI 명령](docs/agent-tools.md)
+외부 연결은 기본으로 꺼져 있다. **대화·업무 관리**까지 허용하면 업무 실행과 취소도 요청할 수 있다. 자동 보완 허용, 업무 완료와 완료 취소, 원본 반영과 GitHub 승인은 대표가 앱에서 직접 한다. ZIP을 옮겼다면 연결 진단에서 키와 설치 경로도 확인한다. [권한별 차이와 CLI 명령](docs/agent-tools.md)
 
 ## 모의 업무로 시작하기
 
@@ -206,7 +214,7 @@ npm.cmd start
 
 - 등록 후 **간단하게 시작하기**를 선택하면 기본 채널에서 바로 시작한다. **직접 구성하기**로 채널을 정리하거나 **AI 추천으로 구성하기**로 전송할 자료와 제안을 차례로 검토한다.
 - **도메인 설정 → AI 작업 환경**에서 추가 지침과 담당 직원, 스킬을 설정한다. 공유는 기본적으로 꺼져 있다. 최종 보고에서 재사용할 내용을 확인한 뒤 **도메인 지식에 추가**할 수 있다.
-- [도메인과 업무 지식 사용법](docs/domains.md) · [업무 화면](docs/images/domain-workspace.jpg) · [도메인 및 채널 관리 화면](docs/images/domain-management.jpg)
+- [도메인과 업무 지식 사용법](docs/domains.md) · [업무 화면](docs/images/domain-workspace-080.jpg) · [도메인 및 채널 관리 화면](docs/images/domain-management.jpg)
 
 - **전체 업무**는 보관된 프로젝트와 채널을 제외한다. 프로젝트 이름을 누르면 보관한 채널까지 그 프로젝트의 기록을 함께 볼 수 있다. 보관한 프로젝트는 **보관함**에서 확인한다.
 - **프로젝트 옆 ⋯ → 즐겨찾기에 추가**를 누르면 해당 프로젝트가 상단 즐겨찾기로 이동한다. 그 자리에서 채널을 펼치고 설정을 열 수 있다. **⋯ → 즐겨찾기 해제**로 일반 목록에 돌려놓는다. 즐겨찾기는 브라우저와 데스크톱 앱에 각각 저장된다.

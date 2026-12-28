@@ -1,4 +1,4 @@
 interface:
   display_name: "Oh My Dev Company"
-  short_description: "OMDC 업무를 조회하고 승인 범위 안에서 AI 팀에 지시합니다"
-  default_prompt: "Use $omdc to review my OMDC tasks and report blockers."
+  short_description: "목표와 검증 결과를 확인하고 허용된 범위에서 AI 팀에 지시합니다"
+  default_prompt: "Use $omdc to review task goals, evidence and blockers without starting work."

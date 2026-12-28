@@ -8,6 +8,8 @@ type DeliveryTimeline = Pick<GitHubRun, 'status' | 'report'> & {
 };
 
 export type TaskView = Task & {
+  // Display only. Detail panels and replay always use the original task list.
+  folded?: number;
   // Absent on historical runs. A missing match in a saved snapshot never falls back to a live member.
   member?: Member | null;
   automatic?: boolean;
@@ -273,6 +275,62 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
 
 export type Snapshot = ReturnType<typeof projectFlow>;
 
+// A manual D2/Q2 can be a single retry or an answer. A distinct planning
+// node, and the actual edges from it, identify the new automatic sequence.
+export function repairGroups(nodes: TaskView[]) {
+  const groups = new Map<string, TaskView[]>();
+  for (const plan of nodes) {
+    const index = /^P([2-9]\d*)$/.exec(plan.id)?.[1];
+    if (!index || plan.role !== 'lead') continue;
+    const group = [plan];
+    for (const id of ['D' + index, 'Q' + index]) {
+      const child = nodes.find((n) => n.id === id);
+      if (!child || child.parents.length !== 1 || child.parents[0] !== group.at(-1)!.id) break;
+      group.push(child);
+    }
+    groups.set(plan.id, group);
+  }
+  return groups;
+}
+
+export function foldRepairs(view: Snapshot) {
+  const replace = new Map<string, string>();
+  const folded = new Map<string, number>();
+  for (const group of repairGroups(view.nodes).values()) {
+    if (group.length !== 3 || group.some((n) => !['passed', 'changes_requested'].includes(n.state)))
+      continue;
+    if (group.some((n) => view.nodes.some((m) => m !== n && m.column === n.column))) continue;
+    const [plan, dev, qa] = group;
+    if (
+      view.edges.some(
+        (e) =>
+          (e.source === plan.id && e.target !== dev.id) ||
+          (e.source === dev.id && e.target !== qa.id),
+      )
+    )
+      continue;
+    replace.set(plan.id, qa.id);
+    replace.set(dev.id, qa.id);
+    folded.set(qa.id, Number(qa.id.slice(1)) - 1);
+  }
+  if (!replace.size) return view;
+  let hidden = 0;
+  const nodes: TaskView[] = [];
+  for (const task of view.nodes) {
+    if (replace.has(task.id)) {
+      hidden++;
+      continue;
+    }
+    nodes.push({ ...task, column: task.column - hidden, folded: folded.get(task.id) });
+  }
+  const edges = view.edges.flatMap((e) => {
+    const source = replace.get(e.source) ?? e.source;
+    const target = replace.get(e.target) ?? e.target;
+    return source === target ? [] : [{ ...e, source, target }];
+  });
+  return { ...view, nodes, edges };
+}
+
 // Roles are identifiers in the plan. Resolve them against this run's roster only.
 // A worker may answer a question and later resume another task; count each role once.
 function automaticTeam(
@@ -283,7 +341,7 @@ function automaticTeam(
   const roles = events.find((e) => e.activity?.state === '업무 배정 완료')?.activity?.names ?? [];
   const assigned = new Set(roles);
   const people = tasks.filter((task) => task.role !== 'owner' && task.role !== 'system');
-  for (const task of people) if (/^(D|W\d+)$/.test(task.id)) assigned.add(task.role);
+  for (const task of people) if (/^(D\d*|W\d+)$/.test(task.id)) assigned.add(task.role);
   const workers = [...assigned].map((role) => {
     const own = people.filter((task) => task.role === role);
     const task =

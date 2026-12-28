@@ -135,7 +135,7 @@ fn draft_preview_and_revision_bound_execution() {
     assert_eq!(d.args, json!({"task":1,"dryRun":true}));
     let c = parse(&[
         "task",
-        "complete",
+        "cancel",
         "1",
         "--request-id",
         "request-1",
@@ -152,6 +152,61 @@ fn draft_preview_and_revision_bound_execution() {
     assert_eq!(schema.args["mode"], "write");
     assert_eq!(schema.args["arguments"]["draft"]["type"], "string");
     assert_eq!(schema.args["response"]["stream"], false);
+}
+
+#[test]
+fn goal_reads_and_owner_boundaries_match_in_both_clients() {
+    for action in ["goal", "goal-history"] {
+        let c = parse(&["task", action, "1", "--round", "2", "--fields", "status"]).unwrap();
+        let m = commands::tool_call(&json!({
+            "name":"omdc_task_read",
+            "arguments":{"action":action,"task":1,"round":2,"fields":["status"]}
+        }))
+        .unwrap();
+        assert_eq!(c.args, m.args);
+        assert_eq!(c.op, m.op);
+    }
+    let cli = commands::parse(
+        ["task", "goal-draft", "1", "--budget", "2", "--stdin"]
+            .map(str::to_owned)
+            .to_vec(),
+        &mut Cursor::new("목표\n기준 A\n기준 B\n"),
+        false,
+    )
+    .unwrap();
+    let mcp = commands::tool_call(&json!({
+        "name":"omdc_task_read",
+        "arguments":{"action":"goal-draft","task":1,"budget":2,"text":"목표\n기준 A\n기준 B"}
+    }))
+    .unwrap();
+    assert_eq!(cli.args, mcp.args);
+    assert_eq!(cli.op, "task.goal-draft");
+    assert_eq!(
+        parse(&["schema", "task", "goal-draft"]).unwrap().args["mode"],
+        "read"
+    );
+    for action in ["complete", "reopen", "goal-start", "goal-resume"] {
+        assert!(
+            parse(&[
+                "task",
+                action,
+                "1",
+                "--revision",
+                "2",
+                "--confirm",
+                "--request-id",
+                "old-client"
+            ])
+            .is_err()
+        );
+        assert!(commands::tool_call(&json!({
+            "name":"omdc_task_write",
+            "arguments":{"action":action,"project":"p","task":1,"revision":2,"requestId":"old-client","confirm":true}
+        })).is_err());
+    }
+    assert!(parse(&["task", "goal-draft", "1", "--text", "hi", "--confirm"]).is_err());
+    assert!(parse(&["task", "goal-draft", "1", "--text", "hi", "--budget", "6"]).is_err());
+    assert!(parse(&["task", "goal", "1", "--text", "x"]).is_err());
 }
 
 #[test]

@@ -1,4 +1,4 @@
-// npm.cmd run qa -- scripts/goal-ui-verify.mjs [--release] [--inspect]
+// npm.cmd run qa -- scripts/goal-ui-verify.mjs [--release] [--inspect] [--screens]
 // Real native demo, fresh Chrome profile and private debugging pipe. No desktop data.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -7,6 +7,7 @@ import { existsSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { productVersion } from '../packages/contracts/product.ts';
 import { root, suffix, target } from './native-tools.mjs';
 
@@ -17,7 +18,8 @@ assert(
     realpathSync.native(process.cwd()) === join(qa, 'project'),
   'Use npm.cmd run qa -- scripts/goal-ui-verify.mjs',
 );
-const inspect = process.argv.includes('--inspect');
+const inspect = process.argv.includes('--inspect') || process.env.OMDC_REVIEW_SCREEN === '1';
+const screens = process.argv.includes('--screens');
 const build = process.argv.includes('--release') ? 'release' : 'debug';
 const chrome = [
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -65,7 +67,7 @@ async function demo(server) {
   return url;
 }
 
-async function browserTest(url) {
+export async function browserTest(url, scenario) {
   const browser = spawn(
     chrome,
     [
@@ -98,6 +100,12 @@ async function browserTest(url) {
       const { id, method, params, result, error } = JSON.parse(raw);
       if (method === 'Runtime.exceptionThrown')
         errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
+      if (
+        method === 'Network.responseReceived' &&
+        params.response.status >= 400 &&
+        params.response.url.endsWith('/api/v1/posts')
+      )
+        errors.push('Create task failed with HTTP ' + params.response.status);
       const job = pending.get(id);
       if (job) {
         pending.delete(id);
@@ -116,10 +124,15 @@ async function browserTest(url) {
       method,
     );
   }
-  const snap = async (name) => {
-    if (!inspect) return;
-    const { data } = await send('Page.captureScreenshot');
-    const file = join(qa, name + '.png');
+  const snap = async (name, showcase = false) => {
+    const jpeg = (screens || process.argv.includes('--screen')) && showcase;
+    if (!inspect && !jpeg) return;
+    if (jpeg) await delay(350);
+    const { data } = await send(
+      'Page.captureScreenshot',
+      jpeg ? { format: 'jpeg', quality: 94 } : {},
+    );
+    const file = join(qa, name + (jpeg ? '.jpg' : '.png'));
     writeFileSync(file, Buffer.from(data, 'base64'));
     console.log(file);
   };
@@ -127,8 +140,9 @@ async function browserTest(url) {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     ({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }));
     await send('Runtime.enable');
+    await send('Network.enable');
     await send('Page.enable');
-    await verify(url, send, snap);
+    await scenario({ url, send, snap, ...controls(send) });
     assert.deepEqual(errors, [], 'Uncaught browser exceptions');
     console.log('Goal UI passed');
   } catch (error) {
@@ -146,7 +160,7 @@ async function browserTest(url) {
   }
 }
 
-async function verify(url, send, snap) {
+function controls(send) {
   const evaluate = async (fn, ...args) => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
       expression: '(' + fn + ')(...' + JSON.stringify(args) + ')',
@@ -167,6 +181,7 @@ async function verify(url, send, snap) {
   }
   const field = (s) =>
     wait((selector) => document.querySelector(selector)?.getBoundingClientRect().width, s);
+  let clicks = 0;
   async function click(selector, label = '') {
     const position = await wait(
       (css, text) => {
@@ -187,6 +202,7 @@ async function verify(url, send, snap) {
     );
     for (const type of ['mousePressed', 'mouseReleased'])
       await send('Input.dispatchMouseEvent', { type, ...position, button: 'left', clickCount: 1 });
+    clicks++;
   }
   async function key(key, code) {
     for (const type of ['keyDown', 'keyUp'])
@@ -200,11 +216,11 @@ async function verify(url, send, snap) {
     }, selector);
     await send('Input.insertText', { text });
   }
-  const size = async (width, height) => {
+  const size = async (width, height, deviceScaleFactor = 1) => {
     await send('Emulation.setDeviceMetricsOverride', {
       width,
       height,
-      deviceScaleFactor: 1,
+      deviceScaleFactor,
       mobile: false,
     });
     await delay(300);
@@ -213,18 +229,38 @@ async function verify(url, send, snap) {
         () =>
           document.documentElement.scrollWidth <= innerWidth &&
           [
-            ...document.querySelectorAll('[role=dialog],.goal-content,.goal-actions,.task-room'),
+            ...document.querySelectorAll(
+              '[role=dialog],.plan-review,.plan-section,.goal-content,.goal-actions,.task-room,.room-goal',
+            ),
           ].every((el) => el.scrollWidth <= el.clientWidth + 1),
       ),
-      'Horizontal overflow at ' + width,
+      'Horizontal overflow at ' + width + ' × ' + height + ' scale ' + deviceScaleFactor,
     );
   };
-  const post = () =>
+  return { evaluate, wait, field, click, key, fill, size, clickCount: () => clicks };
+}
+async function verify({
+  url,
+  send,
+  snap,
+  evaluate,
+  wait,
+  field,
+  click,
+  key,
+  fill,
+  size,
+  clickCount,
+}) {
+  const post = (id = 'b26') =>
     evaluate(
-      async () =>
+      async (postId) =>
         await (
-          await fetch('/api/v1/posts/b26', { headers: { 'X-Office-Client': 'board' } })
+          await fetch('/api/v1/posts/' + encodeURIComponent(postId), {
+            headers: { 'X-Office-Client': 'board' },
+          })
         ).json(),
+      id,
     );
   async function mustBlockFollowup() {
     const { round, version, comments, runId } = await post();
@@ -263,8 +299,12 @@ async function verify(url, send, snap) {
   const closed = () => wait(() => !document.querySelector('[role=dialog]'));
 
   await size(1440, 900);
+  await send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+  });
   await send('Page.navigate', { url });
   await field('.job-pick');
+  await wait(() => document.documentElement.dataset.theme === 'dark');
   await wait((version) => document.body.innerText.includes('v' + version), productVersion);
   await snap('inbox');
   const search = 'input[aria-label="업무 검색"]';
@@ -416,9 +456,45 @@ async function verify(url, send, snap) {
       document.querySelector('.goal-actions').innerText.includes('다음 지시 준비'),
     )),
   );
+  // Raising the limit must not reset usage or enqueue a follow-up. A substantive
+  // change requires a distinct confirmation and leaves previously submitted work intact.
+  await click('.goal-tools button', '목표 수정');
+  await evaluate(() => document.querySelector('.goal-content select').focus());
+  await key('ArrowDown', 40);
+  await goal('목표 저장');
+  await wait(() => document.querySelector('.goal-count')?.innerText.includes('추가 1회 남음'));
+  const raised = await post();
+  assert.equal(raised.goal.id, initial.goal.id);
+  assert.equal(raised.goal.budget, 2);
+  assert.equal(raised.runId, exhausted.runId);
+  await snap('goal-review', true);
+  await click('.goal-tools button', '목표 수정');
+  const revised = criteria + '\n주문 상세에서 돌아오면 이전 페이지가 열린다.';
+  await fill('.goal-content textarea', revised);
+  await goal('변경 확인');
+  await wait(() =>
+    document.querySelector('#task-goal-title')?.innerText.includes('목표 변경 확인'),
+  );
+  assert.equal((await post()).version, raised.version);
+  await snap('goal-edit', true);
+  await size(768, 620, 1.5);
+  await goal('취소');
+  assert.equal((await post()).version, raised.version);
+  await goal('변경 확인');
+  await goal('변경 적용');
+  await wait(() => document.querySelector('.goal-checks')?.innerText.includes('이전 페이지'));
+  const changed = await post();
+  assert.notEqual(changed.goal.id, initial.goal.id);
+  assert.equal(changed.runId, exhausted.runId);
+  assert.deepEqual(changed.goal.criteria, revised.split('\n'));
+  assert.match(
+    await evaluate(() => document.querySelector('.goal-count').innerText),
+    /추가 1회 남음/,
+  );
+  await size(1440, 900);
   await goal('추적 종료');
   await goal('취소');
-  assert.equal((await post()).goal.id, initial.goal.id);
+  assert.equal((await post()).goal.id, changed.goal.id);
   await goal('추적 종료');
   await click('.goal-actions button.primary', '추적 종료');
   await closed();
@@ -433,18 +509,93 @@ async function verify(url, send, snap) {
   await field('#task-tab-report[aria-selected=true]');
   await wait(() => document.querySelector('.task-room')?.innerText.includes('2차 최종 보고'));
   await snap('final');
+
+  // A goal can start on the very first round. Demo tracking must never expose
+  // an automatic repair authorization or suggest real verification.
+  await click('button[aria-label="라이트 모드"]');
+  await wait(() => document.documentElement.dataset.theme === 'light');
+  await size(1440, 1080);
+  const beforeStart = clickCount();
+  await click('.nav-start button', '새 업무 지시');
+  await field('#plan-text');
+  const heading = '주문 목록 검색 조건과 페이지 유지';
+  const request =
+    heading +
+    '\n주문 상세에서 목록으로 돌아올 때 검색 조건이 사라지는 원인을 찾고 개선안을 제안해 주세요.';
+  await fill('#plan-text', request);
+  await click('.plan-tools button', '초안 만들기');
+  const toggle = '.plan-review > .goal-toggle input';
+  await field(toggle);
+  assert.equal(await evaluate((s) => document.querySelector(s).checked, toggle), false);
+  await click(toggle);
+  const goalText = '.plan-section input:not([type=checkbox])';
+  const checks = '.plan-section textarea';
+  await field(goalText);
+  assert.equal(await evaluate((s) => document.querySelector(s).value, goalText), heading);
+  assert(await evaluate((s) => document.querySelector(s).value.trim(), checks));
+  assert(!(await evaluate(() => !!document.querySelector('.goal-consent'))));
+  await fill(checks, '같은 기준\n같은 기준');
+  assert(
+    await evaluate(() => document.querySelector('.plan-review .actions button.primary').disabled),
+  );
+  const conditions =
+    '검색 조건이 초기화되는 지점을 확인한다.\n이전 페이지로 복귀하는 방법을 제시한다.\n검색 초기화와 목록 복귀를 구분해 검토한다.';
+  await fill(checks, conditions);
+  await size(390, 780, 1.5);
+  await snap('small-new-goal');
+  await size(1024, 720, 1.25);
+  await size(1440, 1080);
+  await evaluate(() => document.querySelector('.plan-review').scrollIntoView({ block: 'start' }));
+  await snap('goal-new', true);
+  await click('.plan-review .actions button.primary', '모의 실행 시작');
+  await closed();
+  const createdId = await wait(() => {
+    const id = new URLSearchParams(location.search).get('post');
+    return id && id !== 'b26' && id;
+  });
+  await field('.room-goal');
+  await wait(() => document.querySelector('.task-room')?.innerText.includes('검토 대기'));
+  const created = await post(createdId);
+  console.log(
+    'New task with first-round goal · control clicks (excluding typing)',
+    clickCount() - beforeStart,
+  );
+  assert.equal(clickCount() - beforeStart, 4);
+  assert.equal(created.round, 1);
+  assert.equal(created.goal.baseRound, 1);
+  assert.equal(created.goal.budget, 2);
+  assert.equal(created.goal.objective, heading);
+  assert.deepEqual(created.goal.criteria, conditions.split('\n'));
+  assert(!created.goal.automatic);
+  assert(!created.completedAt);
+  await send('Page.reload');
+  await field('.room-goal');
+  await size(1440, 900);
+  await open();
+  await wait(() => document.querySelector('.goal-count')?.innerText.includes('QA 판정 없음'));
+  await snap('goal-status', true);
+  await size(390, 780, 1.5);
+  await goal('닫기');
+  await closed();
+  assert.equal((await post(createdId)).runId, created.runId);
 }
 
-const server = spawn(join(target, build, 'oh-my-dev-company' + suffix), ['--demo'], {
-  env,
-  cwd: root,
-  windowsHide: true,
-  stdio: ['pipe', 'pipe', 'inherit'],
-});
-const closed = once(server, 'close');
-try {
-  await browserTest(await demo(server));
-} finally {
-  server.stdin.end();
-  await stop(server, closed);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const server = spawn(join(target, build, 'oh-my-dev-company' + suffix), ['--demo'], {
+    env,
+    cwd: root,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const closed = once(server, 'close');
+  try {
+    await browserTest(await demo(server), verify);
+  } finally {
+    server.stdin.end();
+    await stop(server, closed);
+  }
+  if (screens) {
+    console.log('Screenshots in ' + qa + ' for 60 seconds before QA cleanup');
+    await delay(60000);
+  }
 }

@@ -166,6 +166,10 @@ assert.equal(
   '48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e',
 );
 for (const file of ['node.exe', 'LICENSE']) copy('runtime/' + file, resolve(node, file));
+const unpublished = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
+  .split(/\r?\n/)
+  .find((line) => line.startsWith('## '))
+  ?.includes('미공개');
 write(
   'START-HERE.txt',
   '\uFEFF' +
@@ -173,17 +177,22 @@ write(
       'Oh My Dev Company ' + productVersion + ' · Windows x64',
       'Extract the entire ZIP into a new folder and run omdc.exe. The interface is in Korean.',
       'Try the sample without signing in by running omdc.exe --demo from the extracted folder.',
-      'Help  https://github.com/YoungsikMoon/oh-my-dev-company/blob/v' +
-        productVersion +
-        '/README.md',
+      unpublished
+        ? 'Local build. See CHANGELOG.md and SECURITY.md in this folder.'
+        : 'Help  https://github.com/YoungsikMoon/oh-my-dev-company/blob/v' +
+          productVersion +
+          '/README.md',
       '',
       'ZIP 전체를 새 폴더에 풀고 omdc.exe를 실행하세요. 주변 파일도 함께 있어야 합니다.',
       '업데이트 시 기존 앱을 종료하고 새 버전 폴더에서 실행하세요. 데이터는 사용자별로 유지됩니다.',
       '데이터 위치  %LOCALAPPDATA%\\Oh My Dev Company\\ai-office-os-data',
       '필요한 프로그램  Microsoft Edge WebView2, 개발 업무용 Git, 실제 AI 연동용 Microsoft Store Codex',
-      '사용 방법  https://github.com/YoungsikMoon/oh-my-dev-company/blob/v' +
-        productVersion +
-        '/README.ko.md',
+      unpublished
+        ? '미공개 로컬 빌드입니다. 새 업무 지시에서 초안을 만든 뒤 첫 회차부터 목표 추적을 선택하세요.'
+        : '사용 방법  https://github.com/YoungsikMoon/oh-my-dev-company/blob/v' +
+          productVersion +
+          '/README.ko.md',
+      '자동 보완은 대표가 실제 업무를 시작할 때 해당 실행에 한해 허용합니다. 원본 반영과 최종 업무 완료는 별도로 결정하세요.',
       'CLI와 Codex 스킬, MCP는 전역 설정 → 외부 AI 연동에서 연결하세요. 프로젝트별로 권한을 부여해야 합니다.',
       '앱 정보에서 버전 확인과 외부 구성 요소 고지 열람이 가능합니다. Node.js 고지는 runtime/LICENSE에 있습니다.',
     ].join('\r\n'),

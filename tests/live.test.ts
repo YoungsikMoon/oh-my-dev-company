@@ -1272,7 +1272,7 @@ test('대기 중 권한을 회수하면 이전 업무를 실행하지 않고 새
   assert.equal(calls.length, 0);
   assert.equal(store.detail(a.postId).comments.length, 1);
 });
-test('목표 기준 미충족은 같은 한도에서 보완하고 재검토 결과만 제시하며 대표 결정을 유지한다', async (t) => {
+test('기존 수동 목표는 미달 시 대표의 후속 지시만 허용하고 미확인을 성공으로 바꾸지 않는다', async (t) => {
   const { goalInstruction } = await import('../packages/contracts/goal.ts');
   let reviews = 0;
   const { store, input, poll, calls, http } = await fixture(t, async (req) => {
@@ -1319,11 +1319,32 @@ test('목표 기준 미충족은 같은 한도에서 보완하고 재검토 결�
   });
   poll();
   await until(() => ['succeeded', 'failed'].includes(store.run(run.runId!).status));
+  const first = store.detail(postId);
+  assert.equal(first.status, 'failed');
+  assert.equal(reviews, 1);
+  assert.equal(calls.length, 6);
+  const retry = store.followUp(randomUUID(), postId, {
+    expectedVersion: first.version,
+    expectedRound: first.round,
+    reportId: first.comments.at(-1)!.id,
+    instruction: goalInstruction(first.goal!),
+    mode: 'analysis',
+    live: { version: input.live!.version, turns: 5 },
+  });
+  poll();
+  await until(() => ['succeeded', 'failed'].includes(store.run(retry.runId!).status));
   const done = store.detail(postId);
-  assert.equal(done.status, 'succeeded', done.comments.at(-1)?.body);
+  assert.equal(done.status, 'failed', done.comments.at(-1)?.body);
   assert.equal(done.completedAt, null);
   assert.equal(reviews, 2);
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 9);
+  assert.deepEqual(
+    store
+      .run(retry.runId!)
+      .events.at(-1)
+      ?.report?.goalReview?.checks.map((c) => c.verdict),
+    ['verified', 'unknown'],
+  );
   assert.equal(
     store.run(run.runId!).events.at(-1)?.report?.goalReview?.checks[1].verdict,
     'unknown',
@@ -3159,4 +3180,232 @@ test('3·4·5턴에서는 첫 담당자의 질문을 허용하지 않는다', as
     assert.equal(store.run(job.runId!).evidence.H, undefined);
   }
   assert.equal(calls.length, 7);
+});
+
+test('첫 지시 자동 보완은 한 번만 예약하고 최신 검토와 사용량·작업 흐름을 복원한다', async (t) => {
+  let reviews = 0;
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    const schema = req.schema.properties as object;
+    if ('assignments' in schema)
+      return response(result, {
+        role: 'dev',
+        assignments: [{ ...job('dev'), readFiles: ['sum.ts'] }],
+      });
+    if ('change' in schema)
+      return response(result, {
+        summary: '취소 건 계산 범위를 다시 확인',
+        citations: [],
+        role: 'dev',
+        cause: '취소 조건 설명이 근거에 없음',
+        change: '합계식에 취소 필터가 있는지 연산별로 재검토',
+        verification: '집계 범위와 필터 여부를 각각 대조',
+        files: [],
+      });
+    if ('checks' in schema) {
+      reviews++;
+      return response(result, {
+        role: '',
+        checks: [
+          {
+            verdict: reviews === 1 ? 'missing' : 'verified',
+            reason: '취소 건 포함 여부',
+            citation: 1,
+          },
+        ],
+        next: '',
+      });
+    }
+    return response(result, {
+      summary: reviews ? '취소 조건이 없어 합계에 포함됩니다.' : '합계를 분석했습니다.',
+    });
+  });
+  const { version } = await f.http<AiSettingsData>(f.url, {
+    ...f.policy,
+    project: { ...f.policy.project, turnBudget: 6 },
+  });
+  const body = {
+    ...f.input,
+    goal: {
+      objective: '합계 분석',
+      criteria: ['취소 건 포함 여부 설명'],
+      budget: 2,
+      automatic: true,
+    },
+    live: { version, ...teamChoice(6) },
+  };
+  const key = randomUUID();
+  const create = () => f.http<Result>('/posts', body, 201, key);
+  const [created, duplicate] = await Promise.all([create(), create()]);
+  assert.deepEqual(created, duplicate);
+  await f.http('/posts', { ...body, goal: { ...body.goal, automatic: false } }, 409, key);
+  f.poll();
+  const post = () => f.store.detail(created.postId);
+  await until(() => ['failed', 'succeeded'].includes(post().status));
+  const done = post();
+  assert.equal(done.status, 'succeeded', done.comments.at(-1)?.body);
+  assert.equal(done.completedAt, null);
+  assert.equal(done.round, 1);
+  assert.equal(done.goal!.autoUsed, 1);
+  assert.equal(done.comments.filter((c) => c.kind === 'report').length, 1);
+  assert.deepEqual(
+    done.goal!.attempts?.map((a) => a.outcome),
+    ['missing', 'repair', 'verified'],
+  );
+  assert.deepEqual(
+    done.goal!.attempts?.map((a) => a.calls),
+    [3, 4, 6],
+  );
+  const full = f.store.run(done.runId);
+  assert.deepEqual(
+    full.events.flatMap((e) => (e.goalStep ? [e.goalStep.node] : [])),
+    ['Q', 'P2', 'Q2'],
+  );
+  const visible = projectFlow(full, full.seq);
+  assert.equal(visible.turns, 6);
+  assert.equal(visible.nodes.filter((n) => n.id === 'S' || n.id === 'F').length, 2);
+  assert.equal(f.calls.length, 6);
+  const request = {
+    expectedRound: done.round,
+    expectedVersion: done.version,
+    reportId: done.comments.at(-1)!.id,
+    mode: 'analysis' as const,
+    instruction: '다음 확인',
+    live: body.live,
+  };
+  assert.throws(() => f.store.followUp('agent-invalid', done.id, request), { statusCode: 403 });
+  assert.throws(
+    () => f.store.followUp('invalid', done.id, { ...request, goalConsent: done.goal!.id }),
+    { statusCode: 409 },
+  );
+  const dbFile = join(f.path, '..', 'test.sqlite');
+  const { Store } = await import('../apps/server/store.ts');
+  const reopened = new Store(dbFile, false);
+  try {
+    reopened.live.recover();
+    assert.deepEqual(reopened.detail(done.id).goal, done.goal);
+    reopened.live.poll(
+      async () => assert.fail('완료된 실행 중복'),
+      () => {},
+    );
+    assert.equal(reopened.detail(done.id).version, done.version);
+    assert.deepEqual(reopened.create(key, body), created);
+  } finally {
+    reopened.close();
+  }
+});
+
+test('목표 일시정지·해제와 만료는 이미 발급한 동의를 폐기하고 재개해도 새 호출을 시작하지 않는다', async (t) => {
+  const f = await fixture(t);
+  const { version } = await f.http<AiSettingsData>(f.url, {
+    ...f.policy,
+    project: { ...f.policy.project, turnBudget: 6 },
+  });
+  const task = {
+    ...f.input,
+    live: { version, ...teamChoice(6) },
+    goal: { objective: '취소 금액 분석', criteria: ['집계 범위'], automatic: true, budget: 2 },
+  };
+  for (const op of ['pause', 'disable', 'timeout', 'end']) {
+    const { postId, runId } = f.store.create(randomUUID(), task);
+    function control(action: string) {
+      const p = f.store.detail(postId);
+      f.store.goal(randomUUID(), postId, {
+        action,
+        goalId: p.goal!.id,
+        runId,
+        expectedVersion: p.version,
+      });
+    }
+    if (op === 'timeout') {
+      const db = new DatabaseSync(join(f.path, '..', 'test.sqlite'));
+      try {
+        db.prepare('UPDATE goal_dispatch SET startedAt=? WHERE runId=?').run(
+          Date.now() - 30 * 60_000,
+          runId!,
+        );
+      } finally {
+        db.close();
+      }
+    } else control(op);
+    if (op === 'pause') control('resume');
+    f.poll();
+    await until(() => f.store.run(runId!).status === 'failed');
+    const report = f.store.detail(postId).comments.at(-1)!.body;
+    assert.match(report, op === 'timeout' ? /30분/ : /권한|목표/);
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('자동 보완 진행 중 응답 유실은 재기동해도 재전송하지 않고, 대표가 대조한 뒤에만 미완료로 닫는다', async (t) => {
+  let stop = false;
+  const f = await fixture(t, async (req) => {
+    if (stop) throw Object.assign(Error('제공자 응답 불명'), { unknown: true });
+    const out = await answer(req);
+    const schema = req.schema.properties as object;
+    if ('assignments' in schema)
+      return response(out, {
+        role: 'dev',
+        assignments: [{ ...job('dev'), readFiles: ['sum.ts'] }],
+      });
+    if ('checks' in schema) {
+      stop = true;
+      return response(out, {
+        role: '',
+        checks: [{ verdict: 'missing', reason: '조건을 더 확인해야 합니다.', citation: 0 }],
+        next: '다시 확인',
+      });
+    }
+    return out;
+  });
+  const { version } = await f.http<AiSettingsData>(f.url, {
+    ...f.policy,
+    project: { ...f.policy.project, turnBudget: 6 },
+  });
+  const task = {
+    ...f.input,
+    live: { version, ...teamChoice(6) },
+    goal: { objective: '취소 금액 분석', criteria: ['집계 범위'], automatic: true, budget: 2 },
+  };
+  const result = f.store.create(randomUUID(), task);
+  f.poll();
+  await until(() => f.store.run(result.runId!).status === 'reconciling', 15000);
+  const { Store } = await import('../apps/server/store.ts');
+  const again = new Store(join(f.path, '..', 'test.sqlite'), false);
+  try {
+    again.live.recover();
+    let replayed = 0;
+    again.live.poll(
+      async () => {
+        replayed++;
+        throw Error('재시작하면 안 됩니다.');
+      },
+      () => {},
+    );
+    const post = again.detail(result.postId);
+    assert.equal(post.goal?.autoUsed, 1);
+    assert.equal(post.goal?.attempts?.[0].outcome, 'missing');
+    assert.equal(post.status, 'reconciling');
+    const confirm = {
+      action: 'resolve',
+      expectedVersion: post.version,
+      runId: post.runId,
+      confirmedStopped: true,
+    };
+    assert.throws(() => again.goal('nocheck', post.id, { ...confirm, confirmedStopped: false }), {
+      statusCode: 409,
+    });
+    assert.throws(() => again.goal('agent-not-owner', post.id, confirm), { statusCode: 403 });
+    const closed = again.goal('owner', post.id, confirm);
+    assert.deepEqual(again.goal('owner', post.id, confirm), closed);
+    assert.throws(() => again.goal('double', post.id, confirm), { statusCode: 409 });
+    assert.equal(again.detail(post.id).status, 'failed');
+    assert.equal(again.detail(post.id).comments.length, 1);
+    assert.match(again.detail(post.id).comments[0].body, /미확인/);
+    assert.equal(f.calls.length, 4);
+    assert.equal(replayed, 0);
+    assert.equal(again.detail(post.id).goal?.autoUsed, 1);
+  } finally {
+    again.close();
+  }
 });

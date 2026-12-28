@@ -29,6 +29,7 @@ import { workflows, type Run } from '../../../packages/contracts/index.ts';
 import { routeName, type Snapshot, type TaskView } from './graphLayout';
 import { clock, person, Status } from './FlowIdentity';
 import { GitHubLink } from './GitHubRun';
+import { GoalChecks, GoalEvidence } from './GoalResults';
 
 const effortNames: Record<string, string> = {
   minimal: '최소',
@@ -175,6 +176,8 @@ export function FlowDetail({
   const member = task.member;
   const events = run.events.filter((e) => e.seq <= (view.last?.seq ?? 0));
   const details = events.findLast((e) => e.execution?.node === task.id)?.execution;
+  const evaluation = events.findLast((e) => e.goalStep?.node === task.id)?.goalStep;
+  const goal = run.settings?.goal;
   const activity = events.flatMap((e) => (e.activity?.node === task.id ? [e.activity] : []));
   const tokens = details?.tokens ?? activity.findLast((a) => a.tokens !== undefined)?.tokens;
   const { sentAt, calls } = executionLog(events, task.id);
@@ -249,7 +252,13 @@ export function FlowDetail({
             : '선행 작업을 기다리고 있습니다.'
           : '이 시점에 제출된 결과가 없습니다.');
   const resultTitle =
-    task.role === 'lead' ? '배정 내용' : task.role === 'qa' ? '검토 결과' : '작업 결과';
+    task.role === 'lead'
+      ? /^P\d+$/.test(task.id)
+        ? '보완 계획'
+        : '배정 내용'
+      : task.role === 'qa'
+        ? '검토 결과'
+        : '작업 결과';
 
   function related(id: string, label: string, back = false) {
     const node = find(id);
@@ -372,7 +381,15 @@ export function FlowDetail({
                 </div>
                 <div>
                   <dt>사용 토큰</dt>
-                  <dd>{tokens?.toLocaleString('ko-KR') ?? '미확인'}</dd>
+                  <dd>
+                    {tokens?.toLocaleString('ko-KR') ?? '미확인'}
+                    {details.tokenSplit && (
+                      <div>
+                        입력 {details.tokenSplit.input.toLocaleString('ko-KR')} · 출력{' '}
+                        {details.tokenSplit.output.toLocaleString('ko-KR')}
+                      </div>
+                    )}
+                  </dd>
                 </div>
                 <div>
                   <dt>소요 시간</dt>
@@ -385,6 +402,21 @@ export function FlowDetail({
                   </dd>
                 </div>
               </dl>
+            )}
+            {evaluation && (
+              <section className="fd-assignment">
+                <h4>
+                  {evaluation.attempt ? '자동 보완 ' + evaluation.attempt + '회' : '최초 목표 검증'}
+                </h4>
+                <GoalEvidence step={evaluation} />
+                {evaluation.review && goal?.criteria && evaluation.review.id === goal.id && (
+                  <GoalChecks
+                    criteria={goal.criteria}
+                    review={evaluation.review}
+                    waiting={evaluation.outcome === 'decision' ? 'decision' : 'unknown'}
+                  />
+                )}
+              </section>
             )}
             {task.assignment || task.reworkNumber || task.files?.length ? (
               <section className="fd-assignment">

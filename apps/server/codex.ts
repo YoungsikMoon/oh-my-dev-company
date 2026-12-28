@@ -15,7 +15,7 @@ import {
 export type WireEvent =
   | { kind: 'thread' | 'turn'; id: string }
   | { kind: 'tool'; id: string; name: string; state: 'started' | 'completed' | 'failed' }
-  | { kind: 'usage'; tokens: number };
+  | { kind: 'usage'; tokens: number; split?: { input: number; output: number } };
 
 export interface CodexInput {
   model: string;
@@ -613,11 +613,26 @@ class Session {
     }
     if (this.reason || params.turnId !== this.turnId) return;
     if (method === 'thread/tokenUsage/updated') {
-      const total = obj(obj(params.tokenUsage).total).totalTokens;
+      const {
+        totalTokens: total,
+        inputTokens: input,
+        outputTokens: output,
+      } = obj(obj(params.tokenUsage).total);
       ensure(typeof total === 'number' && Number.isSafeInteger(total) && total >= 0);
       if (this.tokens === undefined || total > this.tokens) {
         this.tokens = total;
-        this.input!.onEvent({ kind: 'usage', tokens: total });
+        // Do not infer input or output from a partial or inconsistent counter.
+        const split =
+          typeof input === 'number' &&
+          typeof output === 'number' &&
+          Number.isSafeInteger(input) &&
+          Number.isSafeInteger(output) &&
+          input >= 0 &&
+          output >= 0 &&
+          input + output === total
+            ? { input, output }
+            : undefined;
+        this.input!.onEvent({ kind: 'usage', tokens: total, ...(split && { split }) });
       }
       return;
     }

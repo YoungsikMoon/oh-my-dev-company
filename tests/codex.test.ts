@@ -367,7 +367,13 @@ test('동일 턴의 최종 제출만 읽고 중복·역순 누적 사용량을 �
       send(
         usage(4),
         { id, result: { turn: { id: 'a' } } },
-        usage(7),
+        {
+          ...usage(7),
+          params: {
+            ...ids,
+            tokenUsage: { total: { totalTokens: 7, inputTokens: 5, outputTokens: 2 } },
+          },
+        },
         usage(7),
         usage(5),
         {
@@ -395,7 +401,7 @@ test('동일 턴의 최종 제출만 읽고 중복·역순 누적 사용량을 �
     { kind: 'thread', id: 't' },
     { kind: 'turn', id: 'a' },
     { kind: 'usage', tokens: 4 },
-    { kind: 'usage', tokens: 7 },
+    { kind: 'usage', tokens: 7, split: { input: 5, output: 2 } },
   ]);
   const params = f.turns()[0].params;
   assert.deepEqual(params.environments, []);

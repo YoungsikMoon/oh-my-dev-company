@@ -22,7 +22,8 @@ import { defaultMode, type Execution, type FileExclusions } from './execution';
 import { useAiChoice } from './AiChoice';
 import { canFollow, isClosed, revisionPrefix, sendWithEnter } from './chatTimeline';
 import { followDecision } from './followDecision';
-import { goalInstruction, goalRemaining } from '../../../packages/contracts/goal.ts';
+import { goalFollow } from './goalView';
+import { GoalConsent, useGoalConsent } from './GoalFields';
 import type { useDirector } from './useDirector';
 import { useChatImages } from './ChatImages';
 import { localSaveChoice, sameConversation, type ConversationSnapshot } from './chatIntent';
@@ -680,7 +681,14 @@ function Review({
     post.boardId,
   );
   const workflow = draft.workflow ?? review.report.workflow ?? post.workflow;
-  const request = {
+  const goal = post.goal;
+  const {
+    remaining,
+    blocked: goalBlocked,
+    checksGoal,
+    allowAuto,
+  } = goalFollow(goal, post.round, instruction, !!choice.live?.auto);
+  const base = {
     ...(choice.live && { live: choice.live }),
     reportId: review.report.id,
     expectedVersion: review.version,
@@ -690,14 +698,12 @@ function Review({
     mode: draft.mode,
     workflow,
   };
+  const consent = useGoalConsent(
+    allowAuto && goal ? JSON.stringify([base, goal.id, remaining]) : undefined,
+  );
+  const request = consent.checked && goal ? { ...base, goalConsent: goal.id } : base;
   const decision = followDecision(post, request, project?.version, confirmation);
   const stale = disabled || decision === 'stale' || project?.id !== post.projectId;
-  const goal = post.goal;
-  const remaining = goal ? goalRemaining(goal, post.round) : 0;
-  const goalBlocked = !!goal && (goal.state === 'paused' || !remaining);
-  const goalText = goal && goalInstruction(goal);
-  const checksGoal =
-    goalText && (instruction.trim() === goalText || instruction.trim().startsWith(goalText + '\n'));
   const valid =
     !stale && !goalBlocked && !choice.invalid && !!text.trim() && instruction.length <= 3000;
   const confirming = confirmation !== undefined;
@@ -736,7 +742,8 @@ function Review({
               : '목표 한도에서 1회를 사용합니다. 이후 ' +
                 (remaining - 1) +
                 '회 남음 · ' +
-                (checksGoal && choice.live ? '기준별 QA 점검 포함' : '별도 목표 점검 없음')}
+                (checksGoal && choice.live ? '기준별 QA 점검 포함' : '별도 목표 점검 없음') +
+                (consent.checked ? ' · 자동 보완 최대 ' + (remaining - 1) + '회' : '')}
           </p>
         )}
         {stale ? (
@@ -783,6 +790,9 @@ function Review({
                 <ModeSelect value={draft.mode} onChange={(mode) => updateDraft({ mode })} />
               </div>
               {choice.control}
+              {allowAuto && choice.live && (
+                <GoalConsent {...consent} repairs={remaining - 1} turns={choice.live.turns} />
+              )}
               {execution === 'codex' && choice.invalid && (
                 <button
                   className="link"
@@ -843,7 +853,9 @@ function Review({
               ? '반영하지 않고 다음 회차 시작'
               : typeof decision === 'object'
                 ? '미반영 변경 확인'
-                : choice.action}
+                : consent.checked
+                  ? '자동 보완 포함해 시작'
+                  : choice.action}
           </button>
         )}
       </DialogActions>

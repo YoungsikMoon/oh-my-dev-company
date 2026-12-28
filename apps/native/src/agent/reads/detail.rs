@@ -5,13 +5,16 @@ use super::*;
 fn current_goal(db: &Connection, post: &str, run: &str, round: i64) -> Result<Option<Value>> {
     Ok(db
         .query_row(
-            "SELECT g.state,g.budget,max(0,g.baseRound+g.budget-?3),json_array_length(g.criteria),
+            "SELECT g.state,g.budget,max(0,g.baseRound+g.budget-?3-coalesce(a.autoUsed,0)),json_array_length(g.criteria),
                 count(*) FILTER (WHERE c.value->>'$.verdict'='verified'),
                 count(*) FILTER (WHERE c.value->>'$.verdict'='missing'),
-                count(*) FILTER (WHERE c.value->>'$.verdict'='unknown')
+                count(*) FILTER (WHERE c.value->>'$.verdict'='unknown'),
+                coalesce(a.automatic,0),coalesce(a.autoUsed,0),
+                (SELECT step->>'$.outcome' FROM goal_steps WHERE goalId=g.id AND runId=?2 ORDER BY seq DESC LIMIT 1)
          FROM task_goals g
+         LEFT JOIN goal_control a ON a.goalId=g.id
          LEFT JOIN events e ON e.postId=g.postId AND e.runId=?2 AND e.kind='round.closed'
-              AND e.payload->>'$.report.goalReview.id'=g.id AND ?3>g.baseRound
+              AND e.payload->>'$.report.goalReview.id'=g.id
          LEFT JOIN json_each(e.payload,'$.report.goalReview.checks') c
          WHERE g.postId=?1 AND g.state!='ended' GROUP BY g.id",
             params![post, run, round],
@@ -25,16 +28,24 @@ fn current_goal(db: &Connection, post: &str, run: &str, round: i64) -> Result<Op
                         "verified":verified,"missing":missing,"unknown":unknown
                     })
                 });
-                Ok(
-                    json!({"state":row.get::<_,String>(0)?,"budget":row.get::<_,i64>(1)?,
-                "remaining":row.get::<_,i64>(2)?,"criteriaCount":total,"review":review}),
-                )
+                let mut goal=json!({"state":row.get::<_,String>(0)?,"budget":row.get::<_,i64>(1)?,
+                    "remaining":row.get::<_,i64>(2)?,"criteriaCount":total,"review":review});
+                let automatic: bool=row.get(7)?;
+                let used:i64=row.get(8)?;
+                if automatic || used>0 {
+                    goal["automatic"]=automatic.into();
+                    goal["autoUsed"]=used.into();
+                }
+                if let Some(outcome)=row.get::<_,Option<String>>(9)? {
+                    goal["lastOutcome"]=label(&outcome).into();
+                }
+                Ok(goal)
             },
         )
         .optional()?)
 }
 
-fn brief(db: &Connection, project: &str, id: &str, round: Option<i64>) -> Result<Value> {
+pub(super) fn brief(db: &Connection, project: &str, id: &str, round: Option<i64>) -> Result<Value> {
     let query=format!("WITH last AS ({BOARD} WHERE p.projectId=?1 AND p.id=?2),
         summary AS (SELECT id,number,projectId,title,boardId,version,round,runId,commentCount,{STATUS} state,waitingForAnswer,reviewing,reworking FROM last)
         SELECT s.number,s.title,s.boardId,s.version,s.round,s.state,r.id,r.round,r.mode,r.seq,

@@ -50,7 +50,11 @@ pub async fn request(
     key: &str,
     body: &Value,
 ) -> Result<Value> {
+    // The shared worker validates the goal and inserts it in the same transaction
+    // as a synthetic first round. A demo must never admit a live dispatch.
+    let demo_goal = op == "create" && body.get("live").is_none() && body.get("goal").is_some();
     if office.demo
+        && !demo_goal
         && !matches!(
             op,
             "inspect" | "save" | "chat-images" | "domains" | "delete-post" | "task-goal"
@@ -61,8 +65,9 @@ pub async fn request(
             "테스트 모드에서는 Codex 연결과 실행, 원본 반영을 사용할 수 없습니다.",
         ));
     }
-    let data =
-        serde_json::to_vec(&json!({"op":op,"id":id,"key":key,"body":body,"database":office.path}))?;
+    let data = serde_json::to_vec(
+        &json!({"op":if office.demo && demo_goal { "demo-goal" } else { op },"id":id,"key":key,"body":body,"database":office.path}),
+    )?;
     if matches!(
         op,
         "login" | "logout" | "skill-run" | "director" | "domain-assist"
@@ -121,9 +126,11 @@ pub async fn request(
         });
         return rx.await.map_err(|_| Error::internal())?;
     }
+    // Like cancel, task-goal is local to the database. A running director
+    // conversation must not block withdrawal of automatic repair consent.
     let _account = match op {
         "create" | "follow" | "connect" | "save" | "discover" | "mcp" | "director-setting"
-        | "delete-post" | "ci-repair" | "report-addenda" | "task-goal" => {
+        | "delete-post" | "ci-repair" | "report-addenda" => {
             Some(office.account.try_read().map_err(|_| {
                 Error::new(
                     409,

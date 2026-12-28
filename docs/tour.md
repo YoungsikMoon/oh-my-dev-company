@@ -2,6 +2,34 @@
 
 [한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
 
+## v0.8.0 · 첫 업무에 목표 설정하기
+
+아래는 가상의 주문 검색 업무입니다. 대표실에서 **프로젝트 → 도메인 → 채널**을 열어 한 업무의 진행 상황과 필요한 결정을 확인하세요.
+
+[![v0.8.0 업무 화면 · Project, domain, channel and task](images/domain-workspace-080.jpg)](images/domain-workspace-080.jpg)
+
+**첫 회차부터 목표 추적**을 선택하면 초안의 제목과 완료 기준을 바로 다듬을 수 있습니다.
+
+[![첫 업무 지시에서 완료 기준과 한도를 확인하는 화면 · First-run criteria](images/goal-new.jpg)](images/goal-new.jpg)
+
+모의 실행에서는 각 기준에 **미확인**이 표시됩니다. 실제 자동 보완은 사용자가 실행할 때 별도로 허용해야 합니다.
+
+[![실제 QA가 없다고 표시한 데모 화면 · Demo without live QA](images/goal-status.jpg)](images/goal-status.jpg)
+
+기준을 바꾸면 이전 판정이 적용되지 않습니다. **변경 적용** 전에 바뀌는 내용과 남은 횟수를 확인합니다.
+
+[![다크 모드에서 기준 변경 전후 확인 · Compare revisions before saving](images/goal-edit.jpg)](images/goal-edit.jpg)
+
+아래는 미달한 조건을 기술이사가 검토하고, 개발자가 수정한 뒤 독립 QA가 다시 확인한 업무입니다. 응답은 모의 Codex로 재현했습니다. 격리된 Git 작업본과 테스트 결과, 승인 대기 상태는 실행 기록을 그대로 불러왔습니다.
+
+[![보완 사유와 독립 QA 재검증 후 원본 승인 대기 · Replayed repair and review](images/goal-replay.jpg)](images/goal-replay.jpg)
+
+상단의 **v0.8.0**을 누르면 변경 이력과 업데이트 확인, 다운로드, 오픈소스 고지를 찾을 수 있습니다.
+
+[![앱 버전과 한국어 변경 이력 · Version and changelog](images/version-080.jpg)](images/version-080.jpg)
+
+[실제 검증 범위](verification-0-8-0.md) · [목표와 보완 한도](goal-mode.md)
+
 ## v0.7.1 · 주문 목록의 검색 조건을 지키는 방법
 
 주문을 취소한 뒤 목록으로 돌아왔더니 검색어와 페이지 번호가 사라집니다. 이 문제를 AI 팀에 맡길 때 어떤 화면을 거치는지 살펴보세요. 사진을 누르면 원래 크기로 열립니다.

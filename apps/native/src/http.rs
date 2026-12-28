@@ -524,6 +524,9 @@ pub(crate) async fn post(
         ["posts"] | ["posts", _, "follow-ups"] => {
             let follow = route.len() == 3;
             input::normalize(&mut b, follow, office.demo)?;
+            if office.demo && !follow && b.get("goal").is_some() {
+                return bridge::request(office, "create", "", &key, &b).await;
+            }
             if !office.demo {
                 if office
                     .live_failed

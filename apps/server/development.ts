@@ -20,11 +20,12 @@ import {
   commitWorkspace,
   verifyWorkspace,
 } from './developmentGit.ts';
-import type { Case } from './developmentChecks.ts';
+import type { Case, measureGoalTimings } from './developmentChecks.ts';
 import type { CheckPermission } from './localSandbox.ts';
 import type { Snapshot } from './delivery.ts';
 import { reject } from './projects.ts';
 import { summaryGuidance } from './writingGuidance.ts';
+import { testPath } from './testPaths.ts';
 
 function records(...required: string[]) {
   return {
@@ -91,8 +92,11 @@ export class Development {
   tree = '';
   commit = '';
   checks: string[] = [];
+  timings: Awaited<ReturnType<typeof measureGoalTimings>> = new Map();
+  private readonly criteria: string[];
   tests: Case[] = [];
   private ownerFiles: string[][] = [];
+  private readonly protectChecks: boolean;
   private readonly localChecks?: CheckPermission;
   get checkLabel() {
     return this.localChecks ? '인수 조건 · 실제 TypeScript 및 Vitest 검사' : '수정안 통합 및 검사';
@@ -109,7 +113,11 @@ export class Development {
     expanded = false,
     folders: string[] = [],
     localChecks?: CheckPermission,
+    protectChecks = false,
+    criteria: string[] = [],
   ) {
+    this.protectChecks = protectChecks;
+    this.criteria = criteria;
     this.localChecks = localChecks;
     this.folders = expanded ? folders : [];
     this.expanded = expanded;
@@ -132,6 +140,11 @@ export class Development {
           ]
         : []),
       summaryGuidance(stage),
+      ...(this.protectChecks
+        ? [
+            '자동 보완 업무입니다. 기존 테스트 파일과 검사 설정을 수정하지 마세요. 실패한 인수 검사도 다음 실행에 유지합니다. 모든 검사를 함께 통과해야 하며 불가능하면 blocked와 사유를 제출하세요.',
+          ]
+        : []),
       'summary는 1500자 이내입니다. 코드·개인정보·비밀값을 요약에 복제하지 마세요. 불가능하면 blocked로 보고하고 배열은 비우세요.',
       lead
         ? '기술이사로서 허용된 담당자 ID ' +
@@ -148,7 +161,12 @@ export class Development {
                 JSON.stringify(this.folders) +
                 ' 내에 제공된 소스와 같은 디렉터리에 최대 4개를 만들 수 있습니다. 새 파일은 before를 빈 문자열로, after를 전체 본문으로 지정합니다. 중복·삭제·이동·설정 파일 변경은 금지합니다.'
               : '새 파일을 추가하지 마세요.',
-            'tests에 한국어 name과 JavaScript expression 1~6개를 제출합니다. expression은 동기 불리언 식입니다. 하나 이상은 원본에서 실패하고 모든 식이 변경 후 true여야 합니다. 독립적인 로직은 실제 입력과 예상값을 검사하세요. 예) load("sum.ts").sum([1,2])===3',
+            'tests에 한국어 name과 JavaScript expression 1~6개를 제출합니다. expression은 동기 불리언 식입니다. 원칙적으로 하나 이상은 원본에서 실패하고 모든 식이 변경 후 true여야 합니다. 독립적인 로직은 실제 입력과 예상값을 검사하세요. 예) load("sum.ts").sum([1,2])===3',
+            ...(this.criteria.some((c) => /실행\s*시간/.test(c))
+              ? [
+                  '완료 기준이 모두 한 파일의 지정 함수 실행 시간 단축이면 그 파일만 수정하고 출력은 유지하세요. 각 함수는 측정과 다른 입력으로 load("sum.ts").sum(10) === 55 형식의 직접 비교를 제출하세요. 인수와 기대값은 JSON 리터럴입니다. 전후 모두 통과한 경우 격리 실측으로 개선을 검증합니다.',
+                ]
+              : []),
             'load(path)는 선택한 JS/TS 모듈의 exports입니다. 외부 패키지, DOM, Node, 네트워크는 없습니다. 다른 파일은 text(path)로 읽어서 구체적인 동작 조건이나 구조를 검사하세요. 예) JSON.parse(text("config.json")).pageSize===20',
             (this.localChecks ? '' : '선택된 기존 node:test 호환 테스트도 격리 실행합니다. ') +
               '보완할 때는 현재 작업본을 수정하고 기존 검사를 약화시키지 마세요. QA와 검사 결과에서 지적한 내용을 확인하세요.',
@@ -159,8 +177,10 @@ export class Development {
       JSON.stringify({
         ...context,
         ...(stage === 'qa' && this.ownerFiles.length > 1 && { ownerFiles: this.ownerFiles }),
-        candidateCommit: this.commit,
-        diff: this.diff,
+        candidateCommit: this.passed ? this.commit : '',
+        // A repair specialist receives the latest scoped text, not another
+        // copy of every peer's diff. Independent QA still sees the whole diff.
+        diff: this.protectChecks && stage === 'analyst' ? '' : this.diff,
         tests: this.tests,
         checks: this.checks,
       }),
@@ -186,6 +206,15 @@ export class Development {
     const additions = [...this.added];
     for (const edit of edits) {
       const file = next.find((s) => s.path === edit?.path);
+      if (
+        this.protectChecks &&
+        file &&
+        (testPath.test(file.path) ||
+          /(?:^|\/)(?:__tests__|tests?|specs?)(?:\/|$)|(?:^|\/)(?:package|tsconfig[^/]*?)\.json$|(?:^|\/)(?:vite|vitest|jest|playwright)\.config\./i.test(
+            file.path,
+          ))
+      )
+        reject('자동 보완에서 기존 테스트와 검사 설정을 변경할 수 없습니다.', 409);
       if (!file && typeof edit?.path === 'string' && edit.before === '' && this.folders.length) {
         const { path, after } = edit;
         if (
@@ -233,6 +262,7 @@ export class Development {
   }
   async edit(edits: unknown, tests: unknown, ownerFiles = this.ownerFiles) {
     this.passed = false;
+    this.timings.clear();
     this.ownerFiles = ownerFiles;
     const { next, additions } = this.propose(edits);
     const { parseCases, runChecks } = await import('./developmentChecks.ts');
@@ -258,12 +288,20 @@ export class Development {
     if (sensitive(diff)) reject('변경 내역에 민감 정보가 있어 검사를 중단했습니다.');
     this.tree = tree;
     this.diff = diff;
-    // Preserve passed conditions across QA rework. An invalid failing test can be corrected.
+    // Automatic revisions can only add checks. The older, manual workflow
+    // allows an invalid failing expression to be corrected.
     this.tests = [
-      ...this.tests.filter((_, i) => !this.checks[i]?.startsWith('실패')),
+      ...this.tests.filter((_, i) => this.protectChecks || !this.checks[i]?.startsWith('실패')),
       ...cases,
     ].filter((t, i, a) => a.findIndex((x) => x.expression === t.expression) === i);
-    const result = await runChecks(this.original, this.sources, this.tests, this.ownerFiles);
+    const result = await runChecks(
+      this.original,
+      this.sources,
+      this.tests,
+      this.ownerFiles,
+      this.criteria,
+    );
+    if (result.timings) this.timings = result.timings;
     if (this.localChecks) {
       this.checks = [...result.checks];
       if (!result.ok) {
@@ -281,6 +319,7 @@ export class Development {
         current: this.sources,
       });
       this.checks.push(...local.checks);
+      if (local.ok) await this.measure();
       this.assertCurrent();
       this.passed = local.ok;
       return;
@@ -294,7 +333,19 @@ export class Development {
         : { ok: false, checks: [] };
     this.checks = [...result.checks, ...project.checks, ...types.checks];
     this.passed = result.ok && project.ok && types.ok;
+    if (this.passed) await this.measure();
     this.assertCurrent();
+  }
+  private async measure() {
+    if (!this.criteria.length || this.timings.size) return;
+    const { measureGoalTimings } = await import('./developmentChecks.ts');
+    this.timings = await measureGoalTimings(this.original, this.sources, this.criteria);
+    for (const [criterion, timing] of this.timings) {
+      const status = { verified: '통과', missing: '미달', unknown: '미확인' }[timing.verdict];
+      this.checks.push(
+        status + ' · 기준 ' + (this.criteria.indexOf(criterion) + 1) + ' · ' + timing.reason,
+      );
+    }
   }
   private assertCurrent() {
     if (
@@ -307,6 +358,9 @@ export class Development {
     return this.sources.filter((s, i) => s.text !== this.original[i]?.text).map((s) => s.path);
   }
   review(references: string[]) {
+    // A verified ledger entry must correspond to the same candidate that
+    // independent QA actually reviewed, even if the workspace changed meanwhile.
+    if (this.protectChecks) this.finish();
     const cited = this.changedFiles.filter((path) =>
       references.some((r) => r.startsWith(path + ':')),
     );
