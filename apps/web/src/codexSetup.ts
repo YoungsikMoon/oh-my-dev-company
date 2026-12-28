@@ -2,6 +2,7 @@ import type { AiConnection } from '../../../packages/contracts/ai.ts';
 import {
   codexIsolationError,
   codexLoginRequired,
+  codexReviewPrefix,
   type CodexDiagnostics,
 } from '../../../packages/contracts/codexDiagnostics.ts';
 
@@ -18,6 +19,15 @@ type Step =
   | 'retry'
   | 'ready';
 
+function previousInstallBlock(connection: AiConnection | null) {
+  return (
+    !!connection &&
+    !connection.ready &&
+    !connection.version &&
+    connection.message.startsWith(codexReviewPrefix)
+  );
+}
+
 function nextStep(local: Checked, connection: AiConnection | null): Step {
   if (!local.windowsX64) return 'platform';
   if (local.installation === 'helper') return 'build';
@@ -26,7 +36,7 @@ function nextStep(local: Checked, connection: AiConnection | null): Step {
   if (local.installation !== 'verified' || !local.version) return 'inspect';
   if (local.isolation === 'blocked' || local.isolation === 'skipped') return 'isolation';
   if (local.isolation === 'missing-home') return 'login';
-  if (!connection) return 'connect';
+  if (!connection || previousInstallBlock(connection)) return 'connect';
   if (connection.version && connection.version !== local.version) return 'connect';
   if (connection.login === 'other' || connection.message === codexLoginRequired) return 'login';
   return connection.ready &&
@@ -84,8 +94,9 @@ export function codexSetup(local: Checked, connection: AiConnection | null) {
       '설치본을 검증하지 못했습니다. Microsoft Store에 설치된 Codex 앱과 파일 접근 권한을 확인한 뒤 ‘PC 다시 점검’을 누르세요.',
     isolation: '전용 폴더를 격리할 수 없습니다. 아래 폴더 조건을 확인한 뒤 다시 점검하세요.',
     login: '업무에 사용할 ChatGPT 계정으로 로그인하세요.',
-    connect:
-      connection?.version && connection.version !== local.version
+    connect: previousInstallBlock(connection)
+      ? '현재 Codex 설치본을 확인했습니다. ‘연결 확인’을 눌러 계정과 사용 가능한 모델을 확인하세요.'
+      : connection?.version && connection.version !== local.version
         ? '설치 버전이 바뀌었습니다. 현재 설치본으로 연결을 다시 확인하세요.'
         : 'ChatGPT로 로그인하세요. 이미 이 앱에 로그인했다면 연결만 확인해도 됩니다.',
     retry:

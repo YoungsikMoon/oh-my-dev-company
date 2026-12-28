@@ -13,6 +13,10 @@ const reviewedBuilds = [
     cli: '0.180.0-alpha.5',
     sha256: '572ad2b9778a2ff7c793b82321290502dcc518dd933d9f24af27bf520535c024',
   },
+  {
+    cli: '0.180.0-alpha.5.1',
+    sha256: '354298e06c4272b6e5413bfd0554bc8f35e7862bc0dabe432909948964751beb',
+  },
 ];
 
 const byDigest = new Map<string, string>();

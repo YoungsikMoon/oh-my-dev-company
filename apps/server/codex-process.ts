@@ -1,6 +1,7 @@
 import {
   codexLoginRequired,
   codexIsolationError,
+  codexReviewPrefix,
 } from '../../packages/contracts/codexDiagnostics.ts';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -23,11 +24,9 @@ export function reviewedVersion(digest: string, release: string) {
   const version = lookupReviewedCli(digest);
   if (!version)
     throw new CodexInstallError(
-      '설치된 Codex 앱 ' +
+      codexReviewPrefix +
         release +
-        '은 실행 파일과 통신 규격 검토가 필요합니다. 지원 CLI ' +
-        supportedVersions +
-        '. 지원 버전이 추가될 때까지 데모 모드를 사용해 주세요.',
+        '의 실행 파일은 아직 호환성 검토를 마치지 않아 연결을 중단했습니다. 전역 설정 → 앱 정보에서 OMDC 업데이트를 확인해 주세요.',
       release,
     );
   return version;

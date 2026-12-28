@@ -103,6 +103,24 @@ test('검토한 CLI 목록은 설치 안내와 실행 파일 검증에서 함께
   assert.equal(versions.length, new Set(versions).size);
   assert.ok(versions.includes('0.178.0-alpha.5'));
   assert.ok(versions.includes('0.179.0'));
+  assert.ok(versions.includes('0.180.0-alpha.5'));
+  assert.ok(versions.includes('0.180.0-alpha.5.1'));
+});
+
+test('업데이트로 설치 검증을 통과하면 이전 호환성 오류 대신 재연결을 안내한다', async () => {
+  const saved = {
+    ...failed,
+    version: '',
+    message: '설치된 Codex 앱 26.1218.6710.0은 실행 파일과 통신 규격 검토가 필요합니다.',
+  };
+  const local = await diagnostic();
+  const state = codexSetup(local, saved);
+  assert.equal(state.step, 'connect');
+  assert.equal(state.hasAccount, false);
+  assert.match(state.summary, /연결 확인/);
+  assert.equal(codexSetup({ ...local, installation: 'unreviewed' }, saved).canVerify, false);
+  assert.equal(codexSetup({ ...local, isolation: 'blocked' }, saved).step, 'isolation');
+  assert.equal(codexSetup(local, { ...failed, version: '' }).step, 'retry');
 });
 
 test('격리 오류와 비어 있는 전용 홈은 이전 연결 성공보다 우선한다', async () => {

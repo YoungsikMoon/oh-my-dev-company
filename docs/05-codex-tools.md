@@ -116,7 +116,9 @@
 
 ## 실행 연결의 목표 계약
 
-[Codex App Server](https://developers.openai.com/codex/app-server/)의 표준 입출력 연결을 사용한다. Windows용 `codex-cli` 버전 `0.178.0-alpha.5`, `0.179.0`, `0.180.0-alpha.5`에서 생성한 스키마를 기준으로 요청과 알림 이름을 확인했다. [호환성 검토 절차](release.md#codex-compatibility)를 거쳐 확인한 실행 파일만 허용한다. 버전별 지원 여부와 실제 동작은 연결 시험에서 따로 확인한다.
+[Codex App Server](https://developers.openai.com/codex/app-server/)의 표준 입출력 연결을 사용한다. Windows용 `codex-cli` 버전 `0.178.0-alpha.5`, `0.179.0`, `0.180.0-alpha.5`, `0.180.0-alpha.5.1`에서 생성한 스키마를 기준으로 요청과 알림 이름을 확인했다. [호환성 검토 절차](release.md#codex-compatibility)를 거쳐 확인한 실행 파일만 허용한다. 버전별 지원 여부와 실제 동작은 연결 시험에서 따로 확인한다.
+
+Microsoft Store의 Codex 앱 버전과 그 안의 CLI 버전은 다르다. 예를 들어 Windows x64 앱 `26.1218.6710.0`에는 CLI `0.180.0-alpha.5.1`이 포함돼 있다. OMDC는 실행할 때 Store 설치 경로를 확인하고 실행 파일의 SHA-256을 [검토 목록](../apps/server/codexBuilds.ts)과 대조한다. 업데이트 후 지원 여부를 확인하려면 **전역 설정 → AI 연동**에서 다시 확인한다.
 
 1. **기동 전 격리**. 제어 서비스가 실행 파일과 정책을 확인하고 허용된 설정만 전달한다. 사용자 전역 설정이나 저장소의 `.codex/config.toml`이 미승인 서버·훅·웹 검색·하위 에이전트를 자동으로 시작할 수 있으면 기동을 보류한다. [Windows 격리](https://developers.openai.com/codex/windows/)에서 작업 도구가 다른 프로젝트·원본·인증 파일에 접근하지 못하는지 확인한다. 모델 연결과 작업 도구의 네트워크 접근을 따로 제한한다. 연결 후 목록에서 숨기는 방식은 이 검사를 대신할 수 없다.
 2. **연결 확인**. `initialize → initialized` 뒤 `account/read`로 [로그인 방식](https://developers.openai.com/codex/auth/)을 확인한다. ChatGPT 로그인 시 `account/rateLimits/read`와 `account/rateLimits/updated`의 사용 한도 정보를 동시 실행 수 조절에 활용한다. ChatGPT 로그인을 기본으로 두고 API 키로 자동 전환하지 않는다. 인증 파일을 복사하지 않는다. `model/list`에서 지원하는 조합과 정책을 대조한다. 업무별 난도와 검토 위험을 기준으로 담당자마다 조합을 선택한다. 예를 들어 자료 분류에는 가벼운 조합, 여러 영역의 권한 검증에는 높은 강도를 우선하고 선택 이유를 기록한다. 요청값과 확인된 실행값을 구분하고 확인할 수 없는 요금·한도는 추정하지 않는다.

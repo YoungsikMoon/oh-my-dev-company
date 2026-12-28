@@ -216,6 +216,14 @@ test('웹 검색 선택 시 기동 옵션 중 검색 모드만 달라지고 계�
   assert.equal(unrequested.turns().length, 0);
 });
 
+test('Store 26.1218.6710.0의 검토한 CLI와 내용이 다른 실행 파일을 구별한다', () => {
+  const release = '26.1218.6710.0';
+  const digest = '354298e06c4272b6e5413bfd0554bc8f35e7862bc0dabe432909948964751beb';
+  assert.equal(reviewedVersion(digest, release), '0.180.0-alpha.5.1');
+  assert.throws(() => reviewedVersion(digest.slice(0, -1) + '0', release), /검토/);
+  assert.throws(() => reviewedVersion('0.180.0-alpha.5.1', release), /검토/);
+});
+
 test('설치 버전 문자열만으로 미검토한 Codex 실행 파일을 허용하지 않는다', () => {
   const release = '26.1215.8310.0';
   const current = '26.1218.5643.0';
