@@ -17,6 +17,7 @@ import {
   askPlanner,
   demoPlan,
   newDiscussion,
+  planCapacity,
   planMessages,
   type TaskEditor,
 } from './taskPlanning';
@@ -41,12 +42,14 @@ function Waiting({ text }: { text: string }) {
 export function TaskDiscussion({
   form,
   edit,
+  connect,
   projects,
   execution,
   blocked,
 }: {
   form: TaskEditor;
   edit: (next: TaskEditor) => void;
+  connect?: () => void;
   projects: Project[];
   execution: Execution;
   blocked: boolean;
@@ -88,18 +91,22 @@ export function TaskDiscussion({
   const disabled = locked || media.reading;
   const hasImages = !!images.length;
   const input = d.input.trim();
+  const capacity = planCapacity(d);
   const canPick = !disabled && !hasChat && !hasImages;
+  const needsLogin =
+    settings && (!settings.connection?.ready || settings.connection.login !== 'chatgpt');
   function setupMessage() {
+    if (hasChat && (!project || !candidates.length))
+      return '이 대화의 업무 위치를 사용할 수 없습니다. 원래 위치를 복원하거나 새로 시작하세요.';
     if (!project) return '프로젝트를 선택해 주세요.';
     if (!candidates.length) return '현재 위치를 사용할 수 없습니다. 새 위치를 선택해 주세요.';
     if (demo) return '';
     if (execution !== 'codex') return '앱에 다시 연결한 뒤 시도해 주세요.';
     if (query.isError) return 'AI 설정을 불러오지 못했습니다.';
     if (!settings) return 'AI 설정을 확인하고 있습니다.';
+    if (needsLogin) return 'AI 연동을 열어 ChatGPT에 로그인하세요. 작성 중인 내용은 유지됩니다.';
     if (!enabled)
-      return '기술이사 대화를 켜면 이 프로젝트에서 의논할 때마다 대화와 업무 규칙을 OpenAI로 보냅니다.';
-    if (!settings.connection?.ready || settings.connection.login !== 'chatgpt')
-      return '전역 설정의 AI 연동에서 ChatGPT에 로그인해 주세요.';
+      return '기술이사와 의논할 때 이 프로젝트의 대화, 이름과 규칙, 공유를 허용한 도메인 정보를 OpenAI로 보냅니다.';
     if (!project.members.some((m) => m.active && m.role === 'lead'))
       return '프로젝트에 기술이사를 배정해 주세요.';
     return '';
@@ -109,8 +116,10 @@ export function TaskDiscussion({
     !resetting &&
     !disabled &&
     !notReady &&
+    !capacity.full &&
     (demo || !query.isFetching) &&
     (!hasImages || media.agreed);
+  const openDraft = d.hasDraft && !hasImages && (!input || !!notReady || blocked || capacity.full);
   useLayoutEffect(
     () => () => {
       active.current?.abort();
@@ -121,13 +130,20 @@ export function TaskDiscussion({
   useLayoutEffect(() => {
     const box = timeline.current;
     if (box && follow.current) box.scrollTop = box.scrollHeight;
-  }, [partial, stage, d.messages, pending, error]);
+  }, [partial, stage, d.messages, d.contextFrom, pending, error]);
   useEffect(() => {
     if (!pending && !choosing) editor.current?.focus({ preventScroll: true });
   }, [pending, choosing]);
   function setInput(value: string) {
     edit({ ...form, discussion: { ...d, input: value } });
     fail('');
+  }
+  function contextFrom(index?: number) {
+    if (disabled || resetting) return;
+    follow.current = true;
+    edit({ ...form, discussion: { ...d, contextFrom: index } });
+    fail('');
+    editor.current?.focus({ preventScroll: true });
   }
   function changeLocation(id: string, board?: string, domain?: string) {
     if (!canPick) return;
@@ -235,6 +251,21 @@ export function TaskDiscussion({
   }
   const lead = project?.members.find((m) => m.role === 'lead' && m.active)?.name;
   const choosingTarget = choosing || !project || !candidates.length;
+  const controlsReady =
+    execution === 'codex' && project && candidates.length > 0 && !query.isError && settings;
+  const message = (m: (typeof d.messages)[number], i: number) => (
+    <div className={'plan-' + m.role} key={i}>
+      {m.role === 'director' && <strong>{lead ? lead + ' · ' : ''}기술이사</strong>}
+      {d.draftTurns?.includes(i) ? (
+        <details className="plan-old-draft">
+          <summary>검토한 프롬프트 보기</summary>
+          {m.text}
+        </details>
+      ) : (
+        <div>{m.text}</div>
+      )}
+    </div>
+  );
   return (
     <div className="plan-body">
       <div className="plan-bar">
@@ -350,26 +381,25 @@ export function TaskDiscussion({
             follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 45;
           }}
         >
-          {d.messages.map((m, i) => (
-            <div className={'plan-' + m.role} key={i}>
-              {m.role === 'director' && <strong>{lead ? lead + ' · ' : ''}기술이사</strong>}
-              {d.draftTurns?.includes(i) ? (
-                <details className="plan-old-draft">
-                  <summary>검토한 프롬프트 보기</summary>
-                  {m.text}
-                </details>
-              ) : (
-                <div>{m.text}</div>
-              )}
-            </div>
-          ))}
+          {d.contextFrom ? (
+            <>
+              {message(d.messages[0], 0)}
+              <details className="plan-omitted">
+                <summary>전송에서 제외한 대화 {d.contextFrom - 1}개 보기</summary>
+                {d.messages.slice(1, d.contextFrom).map((m, i) => message(m, i + 1))}
+              </details>
+              {d.messages.slice(d.contextFrom).map((m, i) => message(m, i + d.contextFrom!))}
+            </>
+          ) : (
+            d.messages.map(message)
+          )}
           {pending === 'ask' && (
             <>
               <div className="plan-user">
                 <div>{input || '지금까지 의논한 내용으로 프롬프트를 만들어 주세요.'}</div>
               </div>
               {!!partial && (
-                <div className="plan-director">
+                <div className="plan-director" aria-live="off">
                   <strong>기술이사</strong>
                   <div>{partial}</div>
                 </div>
@@ -396,12 +426,52 @@ export function TaskDiscussion({
         </div>
       )}
       {pending === 'ask' && <Waiting text={stage} />}
+      {!pending && !resetting && (capacity.near || d.contextFrom) && (
+        <div className="plan-reason" id="plan-capacity" role="status">
+          {capacity.near && (
+            <>
+              {capacity.full ? '전송 한도를 넘었습니다.' : '대화가 길어지고 있습니다.'}
+              <div>
+                메시지 {capacity.count}/{taskPlanLimits.messages}개 ·{' '}
+                {capacity.chars.toLocaleString('ko-KR')}/
+                {taskPlanLimits.total.toLocaleString('ko-KR')}자
+              </div>
+              {capacity.shorten && (
+                <div>
+                  중간 대화는 이 창에 남습니다.
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={disabled}
+                    onClick={() => contextFrom(capacity.shorten!.from)}
+                  >
+                    {capacity.shorten.label}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {!!d.contextFrom && (
+            <div>
+              중간 대화 {d.contextFrom - 1}개를 전송하지 않습니다. 빠진 조건은 다시 적어 주세요.
+              <button
+                type="button"
+                className="link"
+                disabled={disabled}
+                onClick={() => contextFrom()}
+              >
+                전체 다시 포함
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {error && (
         <div role="alert" className="plan-error">
           {error}
         </div>
       )}
-      {notReady && project && (
+      {notReady && (project || hasChat) && (
         <div className="plan-reason" role="status">
           {notReady}
           {query.isError ? (
@@ -409,16 +479,20 @@ export function TaskDiscussion({
               다시 불러오기
             </button>
           ) : (
-            !demo &&
-            settings &&
-            !enabled && (
+            controlsReady &&
+            connect &&
+            (needsLogin || !enabled) && (
               <button
                 type="button"
                 className="link"
                 disabled={disabled || query.isFetching}
-                onClick={enable}
+                onClick={needsLogin ? connect : enable}
               >
-                {pending === 'enable' ? '설정 중' : '기술이사 대화 켜기'}
+                {needsLogin
+                  ? 'AI 연동 열기'
+                  : pending === 'enable'
+                    ? '설정 중'
+                    : '기술이사 대화 켜기'}
               </button>
             )
           )}
@@ -429,6 +503,9 @@ export function TaskDiscussion({
         <textarea
           ref={editor}
           id="plan-text"
+          aria-describedby={
+            !pending && !resetting && (capacity.near || d.contextFrom) ? 'plan-capacity' : undefined
+          }
           value={d.input}
           disabled={!!pending}
           autoFocus
@@ -474,19 +551,18 @@ export function TaskDiscussion({
             </button>
           ) : (
             <>
-              {hasChat && (
+              {(hasChat || input) && (
                 <button
                   type="button"
                   className="outline"
-                  disabled={!available}
+                  disabled={openDraft ? !!pending || resetting || media.reading : !available}
                   onClick={() => {
-                    if (d.hasDraft && !input && !hasImages)
-                      edit({ ...form, discussion: { ...d, view: 'draft' } });
+                    if (openDraft) edit({ ...form, discussion: { ...d, view: 'draft' } });
                     else ask('draft');
                   }}
                 >
                   <FilePenLine size={15} />
-                  {d.hasDraft && !input && !hasImages ? '초안 보기' : '프롬프트 만들기'}
+                  {openDraft ? '초안 보기' : hasChat ? '프롬프트 만들기' : '초안 만들기'}
                 </button>
               )}
               <button
@@ -507,12 +583,16 @@ export function TaskDiscussion({
           <span>모의 대화입니다. AI 연결과 자료 전송 없이 연습합니다.</span>
         ) : (
           <>
-            <span>초안을 확인한 뒤에만 업무가 시작됩니다.</span>
+            <span>
+              {hasChat
+                ? '초안을 검토한 뒤 직접 지시해야 업무가 시작됩니다.'
+                : '의논하거나 바로 초안을 만드세요. 검토 후 직접 지시합니다.'}
+            </span>
             <details>
               <summary>OpenAI 전송 안내</summary>
-              대화할 때마다 이 대화와 프로젝트 이름·규칙, 허용한 채널 및 도메인 정보를 보냅니다.
-              계정 사용량이 발생합니다. 프로젝트 파일은 보내지 않습니다. 이미지는 동의한 이번
-              대화에만 사용합니다.
+              대화할 때마다 선택한 대화 범위와 프로젝트 이름·규칙, 허용한 채널 및 도메인 정보를
+              보냅니다. 계정 사용량이 발생합니다. 프로젝트 파일은 보내지 않습니다. 이미지는 동의한
+              이번 대화에만 사용합니다.
             </details>
           </>
         )}

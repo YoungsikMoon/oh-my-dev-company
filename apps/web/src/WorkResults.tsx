@@ -403,6 +403,7 @@ function FinalReport({
       <ReportAddenda
         post={post}
         report={report}
+        run={run}
         disabled={props.blocked || !visible}
         verify={isCurrent(props) ? (seed) => props.follow(report, 'follow', seed) : undefined}
       />
@@ -501,7 +502,7 @@ function FinalReport({
         )}
       </section>
       <Attention {...context} />
-      {report.actual && report.mode === 'development' && (
+      {!!report.actual && report.mode === 'development' && (
         <GitHubDelivery
           key={run.id}
           id={run.id}

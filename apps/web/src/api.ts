@@ -29,6 +29,11 @@ export async function api<T>(
     signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
     headers: {
       'X-Office-Client': 'board',
+      ...(path === '/session' &&
+      '__omdcDesktop' in window &&
+      typeof window.__omdcDesktop === 'string'
+        ? { 'X-OMDC-Desktop': window.__omdcDesktop }
+        : {}),
       ...(opts.body ? { 'Content-Type': 'application/json', 'Idempotency-Key': opts.key! } : {}),
     },
     body: opts.body ? JSON.stringify(opts.body) : undefined,

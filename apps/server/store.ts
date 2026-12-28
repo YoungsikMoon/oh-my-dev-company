@@ -7,6 +7,7 @@ import { director } from './director.ts';
 import { acceptSupplement } from './reportAddenda.ts';
 import type { DirectorMessage, ReportAddendum } from '../../packages/contracts/director.ts';
 import { taskPlan } from './taskPlan.ts';
+import { editGoal, goalForRound, taskGoal } from './taskGoal.ts';
 import type { TaskPlanEvent } from '../../packages/contracts/taskPlan.ts';
 import { domainAssist } from './domainAssist.ts';
 import { chatImages, saveImages, claimImages } from './chatImages.ts';
@@ -90,6 +91,9 @@ const reviewable =
 const filters: Record<PostStatus, string> = {
   all: '1',
   running: 'NOT done',
+  attention:
+    "status='reconciling' OR githubState IN ('unknown','waiting') OR approvalPending OR (done AND status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded') AND completedAt IS NULL)",
+  goals: "EXISTS(SELECT 1 FROM task_goals g WHERE g.postId=matches.id AND g.state!='ended')",
   done: 'done',
   stopped: "status IN ('cancelled','failed') OR githubState IN ('failed','cancelled')",
   unread: 'unread',
@@ -399,7 +403,9 @@ export class Store {
     const where = filters[status as PostStatus];
     const order =
       sort === 'updated'
-        ? 'updatedAt'
+        ? status === 'attention'
+          ? "CASE WHEN status='reconciling' OR githubState='unknown' THEN 0 WHEN approvalPending OR githubState='waiting' THEN 1 ELSE 2 END, updatedAt"
+          : 'updatedAt'
         : sort === 'created'
           ? 'createdAt'
           : fail(422, '목록 정렬을 확인해 주세요.');
@@ -549,7 +555,8 @@ export class Store {
         'SELECT id,runId,reportId,version,answerId,commentId,body,createdAt FROM report_addenda WHERE postId=? ORDER BY version',
         id,
       );
-      return { ...post, comments, directorMessages, addenda };
+      const goal = taskGoal(this.db, id);
+      return { ...post, comments, directorMessages, addenda, ...(goal && { goal }) };
     }, true);
   }
 
@@ -758,6 +765,14 @@ export class Store {
     });
   }
 
+  goal(key: string, postId: string, raw: unknown) {
+    return this.command(key, ['task-goal', postId, raw], () => {
+      const post = this.post(postId);
+      activeBoard(this.db, post.projectId, post.boardId);
+      return editGoal(this.db, post, raw);
+    });
+  }
+
   completion(
     key: string,
     postId: string,
@@ -877,6 +892,7 @@ export class Store {
     ) {
       fail(409, '대화가 변경됐습니다. 최신 메시지를 확인한 뒤 다시 보내세요.');
     }
+    const goal = goalForRound(this.db, post, instruction);
     const createdAt = now();
     const runId = this.beginRound(
       postId,
@@ -890,6 +906,7 @@ export class Store {
           criteria: input.criteria ?? post.criteria,
           restrictions: input.restrictions ?? post.restrictions,
         }),
+        ...(goal && input.live && !ciRepair && { goal }),
         ...(ciRepair && { ciRepair }),
       },
     );

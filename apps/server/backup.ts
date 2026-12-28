@@ -65,6 +65,7 @@ function verify(source: DatabaseSync, path: string) {
       'domain_memories',
       'task_routes',
       'task_completion',
+      'task_goals',
       'director_messages',
       'report_addenda',
       'github_settings',

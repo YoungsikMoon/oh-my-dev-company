@@ -1,4 +1,4 @@
-import { workflows, type Board, type Project } from '../../../packages/contracts/index.ts';
+import { presets, workflows, type Board, type Project } from '../../../packages/contracts/index.ts';
 import {
   taskPlanLimits as limits,
   type TaskPlanRequest,
@@ -17,6 +17,9 @@ export type Discussion = {
   view?: 'draft' | 'manual';
   hasDraft?: boolean;
   draftTurns?: number[];
+  // The first request always stays in context. Earlier turns remain available
+  // locally when the user explicitly shortens the next request.
+  contextFrom?: number;
 };
 export type TaskEditor = TaskForm & { discussion?: Discussion };
 
@@ -46,17 +49,60 @@ export function promptText(form: TaskForm) {
     .filter(Boolean)
     .join('\n\n');
 }
-export function planMessages(d: Discussion, input: string) {
-  const messages = [...d.messages];
+function activeMessages(d: Discussion, input: string) {
+  const messages = d.contextFrom
+    ? [d.messages[0], ...d.messages.slice(d.contextFrom)]
+    : [...d.messages];
   if (input.trim()) messages.push({ role: 'user', text: input.trim() });
+  return messages;
+}
+function capacity(messages: Discussion['messages']) {
+  const count = messages.length;
+  const chars = messages.reduce((n, m) => n + m.text.length, 0);
+  const full =
+    count > limits.messages ||
+    chars > limits.total ||
+    messages.some((m) => m.text.length > limits[m.role]);
+  return {
+    count,
+    chars,
+    full,
+    near: full || count >= limits.messages - 3 || chars >= limits.total - limits.user - limits.text,
+  };
+}
+export function planCapacity(d: Discussion) {
+  const current = capacity(activeMessages(d, d.input));
+  const previous = d.contextFrom ?? 1;
+  let shorten: { from: number; label: string } | undefined;
+  if (current.near) {
+    const draft = d.draftTurns?.at(-1);
+    // Prefer the last prompt the user actually reviewed, including later
+    // corrections. Never discard an instruction or issue a request automatically.
+    if (
+      draft &&
+      draft > previous &&
+      !capacity(activeMessages({ ...d, contextFrom: draft }, d.input)).near
+    )
+      shorten = { from: draft, label: '첫 요청과 마지막 초안 이후만 포함' };
+    else {
+      const from = d.messages.findIndex(
+        (m, i) => i > previous && i >= d.messages.length - 4 && m.role === 'user',
+      );
+      if (from >= 0)
+        shorten = {
+          from,
+          label: '첫 요청과 최근 대화 ' + (d.messages.length - from) + '개만 포함',
+        };
+    }
+  }
+  return { ...current, shorten };
+}
+export function planMessages(d: Discussion, input: string) {
+  const messages = activeMessages(d, input);
   if (!messages.length || messages[0].role !== 'user')
     throw Error('원하는 업무를 먼저 적어 주세요.');
-  if (
-    messages.length > limits.messages ||
-    messages.some((m) => m.text.length > limits[m.role]) ||
-    messages.reduce((n, m) => n + m.text.length, 0) > limits.total
-  )
-    throw Error('대화 길이 한도에 도달했습니다. 필요한 내용을 복사한 뒤 새로 시작해 주세요.');
+  if (capacity(messages).full)
+    throw Error('대화가 길어졌습니다. 보낼 범위나 입력 내용을 줄여 주세요.');
   return messages;
 }
 export function acceptPlan(
@@ -68,7 +114,10 @@ export function acceptPlan(
   const d = form.discussion!;
   const next: Discussion = {
     ...d,
-    messages: [...messages, { role: 'director', text: result.text }],
+    messages: [
+      ...(d.contextFrom ? [...d.messages.slice(0, d.contextFrom), ...messages.slice(1)] : messages),
+      { role: 'director', text: result.text },
+    ],
     input: '',
     options: result.options,
     hasDraft: false,
@@ -233,6 +282,54 @@ export async function askPlanner(
     body: JSON.stringify(body),
   });
   return readPlanStream(response, progress);
+}
+
+// The welcome screen uses a single in-memory scope. No registration,
+// task submission, real project identifier or AI permission is needed.
+export function practiceProject(): Project {
+  const counts = { total: 0, running: 0, unread: 0, unreadReports: 0 };
+  const projectId = 'practice';
+  const common = { projectId, archived: false, description: '', position: 0 };
+  return {
+    ...counts,
+    id: projectId,
+    name: '예시 상점',
+    description: '',
+    color: 'var(--accent)',
+    icon: 'folder',
+    archived: false,
+    folder: null,
+    members: [],
+    version: 1,
+    domains: [
+      {
+        ...common,
+        id: 'orders',
+        name: '주문 관리',
+        color: 'var(--accent)',
+        icon: 'folder',
+        share: false,
+        instructions: '',
+        paths: [],
+        tables: [],
+        relatedIds: [],
+        roles: [],
+        skills: [],
+        memories: [],
+      },
+    ],
+    boards: [
+      {
+        ...common,
+        ...counts,
+        ...presets.general,
+        id: 'general',
+        domainId: 'orders',
+        workflow: 'general',
+        active: true,
+      },
+    ],
+  };
 }
 
 // Offline walkthrough. Never contact a provider or pretend that a model reviewed the task.

@@ -43,7 +43,7 @@ function write(path, text) {
   writeFileSync(join(dest, path), text, { flag: 'wx' });
 }
 const release = join(root, '.runtime/portable-target/release');
-for (const file of ['omdc.exe', 'omdc-check.exe', 'WebView2Loader.dll']) {
+for (const file of ['omdc.exe', 'omdc-check.exe', 'omdc-cli.exe', 'WebView2Loader.dll']) {
   const source = join(release, file);
   const binary = readFileSync(source);
   for (const prefix of [
@@ -64,7 +64,7 @@ for (const file of ['omdc.exe', 'omdc-check.exe', 'WebView2Loader.dll']) {
         );
     }
   }
-  if (file === 'omdc.exe')
+  if (file === 'omdc.exe' || file === 'omdc-cli.exe')
     assert.ok(
       binary.includes(Buffer.from(productVersion)),
       'Build the current version before packaging',
@@ -90,6 +90,9 @@ for (const file of [
   'apps/web/src/thirdParty.json',
   'scripts/notices/webview2.txt',
   'scripts/icon.mjs',
+  'skills/omdc/SKILL.md',
+  'skills/omdc/agents/openai.yaml',
+  'skills/omdc/references/commands.md',
   'dist/index.html',
 ])
   copy(file);
@@ -164,16 +167,24 @@ assert.equal(
 );
 for (const file of ['node.exe', 'LICENSE']) copy('runtime/' + file, resolve(node, file));
 write(
-  '시작하기.txt',
+  'START-HERE.txt',
   '\uFEFF' +
     [
       'Oh My Dev Company ' + productVersion + ' · Windows x64',
+      'Extract the entire ZIP into a new folder and run omdc.exe. The interface is in Korean.',
+      'Try the sample without signing in by running omdc.exe --demo from the extracted folder.',
+      'Help  https://github.com/YoungsikMoon/oh-my-dev-company/blob/v' +
+        productVersion +
+        '/README.md',
       '',
       'ZIP 전체를 새 폴더에 풀고 omdc.exe를 실행하세요. 주변 파일도 함께 있어야 합니다.',
       '업데이트 시 기존 앱을 종료하고 새 버전 폴더에서 실행하세요. 데이터는 사용자별로 유지됩니다.',
       '데이터 위치  %LOCALAPPDATA%\\Oh My Dev Company\\ai-office-os-data',
       '필요한 프로그램  Microsoft Edge WebView2, 개발 업무용 Git, 실제 AI 연동용 Microsoft Store Codex',
-      '사용 방법  https://github.com/YoungsikMoon/oh-my-dev-company/blob/main/README.ko.md',
+      '사용 방법  https://github.com/YoungsikMoon/oh-my-dev-company/blob/v' +
+        productVersion +
+        '/README.ko.md',
+      'CLI와 Codex 스킬, MCP는 전역 설정 → 외부 AI 연동에서 연결하세요. 프로젝트별로 권한을 부여해야 합니다.',
       '앱 정보에서 버전 확인과 외부 구성 요소 고지 열람이 가능합니다. Node.js 고지는 runtime/LICENSE에 있습니다.',
     ].join('\r\n'),
 );

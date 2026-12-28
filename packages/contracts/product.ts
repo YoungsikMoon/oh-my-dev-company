@@ -1,2 +1,2 @@
 export const productName = 'Oh My Dev Company';
-export const productVersion = '0.6.0-alpha.5';
+export const productVersion = '0.7.1';

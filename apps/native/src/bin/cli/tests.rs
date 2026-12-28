@@ -1,0 +1,225 @@
+use super::*;
+use serde_json::json;
+use std::io::Cursor;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+
+fn parse(args: &[&str]) -> Result<Command> {
+    commands::parse(
+        args.iter().map(|s| s.to_string()).collect(),
+        &mut Cursor::new(""),
+        false,
+    )
+}
+
+#[test]
+fn cli_fields_ids_and_korean_stdin() {
+    let cmd = parse(&[
+        "task",
+        "brief",
+        "1",
+        "--project",
+        "예제 기업",
+        "--fields=status,qa",
+        "--json",
+    ])
+    .unwrap();
+    assert_eq!(cmd.op, "task.brief");
+    assert_eq!(
+        cmd.args,
+        json!({"project":"예제 기업","task":1,"fields":["status","qa"]})
+    );
+    let cmd = commands::parse(
+        ["task", "draft", "--project", "팀", "--stdin", "--dry-run"]
+            .map(str::to_owned)
+            .to_vec(),
+        &mut Cursor::new("\u{feff}검토\n두 번째 줄\r\n"),
+        false,
+    )
+    .unwrap();
+    assert_eq!(cmd.args["text"], "검토\n두 번째 줄");
+    assert_eq!(cmd.args["dryRun"], true);
+    assert_eq!(
+        parse(&["task", "node", "abc", "L2", "--round", "3"])
+            .unwrap()
+            .args,
+        json!({"task":"abc","node":"L2","round":3})
+    );
+    assert!(parse(&["--json", "task", "brief", "--number", "7"]).is_ok());
+}
+
+#[test]
+fn wait_accepts_revision_changes_and_projects_only_state_fields() {
+    let cmd = parse(&[
+        "task",
+        "wait",
+        "1",
+        "--since-revision",
+        "52",
+        "--fields",
+        "status,revision",
+        "--max-bytes",
+        "256",
+    ])
+    .unwrap();
+    let peer = commands::tool_call(&json!({
+        "name":"omdc_task_wait",
+        "arguments":{"task":1,"sinceRevision":52,"fields":["status","revision"],"maxBytes":256}
+    }))
+    .unwrap();
+    assert_eq!(cmd.op, "task.wait");
+    assert_eq!(cmd.args, peer.args);
+    assert_eq!(cmd.args["sinceRevision"], 52);
+    assert_eq!(cmd.args["fields"], json!(["status", "revision"]));
+    assert!(parse(&["ci", "wait", "1", "--fields", "status,revision"]).is_ok());
+    for invalid in [
+        &["ci", "wait", "1", "--since-revision", "1"][..],
+        &["task", "wait", "1", "--since-revision", "1", "--after", "1"],
+        &[
+            "task",
+            "wait",
+            "1",
+            "--since-revision",
+            "1",
+            "--until",
+            "running",
+        ],
+    ] {
+        assert!(parse(invalid).is_err(), "{invalid:?}");
+    }
+}
+
+#[test]
+fn no_ambiguous_or_implicit_execution() {
+    for args in [
+        &["task", "submit", "--project", "p", "--text", "hello"][..],
+        &["task", "submit", "--confirm", "--draft", "draft-id"],
+        &["task", "list", "--project", "p", "--project", "q"],
+        &["task", "brief", "1", "--task", "2"],
+        &["task", "wait", "1", "--timeout", "0"],
+        &["task", "brief", "1", "--force"],
+        &["task", "brief", "1", "--fields", "a,,b"],
+        &["task", "draft", "--stdin", "--text", "test"],
+        &["task", "delete", "1"],
+        &["mcp", "serve", "--stdin"],
+        &["task", "brief", "1", "--text", "value"],
+        &["task", "node", "1"],
+        &["task", "submit", "--project", "p", "--draft", "--dry-run"],
+        &[
+            "task",
+            "submit",
+            "--draft",
+            "saved",
+            "--text",
+            "another",
+            "--dry-run",
+        ],
+        &[
+            "task",
+            "complete",
+            "1",
+            "--confirm",
+            "--request-id",
+            "do-not-run",
+        ],
+        &["task", "wait", "1", "--timeout", "86401"],
+        &["task", "brief", "1", "--max-bytes", "255"],
+    ] {
+        assert!(parse(args).is_err(), "{args:?}")
+    }
+}
+
+#[test]
+fn draft_preview_and_revision_bound_execution() {
+    let d = parse(&["task", "followup", "1", "--draft", "--dry-run"]).unwrap();
+    assert_eq!(d.args, json!({"task":1,"dryRun":true}));
+    let c = parse(&[
+        "task",
+        "complete",
+        "1",
+        "--request-id",
+        "request-1",
+        "--confirm",
+        "--revision",
+        "7",
+    ])
+    .unwrap();
+    assert_eq!(
+        c.args,
+        json!({"task":1,"revision":7,"confirm":true,"requestId":"request-1"})
+    );
+    let schema = parse(&["task", "submit", "--schema"]).unwrap();
+    assert_eq!(schema.args["mode"], "write");
+    assert_eq!(schema.args["arguments"]["draft"]["type"], "string");
+    assert_eq!(schema.args["response"]["stream"], false);
+}
+
+#[test]
+fn mcp_tools_are_scoped() {
+    let tools = commands::tools();
+    assert!(tools.len() <= 8);
+    for tool in tools {
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        assert!(tool["annotations"]["readOnlyHint"].is_boolean());
+    }
+    for p in [
+        json!({"name":"omdc_task_read","arguments":{"action":"submit","task":1}}),
+        json!({"name":"omdc_task_read","arguments":{"action":"brief","task":1,"url":"test"}}),
+        json!({"name":"omdc_task_write","arguments":{"action":"apply","task":1}}),
+        json!({"name":"omdc_task_write","arguments":{"action":"chat","task":1,"text":"hi","confirm":true}}),
+        json!({"name":"omdc_task_read","arguments":{"action":"brief","task":0}}),
+    ] {
+        assert!(commands::tool_call(&p).is_err())
+    }
+    let c = commands::tool_call(
+        &json!({"name":"omdc_task_read","arguments":{"action":"brief","task":1}}),
+    )
+    .unwrap();
+    assert_eq!(c.op, "task.brief");
+    assert_eq!(c.args, json!({"task":1}));
+}
+
+#[test]
+fn endpoint_never_mixes_custom_ports_and_default_credentials() {
+    assert!(transport::Endpoint::new(Some("1"), None).is_err());
+    assert!(transport::Endpoint::new(None, Some("demo")).is_err());
+    assert!(transport::Endpoint::new(Some("3426"), Some("demo")).is_err());
+    assert!(transport::Endpoint::new(Some("5555"), Some("test\nheader")).is_err());
+    assert!(transport::Endpoint::new(Some("example.org"), Some("demo")).is_err());
+    assert!(transport::Endpoint::new(Some("5555"), Some("test")).is_ok());
+}
+
+#[tokio::test]
+async fn transport_only_posts_to_the_agent_route_with_the_correct_headers() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let endpoint = transport::Endpoint::new(Some(&port), Some("demo-test")).unwrap();
+    let expected = json!({"ok":true,"data":{"status":"검토 중"}});
+    let body = expected.to_string();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 2048];
+        let mut len = 0;
+        while !buf[..len].ends_with(b"}}") {
+            let n = socket.read(&mut buf[len..]).await.unwrap();
+            assert!(n > 0);
+            len += n;
+        }
+        let (h, b) = std::str::from_utf8(&buf[..len])
+            .unwrap()
+            .split_once("\r\n\r\n")
+            .unwrap();
+        let h = h.to_ascii_lowercase();
+        assert!(h.starts_with("post /api/v1/agent http/1.1\r\n"));
+        assert!(h.contains("authorization: bearer demo-test"));
+        assert!(h.contains("x-omdc-client: mcp"));
+        assert!(h.contains("x-omdc-api: 1"));
+        let req: Value = serde_json::from_str(b).unwrap();
+        assert_eq!(req, json!({"op":"task.brief","args":{"task":1}}));
+        assert!(!b.contains("demo-test"));
+        socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",body.len(),body).as_bytes()).await.unwrap();
+    });
+    let cmd = parse(&["task", "brief", "1"]).unwrap();
+    assert_eq!(endpoint.call(&cmd, true).await.unwrap(), expected["data"]);
+    server.await.unwrap();
+}

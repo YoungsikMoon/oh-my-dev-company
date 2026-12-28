@@ -531,11 +531,7 @@ pub(crate) async fn monitor(o: Arc<Office>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[tokio::test]
-    async fn repair_recovery_consumes_only_the_approved_child_receipt() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("office.sqlite");
-        let mut db = crate::db::open(&path, false)?;
+    fn repair_fixture(db: &Connection) -> Result<()> {
         db.execute_batch(
             r#"
           INSERT INTO posts(id,projectId,boardId,title,instruction,mode,createdAt,updatedAt)
@@ -547,6 +543,46 @@ mod tests {
             '{"delivery":{"sourceDigest":"fixture","paths":["price.js"]}}');
           INSERT INTO github_settings VALUES('p-demo',1,'{"version":1,"enabled":true}');"#,
         )?;
+        Ok(())
+    }
+    #[test]
+    fn repair_offer_rechecks_the_goal_before_reserving_an_approval() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = crate::db::open(&dir.path().join("office.sqlite"), false)?;
+        repair_fixture(&db)?;
+        db.execute_batch(
+            r#"
+            INSERT INTO task_goals VALUES('g','test','목표','["검사"]',1,2,'active','1');
+            INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt,closedAt,settings,plan)
+            SELECT 'second',postId,2,instruction,mode,status,'3','4',settings,plan
+            FROM runs WHERE id='original';"#,
+        )?;
+        let preview = context(&db, "second")?;
+        assert!(preview["repairOffer"].is_object());
+        let scope = json!({"context":preview,"allowRepair":true,"delivery":{"commit":"c","applied":true},"targets":[{"head":"b"}]});
+        // Keep the post version unchanged to isolate revalidation of the repair offer.
+        db.execute("UPDATE task_goals SET state='paused' WHERE id='g'", [])?;
+        assert!(context(&db, "second")?["repairOffer"].is_null());
+        assert!(reserve(&mut db, scope, "nonce".into(), "stale".into()).is_err());
+        assert!(pending(&mut db)?.is_none());
+        db.execute("UPDATE task_goals SET state='active' WHERE id='g'", [])?;
+        assert!(context(&db, "second")?["repairOffer"].is_object());
+        db.execute_batch(
+            "INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt,closedAt,settings,plan)
+             SELECT 'third',postId,3,instruction,mode,status,'5','6',settings,plan
+             FROM runs WHERE id='second';",
+        )?;
+        assert!(context(&db, "third")?["repairOffer"].is_null());
+        db.execute("UPDATE task_goals SET state='ended' WHERE id='g'", [])?;
+        assert!(context(&db, "third")?["repairOffer"].is_object());
+        Ok(())
+    }
+    #[tokio::test]
+    async fn repair_recovery_consumes_only_the_approved_child_receipt() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("office.sqlite");
+        let mut db = crate::db::open(&path, false)?;
+        repair_fixture(&db)?;
         let x = context(&db, "original")?;
         assert_eq!(x["repairOffer"], json!({"turns":6,"paths":["price.js"]}));
         let s = json!({"context":x,"allowRepair":true,"delivery":{"commit":"c","applied":true},"targets":[{"head":"b"}]});

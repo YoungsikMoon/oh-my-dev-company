@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { FilePlus2, ListChecks } from 'lucide-react';
-import type { Comment, PostDetail, Result } from '../../../packages/contracts/index.ts';
+import type { Comment, PostDetail, Result, Run } from '../../../packages/contracts/index.ts';
 import type { ReportAddendum } from '../../../packages/contracts/director.ts';
 import { api, explain, refresh } from './api';
 import { Markdown } from './Markdown';
@@ -43,7 +43,7 @@ function Revision({ post, item }: { post: PostDetail; item: ReportAddendum }) {
           대표 확인 · {new Date(item.createdAt).toLocaleString('ko-KR')}
         </time>
       </div>
-      <Markdown text={item.body} />
+      <Markdown text={item.body} prose />
       <Evidence post={post} answerId={item.answerId} />
     </div>
   );
@@ -211,11 +211,13 @@ export function AcceptSupplement({
 export function ReportAddenda({
   post,
   report,
+  run,
   disabled,
   verify,
 }: {
   post: PostDetail;
   report: Comment;
+  run: Run;
   disabled: boolean;
   verify?: (seed: string) => void;
 }) {
@@ -257,7 +259,11 @@ export function ReportAddenda({
       ) : (
         <>
           <h3>{report.actual ? '업무 수행 요약' : '모의 실행 요약'}</h3>
-          <Markdown text={report.body} />
+          <Markdown
+            text={report.body}
+            report={{ title: post.title, lead: report.leadName, run }}
+            runId={report.runId}
+          />
         </>
       )}
       {pending?.answerId && verify && (

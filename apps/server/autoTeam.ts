@@ -8,6 +8,7 @@ import { runPlan, type Assignment } from './teamPlan.ts';
 
 export type Proposal = { edits: { path: string; before: string; after: string }[]; tests: Case[] };
 export type Submission = ReturnType<typeof verifyResult> & {
+  goalReview?: import('../../packages/contracts/goal.ts').GoalReview;
   assignments?: Assignment[];
   questionTo?: Role;
   proposal?: Proposal;
@@ -128,7 +129,7 @@ export async function runAutomatic({
     const transfers: Transfer = {
       [leadNode]:
         plan.summary +
-        '\n' +
+        '\n배정된 업무 · ' +
         job.task +
         (job.files.length ? '\n담당 파일 · ' + job.files.join(', ') : ''),
     };
@@ -196,7 +197,8 @@ export async function runAutomatic({
     const { node } = work;
     const text = resultFor(role, work);
     if (questions.has(role)) extra.push(questions.get(role)!);
-    if (role !== plan.role) extra.push(text);
+    // Keep assignment instructions in the handoff, not in the final answer.
+    if (role !== plan.role) extra.push(actor(role).position + ' · ' + evidence[node]);
     transfers[node] = [questions.get(role), text].filter(Boolean).join('\n');
   }
   let findings = completed.get(plan.role)!.result;
@@ -252,11 +254,21 @@ export async function runAutomatic({
         ? 'QA 보완 요청 · ' + review.summary
         : '통합 검사 실패 후 보완 · ' + dev!.checks.join(' · '),
     );
-    const task = [...Object.values(transfers), evidence.Q ?? '실패한 검사를 보완하세요.'].join(
-      '\n',
-    );
+    const repair = evidence.Q ?? '실패한 격리 검사를 보완하고 다시 검증하세요.';
+    const task = [...Object.values(transfers), '배정된 업무 · ' + repair].join('\n');
     // Editing has stopped and every proposal is in the workspace. The primary
-    // now owns only the union of the original assignments for one repair pass.
+    // owns the union of the original writers for one repair pass. Only send
+    // their assigned sources and the evidence actually cited by the team/QA.
+    const assignment: Assignment = {
+      role: plan.role,
+      route: byRole.get(plan.role)!.route,
+      files: writers.flatMap((w) => w.files),
+      readFiles: jobs
+        .filter((job) => job.role === plan.role || job.files.length)
+        .flatMap((job) => job.readFiles ?? []),
+      after: [],
+      task: repair,
+    };
     findings = await execute(
       'analyst',
       primary,
@@ -265,14 +277,11 @@ export async function runAutomatic({
       { [parent]: task },
       true,
       {
-        assignment: {
-          role: plan.role,
-          route: byRole.get(plan.role)!.route,
-          files: writers.flatMap((w) => w.files),
-          after: [],
-          task: evidence.Q ?? '실패한 격리 검사를 보완하고 다시 검증하세요.',
-        },
-        sources: dev?.sources ?? sources,
+        assignment,
+        sources: materials(assignment, dev?.sources ?? sources, [
+          ...[...completed.values()].map((work) => work.result),
+          review,
+        ]),
       },
     );
     review =

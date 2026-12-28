@@ -21,6 +21,9 @@ import { ProjectSkillAutomation } from './ProjectSkillAutomation';
 import { useAiSettings } from './useAiSettings';
 import { projectPath } from './ManagementForms';
 import { activeBoards } from './domainView';
+import { reviewState, stateLabel } from './inboxModel';
+import { NewTask } from './NewTask';
+import { newDiscussion, practiceProject, type TaskEditor } from './taskPlanning';
 
 export function useCommonAi(active: boolean) {
   return useAiSettings<AiGlobalSettings>('/ai', null, active, false, ({ version, system }) => ({
@@ -67,6 +70,8 @@ export function Welcome({
 }) {
   const common = useCommonAi(!demo);
   const ready = useCodexReadiness(common.data?.connection, !demo);
+  const [sample] = useState(practiceProject);
+  const [practice, setPractice] = useState<TaskEditor>();
   return (
     <div className="mg ai-settings aw-welcome">
       <div className="aw-kicker">
@@ -74,8 +79,9 @@ export function Welcome({
       </div>
       <h1>AI 팀과 첫 업무를 시작하세요</h1>
       <p className="aw-sub">
-        프로젝트 등록 후 직원 스킬을 설정하세요. 확장 자동 선택을 켜면 코드 파일 없이도 조사와 문서
-        작성을 맡길 수 있습니다.
+        {demo
+          ? '테스트 프로젝트에서 새 업무를 작성하고 예시 보고를 확인하세요.'
+          : '프로젝트를 등록한 뒤 ‘새 업무 지시’에서 원하는 결과를 적으세요. 기술이사와 의논하거나 바로 초안을 만들 수 있습니다.'}
       </p>
       <div className="aw-grid">
         <div className="aw-box">
@@ -99,7 +105,7 @@ export function Welcome({
           <p className="mg-text">
             {demo
               ? '데모를 시작할 때 표시된 테스트용 폴더를 등록하세요.'
-              : '이미 준비한 로컬 폴더를 등록한 뒤 AI에 공유할 파일을 직접 고릅니다.'}
+              : '등록할 로컬 폴더를 고르세요. AI에 자료를 보내려면 별도로 허용해야 합니다.'}
           </p>
           <button
             type="button"
@@ -115,13 +121,30 @@ export function Welcome({
           <div className="aw-kicker">
             <Play size={17} /> 예시로 둘러보기
           </div>
-          <h2>로그인 없이 업무 흐름 체험</h2>
+          <h2>로그인 없이 첫 업무 연습</h2>
           <p className="mg-text">
-            별도의 데모에서 주문 관리 팀의 대화와 최종 보고를 살펴보세요. 실제 AI 호출이나 원본
-            변경이 없습니다.
+            예시 상점의 주문 문제를 의논하고 초안을 검토해 보세요. AI 호출과 업무 등록 없이 진행하며
+            창을 닫으면 연습 내용이 사라집니다.
           </p>
+          <button
+            type="button"
+            className="outline"
+            disabled={!!common.pending}
+            onClick={() => {
+              const form = newDiscussion([sample]);
+              setPractice({
+                ...form,
+                discussion: {
+                  ...form.discussion!,
+                  input: '취소한 주문이 매출에 포함되는 이유를 알려 주세요.',
+                },
+              });
+            }}
+          >
+            <Play size={16} /> 업무 지시 연습
+          </button>
           <details>
-            <summary>테스트 전용 대표실 여는 방법</summary>
+            <summary>개발자용 데모에서 전체 흐름 보기</summary>
             <p>이 앱의 소스 폴더에서 아래 데모를 실행한 뒤 표시되는 주소를 브라우저로 여세요.</p>
             <code>npm.cmd run demo</code>
             <p>
@@ -131,6 +154,18 @@ export function Welcome({
           </details>
         </div>
       </div>
+      {practice && (
+        <NewTask
+          practice
+          execution="demo"
+          form={practice}
+          projects={[sample]}
+          edit={setPractice}
+          blocked={false}
+          busy={false}
+          close={() => setPractice(undefined)}
+        />
+      )}
     </div>
   );
 }
@@ -326,6 +361,7 @@ export function AiStart({
     enabled: !!project.total,
   });
   const recent = done.data?.items[0];
+  const channels = activeBoards(project).length;
   const ready = useCodexReadiness(common.data?.connection, !demo);
   const extended = extendedSkills(data.project);
   const withoutFiles = extended && !hasFiles(data.project);
@@ -448,7 +484,7 @@ export function AiStart({
             : '선택한 문서를 읽고 프로젝트의 목적과 처음 실행하는 방법을 요약해 주세요.'}
         </div>
         <button
-          disabled={blocked || !canStart || dirty || !activeBoards(project).length}
+          disabled={blocked || !canStart || dirty || !channels}
           type="button"
           className="primary"
           onClick={() => compose(project, withoutFiles)}
@@ -456,30 +492,53 @@ export function AiStart({
           분석 지시 작성
           <ChevronRight size={16} />
         </button>
-        {!canStart && (
-          <small>
-            {dirty
-              ? '변경 사항을 먼저 저장하세요.'
-              : !ready
-                ? 'Codex를 연결한 뒤 작성할 수 있습니다.'
-                : extended
-                  ? '위에서 자료 전송을 허용하고 설정을 저장하세요.'
-                  : '자료 선택과 전송 허용을 완료하세요.'}
-          </small>
+        {!channels ? (
+          <small>프로젝트의 도메인에서 사용할 채널을 먼저 추가하거나 복원하세요.</small>
+        ) : (
+          !canStart && (
+            <small>
+              {dirty
+                ? '변경 사항을 먼저 저장하세요.'
+                : !ready
+                  ? 'Codex를 연결한 뒤 작성할 수 있습니다.'
+                  : extended
+                    ? '위에서 자료 전송을 허용하고 설정을 저장하세요.'
+                    : '자료 선택과 전송 허용을 완료하세요.'}
+            </small>
+          )
         )}
       </Stage>
       <div className="aw-step">
         <span className="aw-count">{demo ? 2 : 4}</span>
         <div>
           <h2>보고 확인</h2>
-          {recent ? (
-            <button type="button" className="link" onClick={() => report(recent.id)}>
-              최근 최종 보고 열기 · {recent.title}
-              <ChevronRight size={15} />
-            </button>
+          {done.isError ? (
+            <p role="alert" className="mg-text">
+              보고를 불러오지 못했습니다.{' '}
+              <button type="button" className="link" onClick={() => void done.refetch()}>
+                다시 확인
+              </button>
+            </p>
+          ) : recent ? (
+            <>
+              <button type="button" className="link" onClick={() => report(recent.id)}>
+                {stateLabel(recent)} · {recent.title}
+                <ChevronRight size={15} />
+              </button>
+              {reviewState(recent) === 'pendingReview' && (
+                <p className="mg-text">
+                  최종 보고를 검토한 뒤 직접 업무를 완료하거나 보완을 요청하세요.
+                </p>
+              )}
+            </>
+          ) : done.isFetching ? (
+            <p role="status" className="mg-text">
+              최근 보고를 확인하고 있습니다.
+            </p>
           ) : (
             <p className="mg-text">
-              업무를 보낸 뒤 ‘대화’에서 진행을 보고, 끝나면 같은 업무의 ‘최종 보고’를 여세요.
+              ‘대화’에서 진행 상황을 확인하세요. 최종 보고를 검토한 뒤 대표가 직접 업무를
+              완료합니다.
             </p>
           )}
         </div>

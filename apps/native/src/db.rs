@@ -42,7 +42,7 @@ fn single_link(path: &Path) -> io::Result<bool> {
 }
 
 // Walk from the root so a missing directory cannot hide a linked ancestor.
-fn directory(path: &Path) -> Result<()> {
+pub(crate) fn directory(path: &Path) -> Result<()> {
     for part in path.ancestors().collect::<Vec<_>>().into_iter().rev() {
         if !part.try_exists()? {
             let builder = &mut fs::DirBuilder::new();
@@ -134,6 +134,7 @@ fn verify(source: &Connection, path: &Path) -> Result<()> {
         "domain_memories",
         "task_routes",
         "task_completion",
+        "task_goals",
         "director_messages",
         "report_addenda",
         "github_settings",
@@ -298,6 +299,7 @@ pub fn open(path: &Path, seed: bool) -> Result<Connection> {
         _ => return Err(Error::new(500, UNSUPPORTED)),
     }
     tx.execute_batch(SCHEMA)?;
+    tx.execute_batch(include_str!("agent/schema.sql"))?;
     tx.execute(
         "DELETE FROM chat_images WHERE expiresAt<=?",
         [crate::unix_millis(time::UtcDateTime::now())],
@@ -324,6 +326,7 @@ pub fn open(path: &Path, seed: bool) -> Result<Connection> {
         }
     }
     tx.execute_batch(include_str!("../../../packages/contracts/task-routes.sql"))?;
+    tx.execute_batch(include_str!("../../../packages/contracts/task-goals.sql"))?;
     tx.execute_batch(include_str!(
         "../../../packages/contracts/task-completion.sql"
     ))?;

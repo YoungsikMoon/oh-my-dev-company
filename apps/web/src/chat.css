@@ -576,6 +576,17 @@
 .om-markdown > p + p {
   margin-block-start: 0.55em;
 }
+.om-report-text {
+  max-inline-size: min(100%, 46rem);
+}
+.om-report-text > p + p,
+.om-report-text > * + [role='heading'] {
+  margin-block-start: 0.85em;
+}
+.om-report-text > ul > li + li,
+.om-report-text > ol > li + li {
+  margin-block-start: 0.28em;
+}
 .om-markdown [role='heading'] {
   font-weight: 700;
   font-size: 1.08em;

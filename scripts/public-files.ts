@@ -26,6 +26,14 @@ const rootFiles = new Set([
 export function publicPath(path: string) {
   if (rootFiles.has(path)) return true;
   if (
+    [
+      'skills/omdc/SKILL.md',
+      'skills/omdc/agents/openai.yaml',
+      'skills/omdc/references/commands.md',
+    ].includes(path)
+  )
+    return true;
+  if (
     !/^[a-zA-Z0-9_./-]+$/.test(path) ||
     path
       .split('/')

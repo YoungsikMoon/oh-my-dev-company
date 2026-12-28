@@ -47,6 +47,10 @@ fn guard(office: &Office, headers: &HeaderMap, path: &str) -> Result<()> {
         "origin",
         "sec-fetch-site",
         "x-office-client",
+        "x-omdc-desktop",
+        "x-omdc-client",
+        "x-omdc-api",
+        "authorization",
         "idempotency-key",
         "content-type",
     ] {
@@ -64,7 +68,26 @@ fn guard(office: &Office, headers: &HeaderMap, path: &str) -> Result<()> {
     {
         return Err(denied());
     }
+    if path == "/api/v1/agent" {
+        if headers.contains_key(ORIGIN)
+            || headers.contains_key(COOKIE)
+            || headers.contains_key("sec-fetch-site")
+            || headers.contains_key("x-office-client")
+        {
+            return Err(denied());
+        }
+        return Ok(());
+    }
     if path.starts_with("/api/v1/") {
+        if path == "/api/v1/session"
+            && office.desktop_key.as_ref().is_some_and(|key| {
+                headers
+                    .get("x-omdc-desktop")
+                    .is_none_or(|h| h != key.as_str())
+            })
+        {
+            return Err(denied());
+        }
         if path != "/api/v1/events" && headers.get("x-office-client").is_none_or(|v| v != "board") {
             return Err(Error::new(403, "대표실에서 다시 시도해 주세요."));
         }
@@ -86,6 +109,21 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
     let (parts, body) = req.into_parts();
     let path = parts.uri.path();
     guard(&office, &parts.headers, path)?;
+    // A local readiness probe must not need or issue representative credentials.
+    if path == "/health" && parts.method == Method::GET && parts.uri.query().is_none() {
+        return Ok(Json(json!({
+            "version":env!("CARGO_PKG_VERSION"),
+            "demo":office.demo,
+            "ready":office.board_loaded.load(std::sync::atomic::Ordering::Relaxed)
+        }))
+        .into_response());
+    }
+    if path == "/api/v1/agent" {
+        if parts.method != Method::POST || parts.uri.query().is_some() {
+            return Err(malformed());
+        }
+        return Ok(crate::agent::handle(office, &parts.headers, body).await);
+    }
     let Some(api) = path.strip_prefix("/api/v1/") else {
         if parts.method != Method::GET {
             return Err(not_found());
@@ -309,6 +347,7 @@ async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> R
             return events(office, after).await;
         }
         ["projects"] => office.sql(|db| projects::list(db)).await?,
+        ["agent-settings"] => crate::agent::settings(&office, None).await?,
         ["ai"] => office.sql(|db| queries::global_ai(db)).await?,
         ["ai", "diagnostics"] => {
             query(uri, &[])?;
@@ -337,7 +376,11 @@ async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> R
                     "limit",
                 ],
             )?;
-            office.sql(move |db| queries::list(db, &q)).await?
+            let data = office.sql(move |db| queries::list(db, &q)).await?;
+            office
+                .board_loaded
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            data
         }
         ["posts", id] => {
             let q = query(uri, &["projectId", "domainId", "boardId"])?;
@@ -398,10 +441,16 @@ async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> R
     Ok(Json(result).into_response())
 }
 
-async fn post(office: &Arc<Office>, route: &[&str], key: String, mut b: Value) -> Result<Value> {
+pub(crate) async fn post(
+    office: &Arc<Office>,
+    route: &[&str],
+    key: String,
+    mut b: Value,
+) -> Result<Value> {
     let id = route.get(1).copied().unwrap_or("").to_owned();
     match route {
         ["projects", _, "github"] => crate::github::save(office, id, b).await,
+        ["agent-settings"] => crate::agent::settings(office, Some(b)).await,
         ["runs", _, "github", action] => crate::github::action(office, id, action, key, b).await,
         ["updates", "open"] => {
             fields(&b, &[])?;
@@ -549,6 +598,7 @@ async fn post(office: &Arc<Office>, route: &[&str], key: String, mut b: Value) -
                 .sql(move |db| commands::cancel_director(db, &key, &id, &comment, &request))
                 .await
         }
+        ["posts", _, "goal"] => bridge::request(office, "task-goal", &id, &key, &b).await,
         ["posts", _, "report-addenda"] => {
             fields(
                 &b,
@@ -669,6 +719,70 @@ async fn events(office: Arc<Office>, mut after: i64) -> Result<Response> {
         ),
     )
         .into_response())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn desktop_session_is_separate_from_readiness_and_agent_access() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("fixture.sqlite");
+    let db = crate::db::open(&path, true)?;
+    let (_stop, done) = tokio::sync::watch::channel(false);
+    let mut office = crate::runtime::test_office(temp.path().to_owned(), path, db, true, done);
+    Arc::get_mut(&mut office).unwrap().desktop_key = Some("fixture".to_owned());
+    let req = |path: &str| {
+        Request::get(path)
+            .header(HOST, "127.0.0.1:3426")
+            .header("x-office-client", "board")
+    };
+    for name in ["", "fake"] {
+        let r = req("/api/v1/session")
+            .header("x-omdc-desktop", name)
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(dispatch(office.clone(), r).await.unwrap_err().status, 403);
+    }
+    let session = dispatch(
+        office.clone(),
+        req("/api/v1/session")
+            .header("x-omdc-desktop", "fixture")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await?;
+    assert!(session.headers().contains_key(SET_COOKIE));
+    let with_cookie = |path: &str| {
+        req(path)
+            .header(COOKIE, "office=fixture")
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(
+        dispatch(office.clone(), with_cookie("/api/v1/agent"))
+            .await
+            .unwrap_err()
+            .status,
+        403
+    );
+    for ready in [false, true] {
+        if ready {
+            assert!(
+                dispatch(office.clone(), with_cookie("/api/v1/posts"))
+                    .await?
+                    .status()
+                    .is_success()
+            );
+        }
+        let result = dispatch(office.clone(), req("/health").body(Body::empty()).unwrap()).await?;
+        assert!(!result.headers().contains_key(SET_COOKIE));
+        let value: Value =
+            serde_json::from_slice(&to_bytes(result.into_body(), 200).await.unwrap())?;
+        assert_eq!(
+            value,
+            json!({"version":env!("CARGO_PKG_VERSION"),"demo":true,"ready":ready})
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

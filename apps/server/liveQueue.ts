@@ -265,11 +265,12 @@ export class LiveQueue {
             routing: destinations(
               this.db,
               ticket.projectId,
-              {},
+              { task: [ticket.title, ticket.instruction, ticket.settings.criteria].join(' ') },
               {
                 boardId: ticket.settings.boardId,
                 postId: ticket.postId,
                 repair: !!previous,
+                related: scope.domain.relatedIds,
               },
             ),
           }),
@@ -312,6 +313,7 @@ export class LiveQueue {
               kind: 'report',
               owner: 'lead',
               source: 'team_records',
+              ...(result.goalReview && { goalReview: result.goalReview }),
               ...(result.delivery ? { commit: result.delivery.commit } : {}),
               summary: result.summary,
               evidence: result.ids,

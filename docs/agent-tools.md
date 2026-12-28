@@ -1,0 +1,59 @@
+# OMDC 0.7.1 외부 AI 연동
+
+## 처음 연결하기
+
+1. Windows에서 일반 모드로 `omdc.exe`를 연다. **전역 설정 → 외부 AI 연동 → 프로젝트 연결**에서 한 프로젝트에 **조회만**을 선택한다.
+2. 같은 화면에서 OMDC CLI 연결을 진단한다. **Codex 스킬**을 설치하면 AI가 업무를 찾고 필요한 근거만 조회하는 방법을 참고한다. **MCP 서버**를 등록하면 AI가 명령어를 조립할 필요 없이 도구를 호출할 수 있다. 둘은 독립적으로 설치하고 제거할 수 있다.
+3. Codex를 다시 열어 “OMDC 예제 프로젝트에서 내가 검토할 업무와 남은 위험만 알려 줘”라고 요청한다. 예제 대신 실제 허용한 프로젝트 이름을 쓴다. 응답을 확인한 뒤 꼭 필요한 권한만 추가한다.
+
+연결은 기본으로 꺼져 있다. OMDC 안에서 AI 직원이 외부 도구를 쓰도록 허용하는 설정과 별개다. 외부 AI가 OMDC를 다시 호출하는 반복 작업을 만들지 않는다. 데모, 브라우저 서버 또는 다른 Windows 계정에서는 일반 모드의 키를 사용할 수 없다.
+
+| 프로젝트 권한 | 허용하는 일 |
+| --- | --- |
+| 조회만 | 프로젝트 구조, 담당 직원, 업무 상태, 공유 가능한 대화, 보고서, 검증·CI 기록을 조회한다. |
+| 조회·대화 | 댓글을 쓰고 기술이사에게 질문하거나 지시 초안을 만든다. 실제 Codex 호출에는 계정 사용량이 발생할 수 있다. |
+| 대화·업무 관리 | 업무 실행, 취소, 완료·재개와 보고서 보완을 요청한다. 변경 코드 본문은 프로젝트별 별도 허용이 필요하다. |
+
+AI가 업무 완료까지 처리하기를 원하지 않으면 조회 또는 대화까지만 허용한다. 최종 보고는 검토 대기로 남는다. 원본 반영·GitHub 푸시·배포 승인, 업무 삭제, 권한 변경 도구는 제공하지 않는다. CI 조회는 OMDC에 기록된 결과를 보여 준다. 실시간 원격 검증 여부는 실행 기록과 링크로 확인한다.
+
+## 적은 정보로 업무를 확인하는 방법
+
+앱과 같은 폴더의 PowerShell 예시다. 프로젝트 이름과 번호는 가상 값이다. 업무 번호가 같은 프로젝트가 여러 개일 수 있으므로 프로젝트나 고유 ID를 명시한다.
+
+```powershell
+.\omdc-cli.exe status --json
+.\omdc-cli.exe project tree "예제" --json
+.\omdc-cli.exe task list --project "예제" --status review_pending --limit 5 --json
+.\omdc-cli.exe task brief 1 --project "예제" --fields status,qa,revision,round,seq,goal --json
+.\omdc-cli.exe task risks 1 --project "예제" --json
+.\omdc-cli.exe task events 1 --project "예제" --after 12 --json
+.\omdc-cli.exe task wait 1 --project "예제" --until attention_required --fields status,round,revision,qa,nextAction --timeout 60 --json
+.\omdc-cli.exe task wait 1 --project "예제" --since-revision 35 --fields status,revision,goal --timeout 60 --json
+.\omdc-cli.exe task submit --help
+```
+
+- `--json`은 성공 시 `ok`와 `data`, 오류 시 `error.code`와 `error.message`를 반환한다. `--schema`로 명령별 인자를 확인한다. 긴 지시는 UTF-8 표준 입력과 `--stdin`을 사용한다.
+- 요약을 먼저 보고 필요한 회차와 근거만 추가로 요청한다. `--fields`, `--limit`, `--cursor`, `--max-bytes`로 범위를 줄인다. 이벤트는 마지막으로 받은 순번 다음부터 조회한다. 회차가 바뀌면 순번을 다시 확인한다.
+- 반복 조회 대신 `task wait` 또는 `ci wait`를 사용한다. 대기 시간이 지나거나 연결이 끊기면 상태를 다시 읽는다. 대기를 끝내도 실행 중인 업무는 계속된다.
+- `task wait --since-revision 35`의 35는 직전 조회에서 받은 업무 버전으로 바꾼다. 검토 대기·완료 상태에서도 댓글, 대표 결정, 목표 변경, 새 회차를 기다릴 수 있다. 이때 `--after`는 함께 쓰지 않는다. 한 회차의 이벤트만 기다리려면 `--round 2 --until changed --after 12`를 사용한다. 대기 명령의 `--fields`는 `state` 안의 항목만 고르며 `matched`, `terminal`, `timedOut`은 유지한다.
+- 현재 목표가 있는 업무는 최신 요약의 `goal`에서 상태, 한도, 남은 실행 횟수와 완료 기준 수를 확인한다. `goal.review`에는 이번 회차의 검증·미충족·미확인 개수만 담는다. 점검 기록이 없으면 `null`이다. 목표가 일시정지되거나 한도를 모두 쓰면 후속 업무 미리보기와 실행이 중단된다. 대표가 앱에서 목표를 확인한다.
+- `task comment`는 메모를 남긴다. `task chat`과 `task reply`는 기술이사에게 전달한다. `task discuss`, `task draft`, `task followup`으로 의논하거나 초안을 만든 뒤 내용을 검토한다. 실제 지시는 `task submit`에서 시작한다. 프로젝트에 설정한 실행 한도는 자동으로 적용된다. 도메인만 정하고 채널을 기술이사에게 맡기려면 `task draft`에 `--domain`을 지정한다. 채널까지 확정했다면 `--channel`을 함께 사용한다. 미리보기는 `task preview` 또는 `--dry-run`을 사용한다. 미리보기 자체는 권한이나 실제 실행 성공을 보장하지 않는다.
+- 유료 호출과 변경 요청에는 사용자 지시를 확인한 뒤 `--confirm`과 요청마다 고유한 `--request-id`를 준다. 기존 업무에는 최신 요약의 `--revision`도 필요하다. 응답이 유실되면 동일한 요청 ID와 입력으로 결과를 확인한다. 충돌·결과 불명 상태에서 새 ID로 재실행하지 않는다. 승인 대기와 QA 통과를 구분한다.
+
+## Codex 및 다른 MCP 클라이언트
+
+표준 입출력으로 `omdc-cli.exe mcp serve`를 실행한다. 서버는 `omdc_status`, `omdc_workspace`, `omdc_task_list`, `omdc_task_read`, `omdc_task_wait`, `omdc_task_write` 여섯 도구를 제공한다. 프로젝트와 API 권한은 CLI와 동일하다. 같은 동작을 두 경로에서 반복 호출하지 않는다. [MCP 도구 목록 캐시 규격](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching)에 따라 서버와 도구 목록에만 60초짜리 비공개 캐시 정보를 제공한다. 앱에서 등록하면 Codex 설정 파일의 `[mcp_servers.omdc]`에 실행 경로와 인자만 들어간다. 스킬은 Codex 홈의 `skills/omdc` (기본 `~/.codex/skills/omdc`)에 설치한다. 기존 동명 항목과 직접 수정한 파일은 덮어쓰지 않는다.
+
+## 개인정보와 연결 해제
+
+같은 Windows 계정의 앱들이 공유하는 권한이다. 신뢰하는 클라이언트에만 연결한다. 클라이언트가 받은 자료를 자체 모델에 보낼 수 있다. 인증값·개인정보는 지시문에 넣지 않는다. 민감한 패턴을 가리는 처리에는 한계가 있다. 키는 설치 폴더별로 Windows 자격 증명 관리자에 저장하고 DB에는 키의 해시를 보관한다. 앱 위치를 옮기면 고급 설정에서 키를 재발급하고 스킬·MCP 경로를 확인한다.
+
+앱의 최근 호출 기록은 명령, 호출 경로, 시각, 결과와 응답 바이트 수를 보여 준다. 최근 500건의 합계는 모델 토큰 수나 요금이 아니다. 별도로 중복 실행 방지용 처리 기록과 의논 초안을 로컬 DB에 보관한다. 초안 참조는 하루 동안 유효하다. 만료 후 다음 쓰기 처리에서 대화·초안 응답 캐시를 비운다. 키 재발급이나 연결 해제 시 전체 캐시를, 특정 프로젝트의 대화 권한을 해제하면 해당 프로젝트의 캐시를 비운다. 이미 생성된 업무와 채팅 이력, 중복 실행 방지 기록은 남는다.
+
+## 개발 검증
+
+`npm.cmd run build`, `npm.cmd run native:test`, `npm.cmd run qa -- scripts/agent-verify.mjs` 순으로 실행한다. 마지막 검사는 임의 포트와 임시 키를 사용해 데모 업무 하나를 만들고, CLI·MCP의 결과와 권한 차단, 재접속, 중복 요청, 응답 크기를 대조한다. 실제 모델이나 GitHub를 사용하지 않는다. 응답 길이는 요청 내용과 회차에 따라 달라진다.
+
+v0.7.0 격리 시나리오에서 같은 업무의 HTTP 상세 응답은 2,485바이트, CLI 요약은 704바이트였다. `id,status,round,revision,qa` 다섯 항목을 골라 조회한 결과는 CLI 129바이트, MCP 387바이트였다. 이 비교에는 모델에 전달하는 스킬 지침, 도구 목록, 이전 대화가 포함되지 않는다. 실제 사용 토큰이나 청구액 절감률을 뜻하지 않는다.
+
+같은 데모의 검토 대기 응답에서 `status,round,revision,qa,nextAction`만 선택하면 CLI는 762바이트에서 171바이트로, MCP는 1,719바이트에서 481바이트로 줄었다. MCP는 텍스트와 구조화 응답을 모두 포함한다.

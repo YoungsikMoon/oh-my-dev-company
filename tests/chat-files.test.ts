@@ -43,6 +43,68 @@ test('성공 보고의 품질 검토를 분리하면서 검사 범위와 미통�
   assert.equal(reportOutline(failed, '사례', '검토자').main, failed);
 });
 
+test('과거 보고의 배정과 QA는 해당 실행의 기록과 일치할 때만 분리하고 경고는 남긴다', () => {
+  const plan = '운영과 개발에 맡깁니다.\n서로 다른 조건을 비교합니다.';
+  const review = '검토했습니다.\n추가 근거도 확인했습니다.';
+  const header = '[Codex 읽기 전용 · 검토 완료] 예시';
+  const report = [
+    header,
+    '실장 · ' + plan,
+    '담당 · 사용 시간이 줄었습니다.',
+    '검토자 · ' + review,
+    '파일을 저장하지 못했습니다.',
+    '선택한 소스 2개 정적 분석 · 4턴 · 사용량 미확인',
+    '실행 테스트·원본 수정 없음',
+  ].join('\n');
+  const context = { lead: '실장', plan, review };
+  const parts = reportOutline(report, '예시', '검토자', context);
+  assert.equal(parts.assignment, '실장 · ' + plan);
+  assert.equal(parts.details, '검토자 · ' + review);
+  assert.ok(parts.main.startsWith('담당 · 사용 시간이 줄었습니다.'));
+  assert.match(parts.main, /파일을 저장하지 못했습니다/);
+  assert.match(parts.main, /실행 테스트·원본 수정 없음/);
+  const other = reportOutline(report, '예시', '검토자', {
+    ...context,
+    plan: '다른 배정',
+    review: '다른 검토',
+  });
+  assert.equal(other.main, report.slice(header.length + 1));
+  assert.equal(reportOutline(report, '다른 업무', '검토자', context).main, report);
+  const failed = report.replace('검토 완료', '보완 필요');
+  assert.deepEqual(reportOutline(failed, '예시', '검토자', context), { main: failed });
+});
+
+test('새 보고는 검증 범위와 승인 조건을 먼저 보여 주고 실행 기록은 따로 표시한다', () => {
+  const text = [
+    '[Codex 격리 개발 · 검토 완료] 예시',
+    '수정했습니다.',
+    '',
+    '### 검증 범위',
+    '통합 테스트 미실행',
+    '작업본 커밋 ' + '1'.repeat(40) + ' · 대표 승인 전까지 원본 변경 없음',
+    '',
+    '검토자 · 검토 통과',
+    'src/code.ts:3 · 0123456789',
+    '',
+    '### 실행 기록',
+    '담당 · 개발자',
+    '3턴 · 150 토큰',
+    '총 작업 시간 120초 · AI 요금은 산정하지 않았습니다.',
+  ].join('\n');
+  const { body, files } = reportFiles(text);
+  const parts = reportOutline(body, '예시', '검토자', { review: '검토 통과' });
+  assert.ok(parts.main.startsWith('수정했습니다.'));
+  assert.match(parts.main, /통합 테스트 미실행\n작업본에 저장했습니다. 대표 승인/);
+  assert.doesNotMatch(parts.main, /검토자|실행 기록|150 토큰/);
+  assert.equal(parts.details, '검토자 · 검토 통과');
+  assert.ok(parts.activity?.includes('3턴 · 150 토큰'));
+  assert.equal(files[0][0].line, 3);
+  assert.equal(
+    reportOutline(text.replace('총 작업 시간', '문서 내용'), '예시').activity,
+    undefined,
+  );
+});
+
 test('같은 보고의 근거는 파일별로 묶고 중복 줄을 제거하되 원문 해시를 보존한다', () => {
   const one = 'sample/src/parser.rs:31 · a1b2c3d4e5';
   const report = reportFiles(

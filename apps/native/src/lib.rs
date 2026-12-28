@@ -1,3 +1,5 @@
+mod agent;
+pub use agent::credential::agent_credential;
 mod commands;
 mod db;
 mod github;
@@ -107,7 +109,7 @@ mod input;
 mod installation;
 mod runtime;
 mod updates;
-pub use runtime::{Running, start};
+pub use runtime::{Running, start, start_desktop};
 
 #[cfg(test)]
 mod interop;

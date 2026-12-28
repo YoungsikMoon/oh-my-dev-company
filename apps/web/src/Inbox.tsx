@@ -28,7 +28,15 @@ import {
 import { api } from './api';
 import { People } from './Avatar';
 import { time } from './Conversation';
-import { labels, reviewState, stateLabel, visibleStatuses, withPinned } from './inboxModel';
+import {
+  decisionTarget,
+  type TaskTab,
+  labels,
+  reviewState,
+  stateLabel,
+  visibleStatuses,
+  withPinned,
+} from './inboxModel';
 import type { View } from './Navigation';
 import { parseOrder } from './projectOrder';
 import { boardPath, byDomain } from './domainView';
@@ -178,7 +186,7 @@ type InboxProps = {
   list?: ListResult;
   error?: ReactNode;
   loading: boolean;
-  select: (id: string) => void;
+  select: (id: string, tab?: TaskTab) => void;
   limit: number;
   pins: Marks;
 };
@@ -304,7 +312,9 @@ export function Inbox({
           </label>
           <label className="inbox-sort">
             <ArrowDownWideNarrow size={14} />
-            <span>{view.sort === 'created' ? '생성순' : '최신순'}</span>
+            <span>
+              {view.sort === 'created' ? '생성순' : filter === 'attention' ? '확인순' : '최신순'}
+            </span>
             <select
               aria-label="업무 정렬"
               value={view.sort ?? 'updated'}
@@ -312,7 +322,9 @@ export function Inbox({
                 update({ sort: e.target.value === 'created' ? 'created' : undefined })
               }
             >
-              <option value="updated">최근 활동순</option>
+              <option value="updated">
+                {filter === 'attention' ? '결과 확인 · 승인 · 검토 순' : '최근 활동순'}
+              </option>
               <option value="created">최근 생성순</option>
             </select>
           </label>
@@ -357,15 +369,17 @@ export function Inbox({
             <strong>
               {page > 1
                 ? '이 페이지에 남은 업무가 없습니다.'
-                : filter === 'unread'
-                  ? '새 보고를 모두 확인했습니다.'
-                  : filter === 'pendingReview' && !search && !view.assignee
-                    ? '대표 검토를 기다리는 업무가 없습니다.'
-                    : filter === 'succeeded' && !search && !view.assignee
-                      ? '대표가 완료한 업무가 없습니다.'
-                      : filtered
-                        ? '조건에 맞는 업무가 없습니다.'
-                        : '아직 등록한 업무가 없습니다.'}
+                : filter === 'attention' && !search && !view.assignee
+                  ? '지금 대표가 확인할 업무가 없습니다.'
+                  : filter === 'unread'
+                    ? '새 보고를 모두 확인했습니다.'
+                    : filter === 'pendingReview' && !search && !view.assignee
+                      ? '대표 검토를 기다리는 업무가 없습니다.'
+                      : filter === 'succeeded' && !search && !view.assignee
+                        ? '대표가 완료한 업무가 없습니다.'
+                        : filtered
+                          ? '조건에 맞는 업무가 없습니다.'
+                          : '아직 등록한 업무가 없습니다.'}
             </strong>
             {filtered || page > 1 ? (
               <button
@@ -384,7 +398,7 @@ export function Inbox({
             ) : null}
           </div>
         )}
-        {withPinned(list?.items ?? [], pins.ids).map((row) => {
+        {withPinned(list?.items ?? [], filter === 'attention' ? [] : pins.ids).map((row) => {
           const owner = choices.find((p) => p.id === row.projectId),
             source = owner?.boards.find((b) => b.id === row.boardId);
           const parent = byDomain(owner, source?.domainId);
@@ -392,6 +406,7 @@ export function Inbox({
             (view.board && view.board !== row.boardId) ||
             (view.domain && view.domain !== source?.domainId);
           const path = (participating ? '협업 · 최초 지시 ' : '') + boardPath(owner, row.boardId);
+          const action = filter === 'attention' ? decisionTarget(row) : undefined;
           const pinned = pins.ids.includes(row.id);
           return (
             <article
@@ -401,7 +416,7 @@ export function Inbox({
             >
               <button
                 className="job-pick"
-                onClick={() => select(row.id)}
+                onClick={() => select(row.id, action?.tab)}
                 aria-current={view.post === row.id ? 'true' : undefined}
               >
                 <span className="job-location">
@@ -426,7 +441,9 @@ export function Inbox({
                   {row.unread && <i role="img" aria-label="새 보고" />}
                   <b>{row.title}</b>
                 </span>
-                <span className="job-preview">{row.preview || row.instruction}</span>
+                <span className="job-preview">
+                  {action?.label || row.preview || row.instruction}
+                </span>
                 <span className="job-foot">
                   <Status post={row} />
                   <span className="job-comments" aria-label={'댓글 ' + row.commentCount}>

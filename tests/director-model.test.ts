@@ -104,6 +104,54 @@ function fixture() {
 
 const chat = { purpose: 'chat', text: '그럼 그렇게 해주세요.' } as const;
 const data = (prompt: string) => JSON.parse(prompt.split('\n').at(-1)!);
+test('선택한 댓글·보고와 반영된 보완을 한 번만 보내고 발화자와 시점은 유지한다', () => {
+  const { post, run } = fixture();
+  post.comments.at(-1)!.body +=
+    ' 모바일 화면의 검색 기록 유지와 스크롤 위치 복원은 별도로 검증할 필요가 있습니다.';
+  const body = post.comments.at(-1)!.body;
+  post.addenda = [
+    {
+      id: 'a',
+      commentId: 'owner',
+      answerId: 'lead',
+      createdAt: date,
+      runId: run.id,
+      reportId: 'report2',
+      version: 2,
+      body,
+    },
+  ];
+  const original = structuredClone(post);
+  const rules = ['기본 운영 규칙', '기본 운영 규칙', '별도 제약'];
+  const prompt = buildDirectorPrompt(post, run, { ...chat, parentId: 'lead' }, rules);
+  const parsed = data(prompt);
+  assert.deepEqual(parsed.rules, ['기본 운영 규칙', '별도 제약']);
+  assert.equal(prompt.split(body).length - 1, 1);
+  assert.equal(parsed.replyTo.text, body);
+  assert.equal(parsed.recent.at(-1).speaker, 'director');
+  assert.equal(parsed.recent.at(-1).afterLatestReport, true);
+  assert.equal(parsed.recent.at(-1).textFrom, 'replyTo.text');
+  assert.equal(parsed.current.evidence.reportAdditions[0].textFrom, 'replyTo.text');
+  const report = buildDirectorPrompt(
+    post,
+    run,
+    { ...chat, durable: true, parentId: 'report2' },
+    [],
+  );
+  const view = data(report);
+  assert.equal(report.split('현재 보고').length - 1, 1);
+  assert.equal(view.replyTo.textFrom, 'current.report.text');
+  assert.equal(
+    view.current.evidence.reportAdditions[0].textFrom,
+    'recent[' + (view.recent.length - 1) + '].text',
+  );
+  assert.equal(view.recent.at(-1).text, body);
+  assert.deepEqual(post, original);
+  post.addenda[0].body += ' 별도 수정';
+  const changed = data(buildDirectorPrompt(post, run, chat, []));
+  assert.equal(changed.current.evidence.reportAdditions[0].text, body + ' 별도 수정');
+});
+
 test('오래된 관련 대화와 이전 보고만 제한적으로 발췌하며 최근 문맥을 유지한다', () => {
   const { post, run } = fixture();
   post.comments.unshift(
@@ -286,6 +334,8 @@ test('보완 대화에는 현재 보고의 검증 내역과 반영한 보완만 
   });
   run.seq = 2;
   const prompt = buildDirectorPrompt(post, run, { ...chat, durable: true }, []);
+  assert.match(prompt, /결론 한 문장/);
+  assert.match(prompt, /supplement.*달라진 결론과 새 근거/);
   const saved = data(prompt).current.evidence;
   assert.equal(saved.commit, '0123456789ab');
   assert.deepEqual(saved.changedFiles, ['src/search.ts']);

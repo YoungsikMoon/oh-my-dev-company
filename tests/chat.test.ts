@@ -3,7 +3,20 @@ import { test } from 'node:test';
 import { scenario } from '../apps/server/scenario.ts';
 import type { Comment, PostDetail, Run } from '../packages/contracts/index.ts';
 import { answerText, canFollow, sendWithEnter, timeline } from '../apps/web/src/chatTimeline.ts';
-import { blocks, spans, previewText } from '../apps/web/src/chatMarkdown.ts';
+import { blocks, spans, previewText, reportParagraphs } from '../apps/web/src/chatMarkdown.ts';
+
+test('긴 한국어 보고 문단은 문장 경계에서만 나누며 숫자와 파일명, 인라인 서식을 보존한다', () => {
+  const prose = '사용량이 19.2% 줄었습니다. v1.2.3의 src/sample.ts 파일에서 결과를 확인했습니다. '
+    .repeat(3)
+    .trim();
+  const parts = reportParagraphs(prose);
+  assert.ok(parts.length > 1);
+  assert.equal(parts[0], '사용량이 19.2% 줄었습니다.');
+  assert.ok(parts.every((part) => part.endsWith('다.')));
+  assert.equal(parts.join(' '), prose);
+  for (const text of ['**' + prose + '**', '\x60' + prose + '\x60', '[자료](a.md) ' + prose])
+    assert.deepEqual(reportParagraphs(text), [text]);
+});
 
 const date = (n: number) => new Date(n * 1000).toISOString();
 function fixture() {
@@ -178,4 +191,7 @@ test('마크다운은 코드 원문과 표를 보존하고 외부 링크와 HTML
   assert.equal(previewText('짧은 글'), '짧은 글');
   assert.ok(previewText('내용\n'.repeat(40)).endsWith('…'));
   assert.equal(previewText('가'.repeat(820)).length, 721);
+  const long = '가'.repeat(660) + '입니다. ' + '나'.repeat(100);
+  assert.equal(previewText(long, true), '가'.repeat(660) + '입니다. …');
+  assert.equal(previewText(long).length, 721);
 });

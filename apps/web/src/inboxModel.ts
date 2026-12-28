@@ -15,6 +15,8 @@ export const labels: Record<PostStatus, string> = {
   rework: '보완 필요',
   approval: '승인 대기',
   pendingReview: '검토 대기',
+  attention: '대표 확인',
+  goals: '목표 추적',
   succeeded: '업무 완료',
   cancelled: '중단',
   failed: '실패',
@@ -28,6 +30,19 @@ export function reviewState(p: Reviewable) {
   if (p.status !== 'succeeded' || p.approvalPending) return;
   if (p.githubState && p.githubState !== 'succeeded') return;
   return p.completedAt ? 'succeeded' : 'pendingReview';
+}
+
+export function decisionTarget(p: Reviewable): { tab: TaskTab; label: string } | undefined {
+  if (p.status === 'reconciling')
+    return { tab: 'flow', label: '중단된 실행의 마지막 기록을 확인하세요.' };
+  if (p.githubState === 'unknown')
+    return { tab: 'changes', label: '재시도 전에 원격 반영 결과를 대조하세요.' };
+  if (p.githubState === 'waiting')
+    return { tab: 'changes', label: '원격 저장소와 반영할 커밋을 검토하세요.' };
+  if (p.approvalPending)
+    return { tab: 'changes', label: '변경 파일과 검증 결과를 확인하고 반영 여부를 결정하세요.' };
+  if (reviewState(p) === 'pendingReview')
+    return { tab: 'report', label: '최종 보고를 읽고 완료 또는 보완을 결정하세요.' };
 }
 
 export function stateLabel(

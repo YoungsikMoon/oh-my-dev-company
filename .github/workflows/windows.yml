@@ -100,6 +100,9 @@ jobs:
       - name: Run Rust tests and native demo integration tests
         run: npm.cmd run native:test
 
+      - name: Check CLI and MCP against an isolated desktop server
+        run: npm.cmd run qa -- scripts/agent-verify.mjs
+
       - name: Run the full Node suite with Windows checks and native server
         run: npm.cmd run qa -- scripts/windows-tests.mjs
 

@@ -116,8 +116,36 @@ export function spans(line: string) {
   return pieces;
 }
 
-export function previewText(text: string) {
+// Work only on plain paragraphs after Markdown parsing. Keep code, links,
+// inline emphasis, filenames, versions and numeric values intact.
+export function reportParagraphs(text: string) {
+  if (text.length < 100) return [text];
+  return text.split('\n').flatMap((line) => {
+    if (line.length < 100 || /[\x60*~]|https?:\/\/|\]\(/.test(line)) return [line];
+    const paragraphs: string[] = [];
+    let start = 0;
+    let sentences = 0;
+    for (const match of line.matchAll(/[가-힣][.!?] +(?=\S)/g)) {
+      const end = match.index + match[0].length;
+      sentences++;
+      if (start && sentences < 2 && end - start < 75 && line[end] !== '[') continue;
+      paragraphs.push(line.slice(start, end).trimEnd());
+      start = end;
+      sentences = 0;
+    }
+    paragraphs.push(line.slice(start));
+    return paragraphs;
+  });
+}
+
+export function previewText(text: string, prose = false) {
   const firstLines = text.split('\n', 12).join('\n');
   const preview = [...firstLines.slice(0, 721)].slice(0, 720).join('');
-  return preview.length < text.length ? preview.trimEnd() + '…' : text;
+  if (preview.length === text.length) return text;
+  if (prose && preview.length < firstLines.length) {
+    // Avoid cutting through a sentence at the end of a long paragraph.
+    const boundary = preview.search(/[가-힣][.!?] [^.!?\n]{1,160}$/);
+    if (boundary >= 0) return preview.slice(0, boundary + 2) + ' …';
+  }
+  return preview.trimEnd() + '…';
 }

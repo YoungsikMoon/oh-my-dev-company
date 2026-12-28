@@ -18,12 +18,15 @@ pub(crate) struct Office {
     pub demo: bool,
     pub host: String,
     pub cookie: String,
+    pub desktop_key: Option<String>,
+    pub agent_config: tokio::sync::Mutex<()>,
     pub changes: broadcast::Sender<Option<(&'static str, String)>>,
     pub choose: tokio::sync::Mutex<()>,
     pub connect: tokio::sync::Mutex<()>,
     pub account: tokio::sync::RwLock<()>,
     pub workers: Semaphore,
     pub live_failed: std::sync::atomic::AtomicBool,
+    pub board_loaded: std::sync::atomic::AtomicBool,
     pub done: watch::Receiver<bool>,
     db: Mutex<Connection>,
     _temp: Option<tempfile::TempDir>,
@@ -46,6 +49,7 @@ impl Office {
 }
 pub struct Running {
     pub url: String,
+    pub desktop_key: Option<String>,
     done: watch::Sender<bool>,
     server: JoinHandle<()>,
     ticker: JoinHandle<()>,
@@ -57,7 +61,7 @@ impl Running {
     }
 }
 
-async fn poll(office: Arc<Office>) {
+pub(crate) async fn poll(office: Arc<Office>) {
     let mut done = office.done.clone();
     let mut ticker =
         tokio::time::interval(Duration::from_millis(if office.demo { 40 } else { 1300 }));
@@ -90,6 +94,19 @@ async fn poll(office: Arc<Office>) {
 pub async fn start(
     demo: bool,
 ) -> std::result::Result<Running, Box<dyn std::error::Error + Send + Sync>> {
+    launch(demo, None).await
+}
+
+pub async fn start_desktop(
+    demo: bool,
+) -> std::result::Result<Running, Box<dyn std::error::Error + Send + Sync>> {
+    launch(demo, Some(crate::uuid())).await
+}
+
+async fn launch(
+    demo: bool,
+    desktop_key: Option<String>,
+) -> std::result::Result<Running, Box<dyn std::error::Error + Send + Sync>> {
     let install = Installation::current()?;
     let listener = TcpListener::bind(("127.0.0.1", if demo { 0 } else { 3426 }))
         .await
@@ -106,6 +123,12 @@ pub async fn start(
         .unwrap_or(install.data);
     let path = dir.join("office.sqlite");
     let db = db::open(&path, demo)?;
+    if demo {
+        crate::agent::prepare_demo(&db)?;
+    }
+    if !demo && desktop_key.is_none() && crate::agent::enabled(&db)? {
+        return Err("외부 AI 연결을 사용하는 대표실은 omdc.exe에서 시작해 주세요.".into());
+    }
     // The exclusive listener, never a per-request worker, recovers interrupted turns.
     db.execute_batch(include_str!(
         "../../../packages/contracts/director-recover.sql"
@@ -117,6 +140,8 @@ pub async fn start(
         path,
         demo,
         host: addr.to_string(),
+        desktop_key: desktop_key.clone(),
+        agent_config: Default::default(),
         cookie: format!(
             "office_{}={}",
             addr.port(),
@@ -127,6 +152,7 @@ pub async fn start(
         done: done.clone(),
         workers: Semaphore::new(4),
         live_failed: false.into(),
+        board_loaded: false.into(),
         connect: Default::default(),
         account: Default::default(),
         choose: Default::default(),
@@ -147,6 +173,7 @@ pub async fn start(
     });
     Ok(Running {
         url: format!("http://{addr}/board"),
+        desktop_key,
         done: stop,
         server,
         ticker,
@@ -168,11 +195,14 @@ pub(crate) fn test_office(
         demo,
         host: "127.0.0.1:3426".into(),
         cookie: "office=fixture".into(),
+        desktop_key: None,
+        agent_config: Default::default(),
         changes: broadcast::channel(4).0,
         db: Mutex::new(db),
         done,
         workers: Semaphore::new(4),
         live_failed: false.into(),
+        board_loaded: false.into(),
         connect: Default::default(),
         account: Default::default(),
         choose: Default::default(),

@@ -40,6 +40,9 @@ const manifest = (name) => ['--manifest-path', 'apps/' + name + '/Cargo.toml'];
 if (process.platform === 'win32' && (desktop || mode === 'test')) {
   run(cargo, ['build', '--locked', '--release', ...manifest('native'), '--bin', 'omdc-check'], env);
 }
+if (desktop) {
+  run(cargo, ['build', '--locked', ...manifest('native'), '--bin', 'omdc-cli'], env);
+}
 if (mode === 'check') {
   for (const app of ['native', 'desktop']) {
     run(cargo, ['fmt', ...manifest(app), '--', '--check'], env);

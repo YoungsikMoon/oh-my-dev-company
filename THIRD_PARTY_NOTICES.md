@@ -2,7 +2,7 @@
 
 Oh My Dev Company의 자체 소스 코드에는 [MIT 라이선스](LICENSE)가 적용됩니다. 데스크톱 아이콘은 [자체 제작한 도안](scripts/icon.mjs)입니다. 외부 구성 요소에는 각 저작권자의 라이선스가 적용됩니다.
 
-총 471개 항목의 [저작권 표시와 라이선스 원문](apps/web/src/thirdParty.json)은 **전역 설정 → 앱 정보 → 오픈소스 고지**에서 검색할 수 있습니다. 같은 생태계에서 이름과 버전이 같은 항목은 한 번만 표시합니다. JSON의 각 항목에 있는 `texts` 번호는 최상위 `texts` 배열의 0부터 시작하는 위치입니다.
+총 472개 항목의 [저작권 표시와 라이선스 원문](apps/web/src/thirdParty.json)은 **전역 설정 → 앱 정보 → 오픈소스 고지**에서 검색할 수 있습니다. 같은 생태계에서 이름과 버전이 같은 항목은 한 번만 표시합니다. JSON의 각 항목에 있는 `texts` 번호는 최상위 `texts` 배열의 0부터 시작하는 위치입니다.
 
 - Windows x64 앱의 직접·간접 의존성과 빌드·개발 도구를 포함합니다. 별도 검증 환경에만 설치하는 패키지는 저장소의 외부 구성 요소 문서에서 확인할 수 있습니다.
 - MPL 2.0 구성 요소는 각 항목의 고지문에서 해당 버전의 소스 다운로드 주소를 확인하세요.
@@ -250,7 +250,7 @@ Windows x64에서 `npm.cmd ci`와 두 Rust 앱 빌드를 마친 후 `npm.cmd run
 | [yaml](https://www.npmjs.com/package/yaml/v/1.10.3) | 1.10.3 | ISC |
 | [zustand](https://www.npmjs.com/package/zustand/v/4.5.7) | 4.5.7 | MIT |
 
-## Rust 크레이트 · 262개
+## Rust 크레이트 · 263개
 
 | 구성 요소 및 출처 | 버전 | 라이선스 |
 | --- | --- | --- |
@@ -461,6 +461,7 @@ Windows x64에서 `npm.cmd ci`와 두 Rust 앱 빌드를 마친 후 `npm.cmd run
 | [tokio](https://crates.io/crates/tokio/1.54.2) | 1.54.2 | MIT |
 | [toml](https://crates.io/crates/toml/1.2.3+spec-1.1.0) | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 |
 | [toml_datetime](https://crates.io/crates/toml_datetime/1.1.3+spec-1.1.0) | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 |
+| [toml_edit](https://crates.io/crates/toml_edit/0.25.21+spec-1.1.0) | 0.25.21+spec-1.1.0 | MIT OR Apache-2.0 |
 | [toml_parser](https://crates.io/crates/toml_parser/1.1.7+spec-1.1.0) | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 |
 | [toml_writer](https://crates.io/crates/toml_writer/1.2.0+spec-1.1.0) | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 |
 | [tower-layer](https://crates.io/crates/tower-layer/0.3.3) | 0.3.3 | MIT |

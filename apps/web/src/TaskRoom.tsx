@@ -39,6 +39,7 @@ import { WorkResults } from './WorkResults';
 import { ChatFiles } from './ChatFiles';
 import { byDomain } from './domainView';
 import { LocationPath } from './LocationPath';
+import { TaskGoal } from './TaskGoal';
 const Flow = lazy(() => import('./Flow'));
 
 const sections = {
@@ -293,6 +294,17 @@ export function TaskRoom({
             </button>
           )}
           <LocationPath compact project={project} boardId={post.boardId} task={post} go={go} />
+          {activeRun && (post.goal || (report && !readOnly)) && (
+            <TaskGoal
+              key={post.id}
+              post={post}
+              run={run}
+              demo={execution === 'demo'}
+              disabled={disabled || busy || !online}
+              prepare={(text) => report && follow(report, 'follow', text)}
+              results={() => navigate(report ? 'report' : 'flow')}
+            />
+          )}
           <People members={participants} size={desk.width < 440 ? 21 : 25} />
           <button
             className="desk-icon"

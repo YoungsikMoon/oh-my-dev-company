@@ -80,9 +80,16 @@ function parseRequest(raw: unknown): TaskPlanRequest {
 // Resolve an explicit destination locally even when its domain is private.
 // In automatic mode never send or pick an unrelated private domain.
 function draftDestinations(db: DatabaseSync, projectId: string, req: TaskPlanRequest) {
-  const routing = destinations(db, projectId, req);
   const task = req.messages.map((m) => m.text).join(' ');
-  const choices = routing.choices(task, roster(db, projectId));
+  const routing = destinations(db, projectId, {
+    boardId: req.boardId,
+    domainId: req.domainId,
+    task: req.messages
+      .filter((m) => m.role === 'user')
+      .map((m) => m.text)
+      .join(' '),
+  });
+  const choices = routing.choices(roster(db, projectId));
   function resolve(channel: string, workflow: Workflow) {
     if (routing.options.length) return routing.resolve(channel).route.boardId;
     if (channel !== 'C1') reject('선택한 채널을 확인해 주세요.', 409);
@@ -109,7 +116,7 @@ function draftDestinations(db: DatabaseSync, projectId: string, req: TaskPlanReq
           collaboration: undefined,
         };
   }
-  return { choices, resolve, domain };
+  return { choices, resolve, domain, truncated: routing.truncated };
 }
 
 export async function taskPlan(
@@ -159,13 +166,14 @@ export async function taskPlan(
     const lead = roster(db, projectId).find((m) => m.active && m.role === 'lead');
     if (!lead) reject('프로젝트 조직도에서 기술이사 배정을 확인해 주세요.', 409);
     const project = db.prepare('SELECT name FROM projects WHERE id=?').get(projectId)!;
-    const { choices, resolve, domain } = draftDestinations(db, projectId, req);
+    const { choices, resolve, domain, truncated } = draftDestinations(db, projectId, req);
     const prompt = planPrompt(req, {
       project: excerpt(String(project.name), 60),
-      rules: [data.system.instructions, data.project.instructions, lead.instructions]
+      rules: [...new Set([data.system.instructions, data.project.instructions, lead.instructions])]
         .filter(Boolean)
         .map((rule) => excerpt(rule, 2000)),
       channels: choices,
+      ...(truncated && { partialChannels: true }),
       domain,
     });
     const model = chooseModel(data, lead, '업무 의논과 지시문 작성');

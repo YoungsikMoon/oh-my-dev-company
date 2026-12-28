@@ -36,6 +36,7 @@ const options = {
 for (const [app, binary] of [
   ['desktop', 'omdc'],
   ['native', 'omdc-check'],
+  ['native', 'omdc-cli'],
 ]) {
   execFileSync(
     cargo,

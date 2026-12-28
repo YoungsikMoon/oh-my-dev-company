@@ -62,7 +62,7 @@ import { deletionRequest, matchesDeletion, forgetTask, type TaskDeleted } from '
 import { forgetChatPosition } from './useChatScroll';
 import { Welcome } from './AiStart';
 import { analysisExample, type AiDrafts, type AiPage } from './aiWorkspace';
-import { labels, reviewState, withPinned } from './inboxModel';
+import { decisionTarget, labels, reviewState, withPinned } from './inboxModel';
 import { useLegacyCompletion } from './legacyCompletion';
 import { OfficeSearch, WorkspaceActions, WorkspaceFooter } from './WorkspaceTools';
 import { UpdateContext, useUpdates, VersionButton } from './Updates';
@@ -400,7 +400,10 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
       !post ||
       run ||
       view.panel ||
-      (filter !== 'pendingReview' && filter !== 'succeeded') ||
+      (filter !== 'pendingReview' &&
+        filter !== 'succeeded' &&
+        filter !== 'attention' &&
+        filter !== 'goals') ||
       !list.data ||
       list.isFetching ||
       detail.isFetching ||
@@ -410,7 +413,13 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
     )
       return;
     const state = reviewState(post);
-    if (!state || state === filter || list.data.items.some((item) => item.id === post.id)) return;
+    const keep =
+      filter === 'attention'
+        ? !!decisionTarget(post)
+        : filter === 'goals'
+          ? !!post.goal
+          : !state || state === filter;
+    if (keep || list.data.items.some((item) => item.id === post.id)) return;
     go(
       {
         ...view,
@@ -850,11 +859,11 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
                 list={list.data}
                 loading={list.isPending}
                 error={list.error && <Problem error={list.error} retry={list.refetch} />}
-                select={(id) =>
+                select={(id, tab) =>
                   go({
                     ...view,
                     post: id,
-                    tab: undefined,
+                    tab,
                     roundRun: undefined,
                     node: undefined,
                     comment: undefined,
@@ -1074,6 +1083,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
       {writing && form && (
         <NewTask
           key={writing}
+          connect={() => setGlobalOpen('connection')}
           form={form}
           execution={conn.execution}
           projects={choices}

@@ -581,6 +581,7 @@ export function createOffice(opts: Options) {
     input(req.body, []);
     return store.read(key(req), id(req));
   });
+  app.post(api + '/posts/:id/goal', async (req) => store.goal(key(req), id(req), req.body));
   app.post(api + '/posts/:id/completion', async (req) => {
     const b = input(req.body, [
       'runId',

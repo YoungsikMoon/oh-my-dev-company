@@ -1,4 +1,5 @@
 import { runAutomatic, type Unit, type Proposal, type Submission } from './autoTeam.ts';
+import { goalGuidance, goalAssessment, goalSchema } from './taskGoal.ts';
 import { assignmentPrompt, FileAssignmentError, teamOutput, validatePlan } from './teamPlan.ts';
 import { stageRoutes, staffCapabilities, type Routing } from './teamRouting.ts';
 import { revisionGuidance, type ciRevision } from './ciRevision.ts';
@@ -125,6 +126,8 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
   const automation =
     data.project.autoSkills && data.project.enabled ? data.project.skillAutomation : undefined;
   const noFiles = instructionOnly(data.project);
+  if (noFiles && sensitive([title, instruction].join('\n')))
+    reject('지시 또는 자료에 민감값이 감지돼 실행하지 않았습니다.');
   const images = deps.images ?? [];
   if (noFiles && develop) reject('개발에는 공유할 소스 파일이 필요합니다.', 409);
   if ((images.length && !automation?.media) || (live.framesId && !images.length))
@@ -161,6 +164,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       ]
     : [];
   const evidence: Record<string, string> = {};
+  const activity: string[] = [];
   const totals: number[] = [];
   // Both sources must match the approved version again just before transmission.
   const skillText = (item: CatalogItem, role: Role) => {
@@ -246,7 +250,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         )
       : undefined;
     if (stage === 'lead' && domain && !correcting)
-      scopeNote.push(
+      activity.push(
         '도메인 맥락 반영' +
           (domain.memories.length ? ' · 관련 지식 ' + domain.memories.length + '건 참고' : ''),
       );
@@ -484,7 +488,13 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
             const input =
               kind === 'search'
                 ? tools.search!
-                : JSON.stringify({ title, instruction, criteria, restrictions, material });
+                : JSON.stringify({
+                    title,
+                    instruction,
+                    criteria,
+                    restrictions,
+                    ...(!noFiles && { material }),
+                  });
             if (sensitive(input) || Buffer.byteLength(input) > 150 * 1024) {
               meta.skipped.push(name + ' · 자료 크기 또는 민감 정보 확인 필요');
               omitted = true;
@@ -562,11 +572,12 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           role: member.role,
           job: member.responsibility,
           ...(stage === 'lead' ? { sourceFiles: paths } : {}),
-          ...(autoLead && routing && { channels: routing.choices(task, members), capabilities }),
+          ...(autoLead && routing && { channels: routing.choices(members), capabilities }),
           ...(autoLead && revision && { ciRevision: revision }),
           ...(destination && { channelWorkflow: destination.workflow }),
-          title,
-          instruction,
+          // For instruction-only work the numbered citation source already
+          // contains the complete title and request. The lead has no sources.
+          ...((!noFiles || stage === 'lead') && { title, instruction }),
           criteria,
           restrictions,
           workflow,
@@ -576,6 +587,9 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           employee: member.instructions,
           guidelines: guides,
           skills: skills.map(({ item, text }) => ({ name: item.name, text })),
+          // Initial, resumed and repair transfers already include the task.
+          // A peer answering a question gets only the question in its transfer.
+          ...(unit?.answering && { assignment: unit.assignment.task }),
           handoff: received,
           remaining: live.turns - (dual && node === 'D' ? 3 : count),
         };
@@ -586,7 +600,6 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
               : '')
           : unit
             ? [
-                '배정된 업무 · ' + unit.assignment.task,
                 unit.answering
                   ? '동료 질문에 답합니다. 소스 근거로 답변하고 다시 질문하지 마세요.'
                   : resuming
@@ -655,7 +668,14 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
               .filter(Boolean)
               .join('\n') + '\n'
           : '';
+        const goal = stage === 'qa' ? settings.goal : undefined;
         const basePrompt =
+          (goal
+            ? goalGuidance(goal.count) +
+              (noFiles
+                ? '원문 소스가 없는 요청이므로 verified는 사용하지 말고 직접 증명하지 못한 항목은 unknown으로 표기하세요.\n'
+                : '')
+            : '') +
           (domain ? domainGuidance + '\n' : '') +
           (autoLead && revision ? revisionGuidance + '\n' : '') +
           skillGuidance +
@@ -670,13 +690,15 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         if (sensitive(prompt)) reject('지시 또는 자료에 민감값이 감지돼 실행하지 않았습니다.');
         if (Buffer.byteLength(prompt) > (preview ? 288 : 160) * 1024)
           reject('입력 자료가 너무 큽니다. 스킬이나 소스 범위를 줄여 주세요.');
-        const output = autoLead
-          ? teamOutput(routing)
-          : planning
-            ? parallelAssignment
-            : editing
-              ? patchOutput
-              : analysisOutput;
+        const output = goal
+          ? goalSchema
+          : autoLead
+            ? teamOutput(routing)
+            : planning
+              ? parallelAssignment
+              : editing
+                ? patchOutput
+                : analysisOutput;
         if (settings.ciRepair || correcting) verifyInputs();
         answer = await runner({
           ...(attach && { images }),
@@ -714,6 +736,24 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         planning ? assistants : undefined,
         allowQuestion,
       );
+      if (stage === 'qa' && settings.goal && result.status !== 'blocked') {
+        const assessment = goalAssessment(
+          answer.text,
+          settings.goal,
+          noFiles ? [] : result.references,
+        );
+        result.goalReview = assessment;
+        if (assessment.checks.some((item) => item.verdict === 'missing')) {
+          result.status = 'needs_changes';
+          result.summary +=
+            '\n' +
+            assessment.checks
+              .flatMap((item, i) =>
+                item.verdict === 'missing' ? ['기준 ' + (i + 1) + ' 보완 · ' + item.reason] : [],
+              )
+              .join('\n');
+        }
+      }
       if (
         editing &&
         result.status === 'needs_help' &&
@@ -998,7 +1038,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       const channel = findChannel(route);
       if (!channel) continue;
       const context = domainContext(channel.scope, '');
-      scopeNote.push(
+      activity.push(
         context.name +
           ' / ' +
           context.channel +
@@ -1017,7 +1057,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       );
   }
   if (auto)
-    scopeNote.unshift(
+    activity.unshift(
       '자동 배정 · 담당 ' +
         plan.assignments!.length +
         (qaRan ? '명 · 기술이사와 QA 포함 ' : '명 · 기술이사 포함, QA 보류 ') +
@@ -1028,7 +1068,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
     );
   const ok = review.status === 'done';
   if (automation) {
-    if (extras) scopeNote.push('스킬 추가 호출 ' + extras + '회 · 전체 호출 한도에 포함');
+    if (extras) activity.push('스킬 추가 호출 ' + extras + '회 · 전체 호출 한도에 포함');
     if (toolNotes.length) scopeNote.push(...toolNotes);
     if (documentFormat && ok && deps.saveDocument) {
       check();
@@ -1062,11 +1102,55 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
     totals.length === count
       ? totals.reduce((a, b) => a + b, 0).toLocaleString('ko-KR') + ' 토큰'
       : '사용량 미확인';
-  scopeNote.push(
+  // The assignment already lives in the lead's workflow evidence. Keep the
+  // outcome and any failed review ahead of the supporting records, even in CLI excerpts.
+  const outcome = [
+    findings.summary,
+    ...findings.references,
+    ...(review.goalReview
+      ? [
+          '',
+          '### 목표 점검',
+          ...review.goalReview.checks.map(
+            (item, i) =>
+              '- 기준 ' +
+              (i + 1) +
+              ' · ' +
+              { verified: 'QA 확인', missing: '보완 필요', unknown: '미확인' }[item.verdict] +
+              ' — ' +
+              item.reason +
+              (item.source ? ' (' + item.source + ')' : ''),
+          ),
+          ...(review.goalReview.next ? ['다음 제안 · ' + review.goalReview.next] : []),
+        ]
+      : []),
+    ...(ok || review === findings
+      ? []
+      : ['', qa.name + ' · ' + review.summary, ...review.references]),
+    '',
+    '### 검증 범위',
+    ...scopeNote,
+  ];
+  const records = [
+    ...(extra.length ? ['', '### 추가 검토', ...extra] : []),
+    ...(ok && review !== findings
+      ? ['', qa.name + ' · ' + review.summary, ...review.references]
+      : []),
+    '',
+    '### 실행 기록',
+    '담당 · ' + analyst.name,
+    ...activity,
+    (dev
+      ? ''
+      : (noFiles ? '업무 지시 기반 분석' : '선택한 소스 ' + sources.length + '개 정적 분석') +
+        ' · ') +
+      count +
+      '턴 · ' +
+      usage,
     '총 작업 시간 ' +
       Math.ceil((Date.now() - started) / 1000) +
       '초 · AI 요금은 계정별 과금 정보가 없어 산정하지 않았습니다.',
-  );
+  ];
   if (dev) {
     check();
     const delivery = ok ? dev.finish() : undefined;
@@ -1075,17 +1159,11 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
     const changedFiles = delivery ? dev.changedFiles : undefined;
     const summary = [
       '[Codex 격리 개발 · ' + (delivery ? '검토 완료' : '보완 필요') + '] ' + title,
-      lead.name + ' · ' + plan.summary,
-      analyst.name + ' · ' + findings.summary,
-      ...findings.references,
-      ...extra,
-      ...scopeNote,
+      ...outcome,
       ...(changedFiles ? ['변경 파일 · ' + changedFiles.join(' · ')] : []),
       ...(dev.added.length ? ['추가 파일 · ' + dev.added.join(' · ')] : []),
       ...dev.checks,
-      review === findings ? '검사 미통과로 QA 보류' : qa.name + ' · ' + review.summary,
-      ...(review === findings ? [] : review.references),
-      count + '턴 · ' + usage,
+      ...(review === findings ? ['검사 미통과로 QA 보류'] : []),
       ...(mcpCalls ? ['외부 MCP 조회 ' + mcpCalls + '회'] : []),
       ...(omitted ? ['일부 선택 항목 제외 · 업무 흐름에서 사유 확인'] : []),
       data.project.localChecks
@@ -1096,29 +1174,20 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         : dev.commit
           ? 'QA 미통과 · 작업본 커밋은 반영할 수 없습니다. 원본 변경 없음'
           : '커밋 및 원본 변경 없음',
+      ...records,
     ].join('\n');
-    return { ok, summary, ids, delivery, changedFiles };
+    return { ok, summary, ids, delivery, changedFiles, goalReview: review.goalReview };
   }
   const summary = [
     '[Codex 읽기 전용 · ' + (ok ? '검토 완료' : '보완 필요') + '] ' + title,
-    ...(auto ? [lead.name + ' · ' + plan.summary] : []),
-    analyst.name + ' · ' + findings.summary,
-    ...findings.references,
-    ...extra,
-    qa.name + ' · ' + review.summary,
-    ...review.references,
-    ...scopeNote,
-    (noFiles ? '업무 지시 기반 분석' : '선택한 소스 ' + sources.length + '개 정적 분석') +
-      ' · ' +
-      count +
-      '턴 · ' +
-      usage,
+    ...outcome,
     ...(omitted ? ['일부 선택 항목 제외 · 업무 흐름의 직원별 실행 기록에서 사유 확인'] : []),
     mcpCalls
       ? '실행 테스트·원본 수정 없음 · 외부 MCP 조회 ' + mcpCalls + '회'
       : automation
         ? '실행 테스트·원본 수정 없음'
         : '실행 테스트·원본 수정·외부 도구 사용 없음',
+    ...records,
   ].join('\n');
-  return { ok, summary, ids, delivery: undefined };
+  return { ok, summary, ids, delivery: undefined, goalReview: review.goalReview };
 }

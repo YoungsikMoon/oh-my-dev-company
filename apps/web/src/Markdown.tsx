@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy } from 'lucide-react';
-import { blocks, previewText, spans } from './chatMarkdown';
+import type { Run } from '../../../packages/contracts/index.ts';
+import { blocks, previewText, reportParagraphs, spans } from './chatMarkdown';
 import { linkedText, References, useSources } from './ChatFiles';
 import { reportFiles, reportOutline } from './chatFileLinks';
 import './chat.css';
@@ -41,23 +42,35 @@ export const Markdown = memo(function Markdown({
   text,
   collapsible = true,
   runId,
-  reportTitle,
-  reviewer,
+  report,
+  prose = !!report,
 }: {
   text: string;
   collapsible?: boolean;
   runId?: string;
-  reportTitle?: string;
-  reviewer?: string;
+  report?: { title: string; lead?: string; run?: Run };
+  prose?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const parent = useSources();
   const scope = parent && runId ? { ...parent, runId } : parent;
   const { body: source, files } = scope ? reportFiles(text, scope.root) : { body: text, files: [] };
-  const { main: body, details } = reportTitle
-    ? reportOutline(source, reportTitle, reviewer)
-    : { main: source, details: undefined };
-  const preview = collapsible ? previewText(body) : body;
+  const members = report?.run?.settings?.members;
+  const evidence = report?.run?.evidence;
+  const strip = (value?: string) => (value && scope ? reportFiles(value, scope.root).body : value);
+  const {
+    main: body,
+    assignment,
+    details,
+    activity,
+  } = report
+    ? reportOutline(source, report.title, members?.find((m) => m.role === 'qa')?.name, {
+        lead: report.lead || members?.find((m) => m.role === 'lead')?.name,
+        plan: strip(evidence?.L2 || evidence?.L),
+        review: strip(evidence?.Q2 || evidence?.Q),
+      })
+    : { main: source };
+  const preview = collapsible ? previewText(body, prose) : body;
   const long = preview !== body;
   const collapsed = long && !open;
   function inline(content: string) {
@@ -71,7 +84,7 @@ export const Markdown = memo(function Markdown({
     });
   }
   return (
-    <div className="om-markdown">
+    <div className={prose ? 'om-markdown om-report-text' : 'om-markdown'}>
       {blocks(collapsed ? preview : body).map((b, i) => {
         switch (b.kind) {
           case 'code':
@@ -120,6 +133,10 @@ export const Markdown = memo(function Markdown({
               </div>
             );
           default:
+            if (prose)
+              return reportParagraphs(b.text).map((part, j) => (
+                <p key={i + '-' + j}>{inline(part)}</p>
+              ));
             return <p key={i}>{inline(b.text)}</p>;
         }
       })}
@@ -133,11 +150,18 @@ export const Markdown = memo(function Markdown({
           {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />} {open ? '접기' : '전체 보기'}
         </button>
       )}
-      {details && (
-        <details className="om-review-details">
-          <summary>품질 검토 내용</summary>
-          <Markdown text={details} runId={runId} collapsible={false} />
-        </details>
+      {[
+        ['품질 검토 내용', details],
+        ['업무 배정', assignment],
+        ['참여자와 실행 기록', activity],
+      ].map(
+        ([label, value]) =>
+          value && (
+            <details className="om-review-details" key={label}>
+              <summary>{label}</summary>
+              <Markdown text={value} runId={runId} collapsible={false} prose />
+            </details>
+          ),
       )}
       {scope && <References scope={scope} files={files} />}
     </div>

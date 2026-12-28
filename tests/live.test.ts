@@ -1272,6 +1272,64 @@ test('대기 중 권한을 회수하면 이전 업무를 실행하지 않고 새
   assert.equal(calls.length, 0);
   assert.equal(store.detail(a.postId).comments.length, 1);
 });
+test('목표 기준 미충족은 같은 한도에서 보완하고 재검토 결과만 제시하며 대표 결정을 유지한다', async (t) => {
+  const { goalInstruction } = await import('../packages/contracts/goal.ts');
+  let reviews = 0;
+  const { store, input, poll, calls, http } = await fixture(t, async (req) => {
+    const result = await answer(req);
+    if (!req.prompt.includes('각각 checks에 평가')) return result;
+    assert.ok('checks' in (req.schema.properties as object));
+    reviews++;
+    return response(result, {
+      checks: [
+        {
+          verdict: reviews === 1 ? 'missing' : 'verified',
+          citation: 1,
+          reason: '합계식 직접 대조',
+        },
+        { verdict: 'unknown', citation: 0, reason: '서버 측정 없음' },
+      ],
+      next: '추가 측정 결과를 확인해 주세요.',
+    });
+  });
+  const { postId } = store.create(randomUUID(), input);
+  poll();
+  await until(() => store.detail(postId).status === 'succeeded');
+  const p = store.detail(postId);
+  await http(
+    '/posts/' + postId + '/goal',
+    {
+      action: 'start',
+      runId: p.runId,
+      expectedVersion: p.version,
+      objective: '계산 검증',
+      criteria: ['계산식 확인', '실행 결과'],
+      budget: 2,
+    },
+    200,
+  );
+  const current = store.detail(postId);
+  const run = store.followUp(randomUUID(), postId, {
+    expectedVersion: current.version,
+    expectedRound: current.round,
+    reportId: current.comments[0].id,
+    instruction: goalInstruction(current.goal!),
+    mode: 'analysis',
+    live: { version: input.live!.version, turns: 5 },
+  });
+  poll();
+  await until(() => ['succeeded', 'failed'].includes(store.run(run.runId!).status));
+  const done = store.detail(postId);
+  assert.equal(done.status, 'succeeded', done.comments.at(-1)?.body);
+  assert.equal(done.completedAt, null);
+  assert.equal(reviews, 2);
+  assert.equal(calls.length, 8);
+  assert.equal(
+    store.run(run.runId!).events.at(-1)?.report?.goalReview?.checks[1].verdict,
+    'unknown',
+  );
+  assert.match(done.comments.at(-1)!.body, /기준 2 · 미확인/);
+});
 test('보완 허용 시 한 번만 추가 분석·재검수하고 재반려를 성공으로 바꾸지 않는다', async (t) => {
   const { store, input, poll, calls } = await fixture(t, async (i) => {
     const result = await answer(i);
@@ -2243,6 +2301,13 @@ test('검토 자료가 빠지면 같은 회차에서 기술이사가 배정을 �
   assert.equal(node('Q').state, 'passed');
   assert.equal(run.events.filter((e) => e.deliveryRoute || e.ciRoute).length, 1);
   assert.doesNotMatch(JSON.stringify([run.events, run.evidence, f.calls]), /저장 금지 첫 초안/);
+  assert.equal(summary.split('\n')[1], 'dev 검토 결과');
+  assert.equal(run.evidence.L2, '집계와 운영 영향 분담');
+  assert.doesNotMatch(summary, /집계와 운영 영향 분담|ops 담당 범위 확인/);
+  assert.match(
+    summary,
+    /### 검증 범위[\s\S]*실행 테스트·원본 수정[\s\S]*### 추가 검토[\s\S]*ops 검토 결과[\s\S]*### 실행 기록/,
+  );
   assert.match(summary, /5\/5회 실행/);
   assert.match(summary, /20 토큰/);
 });
@@ -2310,6 +2375,9 @@ test('두 개발자가 같은 파일을 맡으면 재배정 뒤 한 명만 격�
   const base = head();
   const { run, summary } = await runWithBudget(f, 5, 'development');
   assert.equal(run.status, 'succeeded', summary);
+  assert.equal(summary.split('\n')[1], '집계 보완');
+  assert.doesNotMatch(summary, /취소 행 제외 후 검사/);
+  assert.match(summary, /### 검증 범위[\s\S]*대표 승인 전까지 원본 변경 없음[\s\S]*### 실행 기록/);
   assert.deepEqual(
     run.events.flatMap((e) => e.attempt?.role ?? []),
     ['lead', 'lead', 'dev', 'qa'],
@@ -2898,6 +2966,46 @@ test('CI 자동 보완은 같은 승인 범위를 한 번만 사용하고 격리
   ciFollowUp(t, 'auto'));
 test('CI 자동 보완 예약 이후 동의가 취소되면 첫 전송 전에 중단한다', (t) =>
   ciFollowUp(t, 'revoked'));
+
+test('분석 보완은 주 담당 자료와 QA가 인용한 근거만 다시 보내고 나머지 공유 자료는 제외한다', async (t) => {
+  let reviews = 0;
+  const reviewFile = 'export const cancelled = true;';
+  const unrelated = 'export const unrelated = 1;';
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    const { role, handoff } = autoContext(req);
+    if (role === 'lead')
+      return response(result, {
+        ...stageChannels,
+        assignments: [{ ...job('dev'), channel: 'C2', readFiles: ['sum.ts'] }],
+      });
+    if (role === 'qa') {
+      assert.ok(req.prompt.includes(unrelated));
+      if (++reviews === 1)
+        return response(result, {
+          status: 'needs_changes',
+          summary: '취소 여부를 보완하세요.',
+          citations: [{ path: 'label.ts', line: 1, quote: reviewFile }],
+        });
+      return result;
+    }
+    assert.equal(role, 'dev');
+    assert.ok(req.prompt.includes(source));
+    assert.equal(req.prompt.includes(reviewFile), reviews === 1);
+    assert.ok(!req.prompt.includes(unrelated));
+    if (reviews === 1) assert.match(handoff, /취소 여부를 보완/);
+    return result;
+  });
+  collaboration(f);
+  writeFileSync(join(f.path, 'label.ts'), reviewFile);
+  writeFileSync(join(f.path, 'other.ts'), unrelated);
+  f.policy.project.sources = ['sum.ts', 'label.ts', 'other.ts'];
+  const { run, graph, summary } = await runWithBudget(f, 5);
+  assert.equal(run.status, 'succeeded', summary);
+  assert.equal(reviews, 2);
+  assert.equal(graph.turns, 5);
+  assert.equal(graph.reworks, 1);
+});
 
 test('자동 개발도 QA 반려 후 한 번 보완하고 최신 변경본을 재검토한다', async (t) => {
   const write = implementation();

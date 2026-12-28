@@ -75,25 +75,58 @@ export function reportFiles(text: string, root?: string) {
   };
 }
 
-// Only fold a recognized, successful worker report. Keep failure reasons and
-// scope warnings in the main conversation and leave the original report intact.
-export function reportOutline(body: string, title: string, reviewer?: string) {
-  const lines = body.split('\n');
-  const dev = lines[0] === '[Codex 격리 개발 · 검토 완료] ' + title;
-  if (!dev && lines[0] !== '[Codex 읽기 전용 · 검토 완료] ' + title) return { main: body };
-  lines.shift();
-  if (dev) {
-    const last = lines.at(-1);
-    if (last && /^작업본 커밋 [\da-f]{40,64} · 대표 승인 전까지 원본 변경 없음$/.test(last))
-      lines[lines.length - 1] = '작업본에 저장했습니다. 대표 승인 전까지 원본은 그대로 유지됩니다.';
+type Outline = { main: string; assignment?: string; details?: string; activity?: string };
+
+// Only fold recognized successful reports. Use the exact saved evidence, since
+// the original report has no separator between the QA reply and scope warnings.
+export function reportOutline(
+  body: string,
+  title: string,
+  reviewer?: string,
+  record?: { lead?: string; plan?: string; review?: string },
+): Outline {
+  const dev = body.startsWith('[Codex 격리 개발 · 검토 완료] ' + title + '\n');
+  if (!dev && !body.startsWith('[Codex 읽기 전용 · 검토 완료] ' + title + '\n'))
+    return { main: body };
+  let main = body.slice(body.indexOf('\n') + 1);
+  const result: Outline = { main };
+  const history = '\n\n### 실행 기록\n';
+  const at = main.lastIndexOf(history + '담당 · ');
+  if (at > 0 && /\n총 작업 시간 \d+초 · AI 요금은 [^\n]+$/.test(main)) {
+    result.activity = main.slice(at + history.length);
+    main = main.slice(0, at);
+  } else if (record?.lead && record.plan) {
+    const plan = record.lead + ' · ' + record.plan;
+    if (main.startsWith(plan + '\n') && main.length > plan.length + 1) {
+      result.assignment = plan;
+      main = main.slice(plan.length + 1);
+    }
   }
-  const at = reviewer ? lines.findLastIndex((row) => row.startsWith(reviewer + ' · ')) : -1;
-  const end = lines.findIndex(
-    (row, i) =>
-      i > at && /^(?:선택한 소스 \d+개 정적 분석 · |업무 지시 기반 분석 · )?\d+턴 · /.test(row),
-  );
-  const details = at > 0 && end > at ? lines.splice(at, end - at).join('\n') : undefined;
-  return { main: lines.join('\n'), details };
+  if (reviewer) {
+    const prefix = reviewer + ' · ';
+    const review = record?.review && prefix + record.review;
+    const start = main.lastIndexOf('\n' + (review || prefix));
+    if (start > 0) {
+      const end = review ? start + 1 + review.length : main.indexOf('\n', start + 1);
+      const tail = main.slice(end);
+      // With no evidence, only fold a single legacy line directly before a usage count.
+      if (
+        review
+          ? !tail || tail.startsWith('\n')
+          : /^\n(?:선택한 소스 \d+개 정적 분석 · |업무 지시 기반 분석 · )?\d+턴 · /.test(tail)
+      ) {
+        result.details = main.slice(start + 1, end);
+        main = main.slice(0, start).trimEnd() + tail;
+      }
+    }
+  }
+  if (dev)
+    main = main.replace(
+      /(^|\n)작업본 커밋 [\da-f]{40,64} · 대표 승인 전까지 원본 변경 없음(?=\n|$)/,
+      '$1작업본에 저장했습니다. 대표 승인 전까지 원본은 그대로 유지됩니다.',
+    );
+  result.main = main;
+  return result;
 }
 
 // Only link locally resolvable paths. Never create a browser URL from message content.

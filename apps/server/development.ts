@@ -24,6 +24,7 @@ import type { Case } from './developmentChecks.ts';
 import type { CheckPermission } from './localSandbox.ts';
 import type { Snapshot } from './delivery.ts';
 import { reject } from './projects.ts';
+import { summaryGuidance } from './writingGuidance.ts';
 
 function records(...required: string[]) {
   return {
@@ -130,7 +131,8 @@ export class Development {
             '검사식은 그대로 QuickJS에서 실행합니다. 이후 별도 Windows 사본에서 프로젝트의 tsc --noEmit과 선택한 Vitest 테스트(없으면 변경 소스 관련 검사)를 실행합니다. 기존 테스트를 지우지 마세요. 출력 원문·다른 소스는 전달되지 않습니다.',
           ]
         : []),
-      '한국어 summary는 1500자 이내입니다. 코드·개인정보·비밀값을 요약에 복제하지 마세요. 불가능하면 blocked로 보고하고 배열은 비우세요.',
+      summaryGuidance(stage),
+      'summary는 1500자 이내입니다. 코드·개인정보·비밀값을 요약에 복제하지 마세요. 불가능하면 blocked로 보고하고 배열은 비우세요.',
       lead
         ? '기술이사로서 허용된 담당자 ID ' +
           roles.join(', ') +

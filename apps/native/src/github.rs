@@ -190,6 +190,10 @@ fn context(db: &Connection, id: &str) -> Result<Value> {
    AND coalesce(json_array_length(r.settings,'$.live.excluded'),0)=0
    AND coalesce(json_array_length(r.plan,'$.delivery.added'),0)=0
    AND json_array_length(r.plan,'$.delivery.paths')>0
+   AND NOT EXISTS (
+     SELECT 1 FROM task_goals t WHERE t.postId=p.id AND t.state!='ended'
+       AND (t.state='paused' OR t.baseRound+t.budget<=r.round)
+   )
  THEN json_object('turns',json_extract(r.settings,'$.live.turns'),'paths',json_extract(r.plan,'$.delivery.paths')) END
  FROM runs r JOIN posts p ON p.id=r.postId LEFT JOIN github_runs g ON g.runId=r.id
  WHERE r.id=? AND r.status='succeeded' AND r.mode='development' AND r.closedAt IS NOT NULL AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.postId=p.id AND n.round>r.round)",[id],|r|{

@@ -22,6 +22,7 @@ import { defaultMode, type Execution, type FileExclusions } from './execution';
 import { useAiChoice } from './AiChoice';
 import { canFollow, isClosed, revisionPrefix, sendWithEnter } from './chatTimeline';
 import { followDecision } from './followDecision';
+import { goalInstruction, goalRemaining } from '../../../packages/contracts/goal.ts';
 import type { useDirector } from './useDirector';
 import { useChatImages } from './ChatImages';
 import { localSaveChoice, sameConversation, type ConversationSnapshot } from './chatIntent';
@@ -691,7 +692,14 @@ function Review({
   };
   const decision = followDecision(post, request, project?.version, confirmation);
   const stale = disabled || decision === 'stale' || project?.id !== post.projectId;
-  const valid = !stale && !choice.invalid && !!text.trim() && instruction.length <= 3000;
+  const goal = post.goal;
+  const remaining = goal ? goalRemaining(goal, post.round) : 0;
+  const goalBlocked = !!goal && (goal.state === 'paused' || !remaining);
+  const goalText = goal && goalInstruction(goal);
+  const checksGoal =
+    goalText && (instruction.trim() === goalText || instruction.trim().startsWith(goalText + '\n'));
+  const valid =
+    !stale && !goalBlocked && !choice.invalid && !!text.trim() && instruction.length <= 3000;
   const confirming = confirmation !== undefined;
   useLayoutEffect(() => {
     if (confirmation && !valid) setConfirmation(null);
@@ -721,6 +729,16 @@ function Review({
             : labels[review.intent] + ' 확인'}
       </DialogTitle>
       <DialogContent className="om-follow-summary">
+        {goal && !stale && (
+          <p role={goalBlocked ? 'alert' : 'status'}>
+            {goalBlocked
+              ? '목표가 일시정지 상태이거나 한도에 도달했습니다. 업무 상단에서 목표를 확인하세요.'
+              : '목표 한도에서 1회를 사용합니다. 이후 ' +
+                (remaining - 1) +
+                '회 남음 · ' +
+                (checksGoal && choice.live ? '기준별 QA 점검 포함' : '별도 목표 점검 없음')}
+          </p>
+        )}
         {stale ? (
           <p role="alert">
             새 작업을 시작하지 않았습니다. 업무 상태와 작성 내용을 다시 확인해 주세요.

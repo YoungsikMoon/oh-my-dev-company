@@ -1,0 +1,108 @@
+.goal-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 6px 7px;
+  color: var(--muted);
+  font-size: 13px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+}
+.goal-trigger:hover,
+.goal-trigger.tracked {
+  background: var(--soft);
+  color: var(--accent);
+}
+.goal-content.MuiDialogContent-root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  line-height: 1.6;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.goal-content p,
+.goal-content ol {
+  margin: 0;
+}
+.goal-content label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.goal-content :is(textarea, input, select) {
+  font: inherit;
+  font-weight: 400;
+  padding: 9px 11px;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: inherit;
+  border-radius: 6px;
+}
+.goal-content small,
+.goal-help,
+.goal-content li p,
+.goal-count {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+.goal-content strong {
+  font-size: 16px;
+}
+.goal-content ol {
+  padding: 0;
+  list-style: none;
+}
+.goal-content li {
+  padding: 10px 0;
+  border-block-start: 1px solid var(--line);
+}
+.goal-count,
+.goal-content li div,
+.goal-content li span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.goal-content li span {
+  font-size: 13px;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.goal-content li .verified {
+  color: var(--ok, var(--ink));
+}
+.goal-content li .missing,
+.goal-content [role='alert'] {
+  color: var(--danger);
+}
+.goal-content li p {
+  padding-block-start: 4px;
+}
+.goal-content .link {
+  align-self: start;
+}
+.goal-actions.MuiDialogActions-root {
+  padding: 12px 18px 18px;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.goal-actions .link {
+  margin-right: auto;
+}
+@media (max-width: 600px) {
+  .goal-trigger:not(.tracked) span {
+    display: none;
+  }
+  .goal-actions.MuiDialogActions-root > button {
+    margin-left: 0;
+  }
+}

@@ -1,6 +1,17 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogTitle, useMediaQuery } from '@mui/material';
-import { Cable, FileText, Info, Library, Plug, Plus, Puzzle, RefreshCw, X } from 'lucide-react';
+import {
+  Cable,
+  FileText,
+  Info,
+  Library,
+  Plug,
+  Plus,
+  Puzzle,
+  RefreshCw,
+  Unplug,
+  X,
+} from 'lucide-react';
 import { productVersion } from '../../../packages/contracts/product.ts';
 import { ToolAddDialog } from './ToolAddDialog';
 import { Editor } from './ManagementForms';
@@ -19,6 +30,7 @@ import { useAiSettings, WorkRules } from './useAiSettings';
 import './globalSettings.css';
 
 const About = lazy(() => import('./About'));
+const AgentSettings = lazy(() => import('./AgentSettings'));
 
 const sections = [
   { id: 'connection', title: 'AI 연동', Icon: Cable },
@@ -26,6 +38,7 @@ const sections = [
   { id: 'skill', title: '스킬', Icon: Library },
   { id: 'mcp', title: 'MCP 서버', Icon: Plug },
   { id: 'plugin', title: '플러그인', Icon: Puzzle },
+  { id: 'external', title: '외부 AI 연동', Icon: Unplug },
   { id: 'about', title: '앱 정보', Icon: Info },
 ] as const;
 
@@ -40,6 +53,7 @@ export default function GlobalSettings({
   initialPage?: GlobalPage;
 }) {
   const [page, setPage] = useState<GlobalPage>(initialPage);
+  const standalone = page === 'about' || page === 'external';
   const [revealId, setRevealId] = useState<string>();
   const [adding, setAdding] = useState<ToolImport['kind']>();
   const [confirm, setConfirm] = useState<{ item: CatalogItem; action: 'verify' | 'remove' }>();
@@ -98,12 +112,12 @@ export default function GlobalSettings({
       fullScreen={fullScreen}
       className={
         'global-settings' +
-        (page === 'connection' || page === 'rules' || page === 'about' ? '' : ' global-catalog')
+        (page === 'connection' || page === 'rules' || standalone ? '' : ' global-catalog')
       }
     >
       <DialogTitle className="global-heading" id="office-global-title">
         전역 설정
-        {page !== 'about' && (
+        {!standalone && (
           <button type="button" className="plain" onClick={() => void reload()} disabled={busy}>
             <RefreshCw size={14} />
             다시 불러오기
@@ -146,7 +160,7 @@ export default function GlobalSettings({
               {attention?.some(({ before }) => before.kind === id) && (
                 <small className="global-review">확인 필요</small>
               )}
-              {id !== 'rules' && id !== 'connection' && id !== 'about' && data?.inventory && (
+              {(id === 'skill' || id === 'mcp' || id === 'plugin') && data?.inventory && (
                 <span>{data.inventory.items.filter((item) => item.kind === id).length}</span>
               )}
             </button>
@@ -158,11 +172,15 @@ export default function GlobalSettings({
             className="global-scroll"
             role="region"
             aria-label={sections.find((s) => s.id === page)?.title}
-            aria-busy={page !== 'about' && busy}
+            aria-busy={!standalone && busy}
           >
             {page === 'about' ? (
               <Suspense fallback={<p role="status">앱 정보를 불러오고 있습니다.</p>}>
                 <About />
+              </Suspense>
+            ) : page === 'external' ? (
+              <Suspense fallback={<p role="status">외부 AI 연동 설정을 불러오고 있습니다.</p>}>
+                <AgentSettings demo={demo} />
               </Suspense>
             ) : !data ? (
               loading
@@ -250,7 +268,7 @@ export default function GlobalSettings({
               </fieldset>
             )}
           </div>
-          {(page !== 'about' || dirty || busy) && footer()}
+          {(!standalone || dirty || busy) && footer()}
         </div>
       </div>
       {adding && (

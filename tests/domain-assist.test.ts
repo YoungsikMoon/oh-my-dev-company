@@ -120,6 +120,7 @@ test('도메인 구성 추천은 전송 전 미리보기, 명시적 선택과 �
   assert.deepEqual(items[0].existingChannels, []);
   assert.equal(project().domains?.length, 2);
   assert.match(calls[0], /Survey controller/);
+  assert.match(calls[0], /결론 한 문장/);
   await ask({ stamp: preview.stamp }, 409, key);
   assert.equal(calls.length, 1);
   const { reason: _, existingChannels: __, existingTasks: ___, ...draft } = items[0];

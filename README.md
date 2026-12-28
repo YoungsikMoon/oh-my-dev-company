@@ -1,32 +1,49 @@
 # Oh My Dev Company
 
-[한국어 안내](README.ko.md) · [Download for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest) · [Screenshots](docs/tour.md) · Korean interface · [MIT](LICENSE)
+[한국어 안내](README.ko.md) · [Windows x64 download](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.7.1) · [Screenshot tour](docs/tour.md) · Korean interface · [MIT](LICENSE)
 
-**Describe a task once. The AI technical director divides the work, and you decide when it's done.**
+**Oh My Dev Company (OMDC) is a Windows app for running an AI development team from one task thread.**
 
-Oh My Dev Company (OMDC) is a Windows app for one person working with an AI development team. Discuss a task in one conversation. Once you confirm the plan, developers work in an isolated Git repository and a reviewer checks their results. You control changes to the original project and pushes to GitHub.
+> When I cancel an order and go back to the list, my search disappears. Keep the status filter and page number, too.
 
-> “Check that copying a survey keeps the questions and answer choices but leaves out responses and participant details.”
+Describe the problem, review the director’s draft, then follow the team as developers work in an isolated Git copy and a separate reviewer checks the result. Find the task under **Project → Domain → Channel**. You approve changes to the original repository and any push to GitHub.
 
-[![The director corrects a file assignment before operations and backend reviewers work in parallel and send their findings to QA](docs/images/workflow.jpg)](docs/tour.md)
+[![OMDC 0.7.1 showing the sample store, its order management domain and a team discussion about restoring search filters](docs/images/domain-workspace.jpg)](docs/tour.md)
 
-**Project → Domain → Channel.** This read-only review starts in **Team Portal → Surveys → Static analysis**. The operations specialist checks for excluded data and the backend developer checks what gets copied. An independent QA reviewer compares their findings. The project and replies are simulated.
+In this demo, QA finds that refreshing page three sends the user back to page one. The developer fixes the issue and QA checks it again. The task stays open for review.
 
-**New in v0.6.0-alpha.5** · During automatic assignment, the director can correct a missing review file or conflicting edit assignments once within the same round and call limit. You can keep your original instructions.
+## New in v0.7.1
 
-[Browse the workspace](docs/images/domain-workspace.jpg) · [Inspect the correction](docs/images/workflow-detail.jpg) · [Chat with the director](docs/images/director-chat.jpg) · [Compare report versions](docs/images/report-v2.jpg) · [GitHub and Actions](#optional-github-delivery)
+| What you need | Where to start |
+| --- | --- |
+| Turn a request into a task | Choose **초안 만들기** (create draft). The director asks about missing decisions before you start. [Review a draft](docs/images/task-draft.jpg) |
+| Check the same criteria after a fix | After the first report, use **목표** (goal) to set up to six criteria and allow one to five more rounds. [Track a goal](docs/goal-mode.md) |
+| Find work that needs your decision | **대표 확인** (owner review) brings uncertain results, approval requests and final reports together. [Open the review queue](docs/images/owner-review.jpg) to see an example. |
+| Ask Codex about a project | Grant read access to one project and connect the bundled CLI, Codex skill or MCP server. [Set up access](docs/agent-tools.md) |
 
-[Set up domains and channels](#how-it-works) · [Try the demo](#try-the-demo) · [Use a real project](#use-a-real-project) · [Privacy](SECURITY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[![Goal tracking in the demo with four checks for order search and two follow-up rounds remaining](docs/images/goal-tracking.jpg)](docs/goal-mode.md)
+
+The screenshots use simulated tasks. Saving a goal does not start a run. In a live follow-up, keep the goal and criteria at the start of the instructions so QA can report what it verified, what needs work and what remains unknown.
+
+[Try the demo](#try-the-demo) · [Set up domains](#how-it-works) · [Connect a project](#use-a-real-project) · [GitHub and Actions](#optional-github-delivery) · [Privacy](SECURITY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Run on Windows
 
-1. Open [v0.6.0-alpha.5](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.6.0-alpha.5) and download **OMDC-0.6.0-alpha.5-windows-x64.zip** under **Assets**. Check it against the matching `.sha256` file. The executable is unsigned and Windows may display a warning.
+1. Get the [Windows x64 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.7.1/OMDC-0.7.1-windows-x64.zip) and its [SHA-256 checksum](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.7.1/OMDC-0.7.1-windows-x64.zip.sha256) from [v0.7.1](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.7.1). Verify the download before opening it. The executable is unsigned and Windows may display a warning.
 2. Extract the **entire ZIP** to a new local folder and double-click **omdc.exe**. Keep its companion files together. The ZIP includes Node.js. You need [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), Git for development and a compatible Microsoft Store Codex app for live AI work.
 3. For a simulated workspace without sign-in, run `.\omdc.exe --demo` from that folder. [See the demo screens](docs/tour.md).
 
 Select the version beside the app name for release notes, **업데이트 확인** (check for updates) and **다운로드 페이지** (open the latest release). The Windows app checks GitHub on startup, when connectivity returns and every six hours while online. The demo checks only on request. To update, close the app, extract the new ZIP into a fresh folder and launch it. Updates are manual.
 
 **Upgrading a ZIP installation?** Close OMDC and back up `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. The new ZIP uses the same data directory. When upgrading from 0.5, OMDC verifies a database backup before moving to schema v4. Previously reported tasks without a completion decision appear under **검토 대기**. Existing local notes stay private until you select one to share. Keep credentials and work databases out of shared archives. Source builds use a separate data location.
+
+## Ask your AI about work in OMDC
+
+In the desktop app, go to **전역 설정 → 외부 AI 연동** (Global Settings → External AI). Grant **조회만** (read only) to one project. Register the bundled skill and MCP server, reopen Codex and try this request.
+
+> Which OMDC tasks need my review? For each one, list only the remaining uncertainty and the decision I need to make.
+
+External access starts off. Work management permission also allows a client to submit, cancel, complete and reopen tasks. Applying a change to the original or approving a push still requires the desktop app. If you move the ZIP installation, check the connection key and registered paths. [CLI examples and permission levels](docs/agent-tools.md)
 
 ## How it works
 
@@ -37,7 +54,7 @@ Select the version beside the app name for release notes, **업데이트 확인*
 
 **File assignment checks.** Several people can read the same file. Only one developer can edit it. If OMDC rejects a file assignment, select **업무 배정** to see why and **파일 배정 보완** to inspect the director's revised plan. OMDC checks that plan against the original sharing settings and permissions before anyone starts work.
 
-The correction uses one extra Codex call. The survey example takes five calls in total for the initial assignment, the correction, two parallel reviews and independent QA. If the call limit is too low or the revised plan fails validation, OMDC stops before the team starts and reports the reason.
+The correction uses one extra Codex call. The [earlier survey review example](docs/images/workflow.jpg) takes five calls in total for the initial assignment, the correction, two parallel reviews and independent QA. If the call limit is too low or the revised plan fails validation, OMDC stops before the team starts and reports the reason.
 
 [![Details of the missing file assignment and the director's correction](docs/images/workflow-detail.jpg)](docs/tour.md)
 
@@ -61,6 +78,8 @@ The chat and report screenshots below show a separate survey development task in
 
 ### Review the result
 
+[![Owner review showing reports from three simulated projects](docs/images/owner-review.jpg)](docs/tour.md)
+
 | Decision | Where to look |
 | --- | --- |
 | Is the analysis supported? | Open a source citation in **대화** (conversation) to see the verified lines for that file and round. Analysis is read-only. |
@@ -74,6 +93,8 @@ Open a closed task and choose **⋯ → 업무 삭제** to delete it. Deletion r
 A React interface runs in a browser or Tauri window. A Rust server on loopback stores work in SQLite. A Node.js worker handles the AI and project tools. Live AI uses a separately installed, verified Windows Codex app. Oh My Dev Company is an independent project. OpenAI does not sponsor or endorse it.
 
 ## Try the demo
+
+New to OMDC? [Practice a first request](docs/images/first-task.jpg) using the sample store. The practice session runs without sign-in or live AI calls.
 
 **No account or Codex installation required.** The demo uses temporary sample data and simulated responses. AI calls, repository changes and GitHub delivery are disabled. If you downloaded the Windows ZIP, run `.\omdc.exe --demo` and [follow the sample task](#3-follow-a-sample-task) in the app. The build steps below are for source checkouts.
 
@@ -127,7 +148,9 @@ The native build prepares the Windows helper. The second check verifies the Code
 
 ### Plan before starting work
 
-Describe the outcome in **새 업무 지시**. The director can ask about important decisions and suggest answers. Watch progress and replies as they arrive. Press **프롬프트 만들기** or ask for a prompt in chat. Edit the proposed title and instructions, check the channel, scope and files, or choose **더 의논하기** to continue. Only the final start button creates a task. Copy any draft you need before restarting the app. A planning image is shared for one request and must be attached again if needed during execution.
+[![Editing the draft, acceptance criteria and restrictions before starting the order search task](docs/images/task-draft.jpg)](docs/tour.md)
+
+Describe the outcome in **새 업무 지시**. If the scope is clear, choose **초안 만들기** to go straight to a draft. Otherwise choose **의논하기** to discuss the request. The director can ask about important decisions and suggest answers. Watch progress and replies as they arrive. Press **프롬프트 만들기** or ask for a prompt in chat. Edit the proposed title and instructions, check the channel, scope and files, or choose **더 의논하기** to continue. Only the final start button creates a task. Copy any draft you need before restarting the app. A planning image is shared for one request and must be attached again if needed during execution.
 
 ### Conversation and follow-ups
 

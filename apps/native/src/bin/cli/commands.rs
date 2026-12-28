@@ -1,0 +1,551 @@
+//! One set of operations, argument checks and schemas for both entry points.
+use super::{API, Command, Error, Result, VERSION};
+use serde_json::{Value, json};
+use std::{io::Read, time::Duration};
+
+const SYSTEM: &[&str] = &[
+    "status",
+    "doctor",
+    "capabilities",
+    "auth.status",
+    "config.show",
+];
+const WORKSPACE: &[&str] = &[
+    "project.list",
+    "project.show",
+    "project.tree",
+    "domain.list",
+    "channel.list",
+    "employee.list",
+    "employee.show",
+];
+const READ: &[&str] = &[
+    "brief",
+    "show",
+    "progress",
+    "workflow",
+    "nodes",
+    "node",
+    "workers",
+    "blockers",
+    "events",
+    "changes",
+    "comments",
+    "report",
+    "report-history",
+    "files",
+    "diff",
+    "commits",
+    "tests",
+    "review",
+    "risks",
+    "approval",
+    "github.status",
+    "github.preview",
+    "ci.status",
+    "ci.failures",
+];
+const WRITE: &[&str] = &[
+    "preview",
+    "draft",
+    "discuss",
+    "submit",
+    "comment",
+    "chat",
+    "reply",
+    "followup",
+    "cancel",
+    "complete",
+    "reopen",
+    "report-apply",
+];
+const COMMON: &str = "project fields limit cursor maxBytes full timeout";
+const WAIT_ARGS: &str = "project task round after until timeout fields maxBytes";
+const READ_ARGS: &str = "task round node after sinceRevision file";
+const WRITE_ARGS: &str = "project task domain channel title text message revision requestId dryRun confirm draft mode turns timeout";
+const MAX_TEXT: usize = 64 * 1024;
+
+fn operations() -> Vec<String> {
+    let mut names: Vec<_> = SYSTEM
+        .iter()
+        .chain(WORKSPACE)
+        .map(|s| s.to_string())
+        .collect();
+    for op in ["list", "wait", "watch"].iter().chain(READ).chain(WRITE) {
+        names.push(if op.contains('.') {
+            op.to_string()
+        } else {
+            format!("task.{op}")
+        });
+    }
+    names.push("ci.wait".into());
+    names
+}
+
+fn writes(op: &str) -> bool {
+    op.strip_prefix("task.").is_some_and(|s| WRITE.contains(&s))
+}
+
+fn keys(op: &str) -> String {
+    match op {
+        "task.list" => format!("{COMMON} status domain channel"),
+        "employee.show" => format!("{COMMON} employee"),
+        "domain.list" | "channel.list" | "project.tree" => format!("{COMMON} domain"),
+        "task.wait" => format!("{WAIT_ARGS} sinceRevision"),
+        "ci.wait" => WAIT_ARGS.into(),
+        "task.watch" => "project task after round timeout limit maxBytes".into(),
+        _ if writes(op) => WRITE_ARGS.into(),
+        _ if SYSTEM.contains(&op) || WORKSPACE.contains(&op) => COMMON.into(),
+        _ => format!("{COMMON} {READ_ARGS}"),
+    }
+}
+
+fn schema(key: &str) -> Value {
+    match key {
+        "task" => json!({"oneOf":[{"type":"integer","minimum":1},{"type":"string","minLength":1}]}),
+        "limit" => json!({"type":"integer","minimum":1,"maximum":100}),
+        "maxBytes" => json!({"type":"integer","minimum":256,"maximum":262144}),
+        "round" | "turns" => json!({"type":"integer","minimum":1}),
+        "cursor" | "after" | "sinceRevision" | "revision" => json!({"type":"integer","minimum":0}),
+        "timeout" => json!({"type":"integer","minimum":1,"maximum":86400,"description":"seconds"}),
+        "dryRun" | "confirm" | "full" => json!({"type":"boolean"}),
+        "fields" => {
+            json!({"type":"array","items":{"type":"string","minLength":1},"minItems":1,"maxItems":48})
+        }
+        "requestId" => json!({"type":"string","pattern":"^[a-zA-Z0-9._:-]{8,120}$"}),
+        "draft" => json!({"type":"string","description":"requestId of a previous draft"}),
+        "mode" => json!({"type":"string","enum":["analysis","development"]}),
+        _ => json!({"type":"string","minLength":1}),
+    }
+}
+
+fn properties(keys: &str) -> Value {
+    let mut p = json!({});
+    for k in keys.split_whitespace() {
+        p[k] = schema(k);
+    }
+    p
+}
+
+fn cli_key(k: &str) -> &str {
+    match k {
+        "number" => "task",
+        "request-id" => "requestId",
+        "dry-run" => "dryRun",
+        "since-revision" => "sinceRevision",
+        "max-bytes" => "maxBytes",
+        "stdin" => "text",
+        _ => k,
+    }
+}
+
+fn field_list(value: &str) -> Value {
+    Value::Array(value.split(',').map(|s| json!(s.trim())).collect())
+}
+fn parse_value(key: &str, s: &str) -> Result<Value> {
+    if key == "fields" {
+        return Ok(field_list(s));
+    }
+    if schema(key)["type"] == "integer" || (key == "task" && s.bytes().all(|c| c.is_ascii_digit()))
+    {
+        return s
+            .parse::<u64>()
+            .map(|n| json!(n))
+            .map_err(|_| Error::usage());
+    }
+    Ok(json!(s))
+}
+
+fn valid(k: &str, v: &Value) -> bool {
+    let text = |v: &Value| {
+        v.as_str()
+            .is_some_and(|s| !s.trim().is_empty() && s.len() <= MAX_TEXT && !s.contains('\0'))
+    };
+    let integer =
+        |v: &Value, min: u64, max: u64| v.as_u64().is_some_and(|n| (min..=max).contains(&n));
+    let max = 9_007_199_254_740_991;
+    match k {
+        "task" => text(v) || integer(v, 1, max),
+        "timeout" => integer(v, 1, 86400),
+        "limit" => integer(v, 1, 100),
+        "maxBytes" => integer(v, 256, 262144),
+        "round" | "turns" => integer(v, 1, max),
+        "cursor" | "after" | "sinceRevision" | "revision" => integer(v, 0, max),
+        "dryRun" | "confirm" | "full" => v.is_boolean(),
+        "requestId" => v.as_str().is_some_and(|s| {
+            (8..=120).contains(&s.len())
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
+        }),
+        "mode" => matches!(v.as_str(), Some("analysis" | "development")),
+        "fields" => v
+            .as_array()
+            .is_some_and(|a| !a.is_empty() && a.len() <= 48 && a.iter().all(text)),
+        _ => text(v),
+    }
+}
+
+fn validate(op: String, mut args: Value) -> Result<Command> {
+    if !operations().contains(&op) {
+        return Err(Error::usage());
+    }
+    let allowed = keys(&op);
+    let map = args.as_object_mut().ok_or_else(Error::usage)?;
+    for (key, val) in map.iter() {
+        if !allowed.split_whitespace().any(|k| k == key) || !valid(key, val) {
+            return Err(Error::usage());
+        }
+    }
+    let has = |k| map.contains_key(k);
+    if (op.starts_with("task.")
+        && !matches!(
+            op.as_str(),
+            "task.list" | "task.preview" | "task.draft" | "task.discuss" | "task.submit"
+        )
+        || op.starts_with("ci.")
+        || op == "github.preview")
+        && !has("task")
+        || op == "task.node" && !has("node")
+        || op == "employee.show" && !has("employee")
+        || matches!(op.as_str(), "project.show" | "project.tree") && !has("project")
+        || has("node") && op != "task.node"
+        || has("file") && op != "task.diff"
+        || op == "task.changes" && !has("sinceRevision")
+        || op == "task.wait"
+            && has("sinceRevision")
+            && (has("after") || map.get("until").is_some_and(|target| target != "changed"))
+        || matches!(op.as_str(), "task.reply" | "task.report-apply") && !has("message")
+        || matches!(op.as_str(), "task.preview" | "task.submit") && (has("text") == has("draft"))
+        || matches!(
+            op.as_str(),
+            "task.draft" | "task.discuss" | "task.chat" | "task.reply" | "task.comment"
+        ) && !has("text")
+    {
+        return Err(Error::usage());
+    }
+    if writes(&op) && op != "task.preview" {
+        let dry = map.get("dryRun") == Some(&Value::Bool(true));
+        let confirmed = map.get("confirm") == Some(&Value::Bool(true));
+        if !dry && (!confirmed || !has("requestId")) {
+            return Err(Error::new(
+                "invalid_arguments",
+                "실행하려면 --request-id와 --confirm이 필요합니다. 미리 확인하려면 --dry-run을 사용하세요.",
+            ));
+        }
+        if dry && confirmed {
+            return Err(Error::usage());
+        }
+        if !dry && has("task") && !has("revision") {
+            return Err(Error::new(
+                "invalid_arguments",
+                "task brief로 최신 상태를 확인한 뒤 --revision을 함께 지정하세요.",
+            ));
+        }
+    }
+    let default_timeout = match op.as_str() {
+        "task.wait" | "task.watch" | "ci.wait" => 60,
+        _ if writes(&op) => 180,
+        _ => 30,
+    };
+    let seconds = map
+        .remove("timeout")
+        .and_then(|n| n.as_u64())
+        .unwrap_or(default_timeout);
+    Ok(Command {
+        op,
+        args,
+        timeout: Duration::from_secs(seconds),
+    })
+}
+
+fn help(path: &[String]) -> Result<Value> {
+    let prefix = path.join(".");
+    let mut supported = operations();
+    supported.extend(["version", "app.start", "mcp.serve"].map(String::from));
+    let found: Vec<_> = supported
+        .iter()
+        .filter(|op| prefix.is_empty() || **op == prefix || op.starts_with(&(prefix.clone() + ".")))
+        .collect();
+    if found.is_empty() {
+        return Err(Error::usage());
+    }
+    let mut data = json!({
+        "cli":VERSION,"api":API,
+        "usage":"omdc-cli <group> <action> [task] [--project NAME] [--json]",
+        "commands":found.iter().map(|op|op.replace('.', " ")).collect::<Vec<_>>(),
+        "options":"--help --json --compact --no-color | --stdin (UTF-8) | --fields status,qa | --timeout <초> | --limit --cursor --max-bytes",
+        "example":"omdc-cli task brief 1 --project Demo --json",
+        "schema":"omdc-cli schema task brief --json",
+        "write":"--dry-run 또는 --request-id <id> --confirm · 기존 업무는 --revision <버전> 필요 · 같은 요청은 같은 ID로 확인하세요."
+    });
+    if found.len() == 1 && operations().contains(&prefix) {
+        data["arguments"] = properties(&keys(&prefix));
+        data["flags"] = json!(
+            keys(&prefix)
+                .split_whitespace()
+                .map(|k| match k {
+                    "requestId" => "--request-id".to_owned(),
+                    "dryRun" => "--dry-run".to_owned(),
+                    "sinceRevision" => "--since-revision".to_owned(),
+                    "maxBytes" => "--max-bytes".to_owned(),
+                    _ => format!("--{k}"),
+                })
+                .collect::<Vec<_>>()
+        );
+        data["response"] = json!({"success":["ok","data"],"failure":["ok","error.code","error.message"],"stream":prefix=="task.watch"});
+        data["mode"] = json!(if writes(&prefix) && prefix != "task.preview" {
+            "write"
+        } else {
+            "read"
+        });
+    }
+    Ok(data)
+}
+
+fn position(op: &str, i: usize) -> Result<&'static str> {
+    match (op, i) {
+        ("project.show" | "project.tree" | "domain.list" | "channel.list" | "github.status", 0) => {
+            Ok("project")
+        }
+        ("employee.show", 0) => Ok("employee"),
+        ("task.preview" | "task.discuss" | "task.draft" | "task.submit", 0) => Ok("text"),
+        ("task.node", 1) => Ok("node"),
+        ("task.chat" | "task.reply" | "task.comment" | "task.followup", 1) => Ok("text"),
+        (_, 0) if op.starts_with("task.") || op.starts_with("ci.") || op == "github.preview" => {
+            Ok("task")
+        }
+        _ => Err(Error::usage()),
+    }
+}
+
+pub(super) fn parse(
+    tokens: Vec<String>,
+    stdin: &mut impl Read,
+    interactive: bool,
+) -> Result<Command> {
+    let mut args = json!({});
+    let mut words = Vec::new();
+    let mut request_help = false;
+    let mut it = tokens.into_iter().peekable();
+    let mut use_stdin = false;
+    while let Some(token) = it.next() {
+        match token.as_str() {
+            "--help" | "-h" | "--schema" => {
+                request_help = true;
+                continue;
+            }
+            "--version" | "-V" => {
+                words.push("version".to_string());
+                continue;
+            }
+            "--no-color" | "--json" | "--compact" => continue,
+            _ => {}
+        }
+        let Some(flag) = token.strip_prefix("--") else {
+            words.push(token);
+            continue;
+        };
+        let (name, inline) = flag
+            .split_once('=')
+            .map_or((flag, None), |(k, v)| (k, Some(v)));
+        let key = cli_key(name);
+        if args.get(key).is_some() {
+            return Err(Error::usage());
+        }
+        let bool_flag = matches!(name, "full" | "dry-run" | "confirm" | "stdin")
+            || name == "draft" && inline.is_none() && it.peek().is_none_or(|v| v.starts_with("--"));
+        if bool_flag {
+            if inline.is_some() {
+                return Err(Error::usage());
+            }
+            if name == "stdin" {
+                use_stdin = true;
+            }
+            args[key] = json!(true);
+        } else {
+            let s = inline
+                .map(str::to_owned)
+                .or_else(|| it.next().filter(|v| !v.starts_with("--")))
+                .ok_or_else(Error::usage)?;
+            args[key] = parse_value(key, &s)?;
+        }
+    }
+    if matches!(words.first().map(String::as_str), Some("schema" | "help")) {
+        words.remove(0);
+        request_help = true;
+    }
+    let timeout = Duration::from_secs(0);
+    let count = if matches!(
+        words.first().map(String::as_str),
+        Some(
+            "task"
+                | "employee"
+                | "domain"
+                | "channel"
+                | "project"
+                | "github"
+                | "ci"
+                | "app"
+                | "mcp"
+                | "auth"
+                | "config"
+        )
+    ) {
+        2
+    } else {
+        1
+    };
+    if words.len() < count || request_help {
+        return Ok(Command {
+            op: "help".into(),
+            args: help(&words[..words.len().min(count)])?,
+            timeout,
+        });
+    }
+    let op = words[..count].join(".");
+    // "task followup" is draft-only by design. Accept the explicit flag as
+    // a reminder, never as an instruction to schedule another run.
+    if op == "task.followup" && args["draft"] == true {
+        args.as_object_mut()
+            .ok_or_else(Error::usage)?
+            .remove("draft");
+    }
+    for (i, s) in words[count..].iter().enumerate() {
+        let key = position(&op, i)?;
+        if args.get(key).is_some() {
+            return Err(Error::usage());
+        }
+        args[key] = parse_value(key, s)?;
+    }
+    if matches!(op.as_str(), "version" | "app.start") && args == json!({}) {
+        return Ok(Command { op, args, timeout });
+    }
+    if use_stdin {
+        if interactive || !writes(&op) {
+            return Err(Error::new(
+                "invalid_arguments",
+                "--stdin에는 UTF-8 텍스트를 파이프로 전달하세요.",
+            ));
+        }
+        let mut text = String::new();
+        stdin
+            .take(MAX_TEXT as u64 + 1)
+            .read_to_string(&mut text)
+            .map_err(|_| Error::usage())?;
+        if text.len() > MAX_TEXT {
+            return Err(Error::usage());
+        }
+        args["text"] = json!(
+            text.trim_start_matches('\u{feff}')
+                .trim_end_matches(['\r', '\n'])
+        );
+    }
+    validate(op, args)
+}
+
+struct Tool {
+    name: &'static str,
+    description: &'static str,
+    actions: &'static [&'static str],
+    keys: String,
+    required: &'static [&'static str],
+    read_only: bool,
+}
+
+fn catalog() -> [Tool; 6] {
+    [
+        Tool {
+            name: "omdc_status",
+            description: "Check local OMDC access and capabilities.",
+            actions: SYSTEM,
+            keys: String::new(),
+            required: &[],
+            read_only: true,
+        },
+        Tool {
+            name: "omdc_workspace",
+            description: "List permitted projects, routes and staff.",
+            actions: WORKSPACE,
+            keys: format!("{COMMON} domain employee"),
+            required: &["action"],
+            read_only: true,
+        },
+        Tool {
+            name: "omdc_task_list",
+            description: "Find tasks by project or status. Page with cursor.",
+            actions: &[],
+            keys: format!("{COMMON} domain channel status"),
+            required: &[],
+            read_only: true,
+        },
+        Tool {
+            name: "omdc_task_read",
+            description: "Start with brief. Fetch evidence on demand. Use after for events, file for diff.",
+            actions: READ,
+            keys: format!("{COMMON} {READ_ARGS}"),
+            required: &["task", "action"],
+            read_only: true,
+        },
+        Tool {
+            name: "omdc_task_wait",
+            description: "Wait for task or CI state. Select fields inside state. Task sinceRevision waits for any task update, including comments, even after review. Timeout stops waiting only.",
+            actions: &["task", "ci"],
+            keys: format!("{WAIT_ARGS} sinceRevision"),
+            required: &["task"],
+            read_only: true,
+        },
+        Tool {
+            name: "omdc_task_write",
+            description: "Preview first. AI calls can incur costs. Use dryRun or consent with confirm + stable requestId. Pass revision for an existing task. Never approve git changes.",
+            actions: WRITE,
+            keys: WRITE_ARGS.into(),
+            required: &["action", "project"],
+            read_only: false,
+        },
+    ]
+}
+
+pub(super) fn tools() -> Vec<Value> {
+    catalog().into_iter().map(|t|{
+        let mut props=properties(&t.keys);
+        if !t.actions.is_empty(){props["action"]=json!({"type":"string","enum":t.actions});}
+        json!({
+            "name":t.name,"description":t.description,
+            "inputSchema":{"type":"object","properties":props,"required":t.required,"additionalProperties":false},
+            "annotations":{"readOnlyHint":t.read_only,"destructiveHint":!t.read_only,"openWorldHint":!t.read_only}
+        })
+    }).collect()
+}
+
+pub(super) fn tool_call(params: &Value) -> Result<Command> {
+    let t = catalog()
+        .into_iter()
+        .find(|t| params["name"] == t.name)
+        .ok_or_else(Error::usage)?;
+    let mut values = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    let args = values.as_object_mut().ok_or_else(Error::usage)?;
+    if t.required.iter().any(|k| !args.contains_key(*k))
+        || args
+            .keys()
+            .any(|k| k != "action" && !t.keys.split_whitespace().any(|key| key == k))
+    {
+        return Err(Error::usage());
+    }
+    let action = args.remove("action");
+    let a = match action.as_ref() {
+        Some(Value::String(s)) if t.actions.contains(&s.as_str()) => s.as_str(),
+        None => t.actions.first().copied().unwrap_or_default(),
+        _ => return Err(Error::usage()),
+    };
+    let op = match t.name {
+        "omdc_status" | "omdc_workspace" => a.into(),
+        "omdc_task_list" => "task.list".into(),
+        "omdc_task_wait" => format!("{a}.wait"),
+        "omdc_task_read" if a.contains('.') => a.to_owned(),
+        _ => format!("task.{a}"),
+    };
+    validate(op, values)
+}

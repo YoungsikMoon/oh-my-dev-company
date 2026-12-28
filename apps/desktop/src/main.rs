@@ -36,9 +36,16 @@ fn member_settings(url: &Url, port: u16) -> bool {
         && url.query_pairs().any(|(k, v)| k == "panel" && v == "ai")
 }
 
-fn open_window(app: &AppHandle, label: &str, url: Url, port: u16) -> tauri::Result<()> {
+fn open_window(
+    app: &AppHandle,
+    label: &str,
+    url: Url,
+    port: u16,
+    key: String,
+) -> tauri::Result<()> {
     let owner = app.clone();
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
+        .initialization_script(format!("if(location.origin==='http://127.0.0.1:{port}' && window.top===window) Object.defineProperty(window,'__omdcDesktop',{{value:'{key}'}});"))
         .title(PRODUCT_NAME)
         .inner_size(1440.0, 940.0)
         .prevent_overflow()
@@ -53,10 +60,11 @@ fn open_window(app: &AppHandle, label: &str, url: Url, port: u16) -> tauri::Resu
             // unsaved edits. Never let WebView2 open an unmanaged popup.
             if member_settings(&url, port) {
                 let app = owner.clone();
+                let key=key.clone();
                 spawn_blocking(move || {
                     static NEXT: AtomicUsize = AtomicUsize::new(1);
                     let label = format!("settings-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-                    if let Err(err) = open_window(&app, &label, url, port) {
+                    if let Err(err) = open_window(&app, &label, url, port,key) {
                         report(&format!("설정 창을 열 수 없습니다.\n{err}"));
                     }
                 });
@@ -72,7 +80,11 @@ fn launch(app: &AppHandle) -> Result<(), String> {
     let demo = std::env::args_os()
         .skip(1)
         .eq([std::ffi::OsString::from("--demo")]);
-    let server = block_on(oh_my_dev_company::start(demo)).map_err(|err| err.to_string())?;
+    let server = block_on(oh_my_dev_company::start_desktop(demo)).map_err(|err| err.to_string())?;
+    let key = server
+        .desktop_key
+        .clone()
+        .ok_or("대표실 연결을 확인해 주세요.")?;
     let url = Url::parse(&server.url).ok();
     // Only the listener created above can choose a temporary demo port.
     let port = if demo {
@@ -84,7 +96,8 @@ fn launch(app: &AppHandle) -> Result<(), String> {
     let page = url
         .filter(|url| port != 0 && office_page(url, port))
         .ok_or("로컬 업무 화면 주소를 확인할 수 없습니다.")?;
-    open_window(app, "main", page, port).map_err(|err| format!("업무 창을 열 수 없습니다.\n{err}"))
+    open_window(app, "main", page, port, key)
+        .map_err(|err| format!("업무 창을 열 수 없습니다.\n{err}"))
 }
 
 fn shutdown(app: &AppHandle) {

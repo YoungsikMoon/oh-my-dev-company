@@ -356,12 +356,8 @@ export function Conversation(props: Props) {
           <div className="om-text">
             <Markdown
               runId={row.runId}
-              reportTitle={report ? post.title : undefined}
-              reviewer={
-                report
-                  ? matchedRun?.settings?.members.find((m) => m.role === 'qa')?.name
-                  : undefined
-              }
+              prose={!!(report || director)}
+              report={report ? { title: post.title, lead: c.leadName, run: matchedRun } : undefined}
               text={revision ? row.body.slice(revisionPrefix.length) : row.body}
             />
             {!c && post.criteria && (

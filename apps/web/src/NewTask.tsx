@@ -14,14 +14,20 @@ import './newTask.css';
 
 type Props = {
   form: TaskEditor;
-  execution: Execution;
   projects: Project[];
   edit: (next: TaskEditor) => void;
-  submit: (body: Omit<TaskForm, 'omitted'> & Pick<PolicyInput, 'live'>) => void;
   blocked: boolean;
   busy: boolean;
   close: () => void;
-};
+} & (
+  | { practice: true; execution: 'demo'; submit?: never; connect?: never }
+  | {
+      practice?: false;
+      execution: Execution;
+      connect: () => void;
+      submit: (body: Omit<TaskForm, 'omitted'> & Pick<PolicyInput, 'live'>) => void;
+    }
+);
 
 export function NewTask(props: Props) {
   const { form, busy, close } = props;
@@ -39,7 +45,8 @@ export function NewTask(props: Props) {
         if (!locked) close();
       }}
     >
-      <DialogTitle id="new-title">
+      <DialogTitle id="new-title" aria-live="polite">
+        {props.practice && '연습 · '}
         {reviewing ? '업무 지시 검토' : '새 업무 지시'}
         <button type="button" className="icon" aria-label="닫기" disabled={locked} onClick={close}>
           <X size={19} />
@@ -61,6 +68,8 @@ function TaskReview({
   projects,
   edit,
   submit,
+  practice,
+  close,
   blocked,
   busy,
   uploading,
@@ -109,6 +118,7 @@ function TaskReview({
   }
   async function confirm() {
     if (!valid || locked) return;
+    if (practice) return close();
     uploading(true);
     try {
       await frames.send(choice.live, (live) => submit(live ? { ...body, live } : body));
@@ -124,8 +134,9 @@ function TaskReview({
       setCopied('복사 실패');
     }
   }
-  const summary =
-    execution === 'demo'
+  const summary = practice
+    ? '연습 · 업무 등록 및 외부 전송 없음'
+    : execution === 'demo'
       ? '모의 실행 · 외부 전송 없음'
       : form.mode === 'development'
         ? '개발·검증 · 격리 작업본에서만 수정'
@@ -156,7 +167,7 @@ function TaskReview({
       <label>
         지시 내용
         <textarea
-          rows={fromAI ? 7 : 4}
+          rows={fromAI && form.instruction.length > 200 ? 7 : 4}
           value={form.instruction}
           required
           maxLength={3000}
@@ -170,6 +181,9 @@ function TaskReview({
       <details className="plan-section">
         <summary>
           완료 기준·제한 사항{form.criteria || form.restrictions ? ' 확인 및 수정' : ' 추가'}
+          {!!form.restrictions.trim() && (
+            <span className="plan-constraint">제한 사항 · {form.restrictions.trim()}</span>
+          )}
         </summary>
         <label>
           완료 기준
@@ -286,7 +300,13 @@ function TaskReview({
           </button>
         ) : null}
         <button type="button" className="primary" disabled={!valid || locked} onClick={confirm}>
-          {busy ? '등록 중' : execution === 'demo' ? '모의 실행 시작' : '이대로 업무 지시'}
+          {practice
+            ? '연습 마치기'
+            : busy
+              ? '등록 중'
+              : execution === 'demo'
+                ? '모의 실행 시작'
+                : '이대로 업무 지시'}
         </button>
       </div>
     </div>

@@ -129,6 +129,7 @@ export function parallelTeam(turns: LiveChoice['turns']) {
   return turns === 4 || turns === 6;
 }
 export interface RunSettings {
+  goal?: { id: string; count: number };
   route?: FlowRoute;
   live?: LiveChoice & { stamp: string };
   boardId: string;
@@ -181,6 +182,8 @@ export const postStatuses = [
   'rework',
   'approval',
   'pendingReview',
+  'attention',
+  'goals',
   'succeeded',
   'cancelled',
   'failed',
@@ -237,6 +240,7 @@ export interface Comment {
   read: boolean;
 }
 export interface PostDetail extends Post {
+  goal?: import('./goal.ts').Goal;
   comments: Comment[];
   directorMessages?: import('./director.ts').DirectorMessage[];
   addenda?: import('./director.ts').ReportAddendum[];
@@ -292,6 +296,7 @@ export interface FlowEvent {
   evidence?: string[];
   message?: { from: string; to: string; kind: string; text: string };
   report?: {
+    goalReview?: import('./goal.ts').GoalReview;
     summary: string;
     id?: string;
     kind?: string;

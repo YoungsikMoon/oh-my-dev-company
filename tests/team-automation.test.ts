@@ -169,6 +169,27 @@ async function fixture(
   return { calls, folder, run };
 }
 
+test('지시 전용 업무는 담당자와 QA의 인용 자료를 보존하고 중복 지시를 보내지 않는다', async (t) => {
+  const { calls, run } = await fixture(t, 6, { extraCalls: 1 });
+  const instruction =
+    'council 스킬로 두 관점에서 교차 검토해 주세요.\n' + '단가 경계값 검증 '.repeat(80) + '완료';
+  const { report } = await run(instruction);
+  assert.equal(calls.length, 4);
+  const [lead, review, worker, qa] = calls.map((c) => c.prompt);
+  for (const prompt of [lead, review, worker, qa]) {
+    assert.equal(prompt.split('단가 경계값 검증').length - 1, 80);
+  }
+  for (const prompt of [worker, qa]) {
+    assert.match(prompt, /자료 업무지시\n1 \| 업무 제목 · React\n2 \| 요청 내용 · council/);
+    assert.match(prompt, /3 \| 단가 경계값 검증/);
+  }
+  assert.match(qa, /독립 QA입니다/);
+  assert.equal(worker.split('근거 및 대안 검토').length - 1, 1);
+  assert.match(worker, /배정된 업무 · 근거 및 대안 검토/);
+  assert.doesNotMatch(review, /검증한 지침|프로젝트별 내부문구|주 담당자 배정/);
+  assert.match(report, /18 토큰/);
+});
+
 test(
   '자동 선택된 웹 조사는 공개 주제만 조회하고 직원의 업무와 QA에는 결과를 전달한다',
   { timeout: 12000 },

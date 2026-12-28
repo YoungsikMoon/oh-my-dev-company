@@ -9,6 +9,7 @@ import {
   labels,
   parseLayout,
   reviewState,
+  decisionTarget,
   stateLabel,
   visibleStatuses,
   withPinned,
@@ -88,7 +89,12 @@ test('최종 보고나 GitHub 검증이 끝나도 대표가 직접 완료하기 
     reworking: false,
     approvalPending: false,
   };
+  assert.equal(decisionTarget(report)?.tab, 'report');
+  assert.equal(decisionTarget({ ...report, approvalPending: true })?.tab, 'changes');
+  assert.equal(decisionTarget({ ...report, githubState: 'unknown' })?.tab, 'changes');
+  assert.equal(decisionTarget({ ...report, status: 'reconciling' })?.tab, 'flow');
   const accepted = { ...report, completedAt: '2026-12-28T01:00:00Z' };
+  assert.equal(decisionTarget(accepted), undefined);
   for (const githubState of [undefined, 'succeeded']) {
     assert.equal(stateLabel({ ...report, githubState }), '검토 대기');
     assert.equal(stateLabel({ ...accepted, githubState }), '업무 완료');

@@ -53,7 +53,7 @@ pub async fn request(
     if office.demo
         && !matches!(
             op,
-            "inspect" | "save" | "chat-images" | "domains" | "delete-post"
+            "inspect" | "save" | "chat-images" | "domains" | "delete-post" | "task-goal"
         )
     {
         return Err(Error::new(
@@ -123,7 +123,7 @@ pub async fn request(
     }
     let _account = match op {
         "create" | "follow" | "connect" | "save" | "discover" | "mcp" | "director-setting"
-        | "delete-post" | "ci-repair" | "report-addenda" => {
+        | "delete-post" | "ci-repair" | "report-addenda" | "task-goal" => {
             Some(office.account.try_read().map_err(|_| {
                 Error::new(
                     409,

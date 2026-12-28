@@ -22,6 +22,14 @@ const FILTERS: &[(&str, &str)] = &[
     ("rework", "reworking"),
     ("approval", "approvalPending OR githubState='waiting'"),
     ("pendingReview", PENDING_REVIEW),
+    (
+        "attention",
+        "status='reconciling' OR githubState IN ('unknown','waiting') OR approvalPending OR (done AND status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded') AND completedAt IS NULL)",
+    ),
+    (
+        "goals",
+        "EXISTS(SELECT 1 FROM task_goals g WHERE g.postId=matches.id AND g.state!='ended')",
+    ),
     ("succeeded", COMPLETED),
     ("cancelled", "status='cancelled' OR githubState='cancelled'"),
     ("failed", "status='failed' OR githubState='failed'"),
@@ -267,6 +275,9 @@ pub fn list(db: &Connection, query: &Value) -> Result<Value> {
         .find(|(name, _)| *name == status)
         .ok_or_else(|| Error::new(422, "목록 상태를 확인해 주세요."))?;
     let order = match query["sort"].as_str().unwrap_or("updated") {
+        "updated" if status == "attention" => {
+            "CASE WHEN status='reconciling' OR githubState='unknown' THEN 0 WHEN approvalPending OR githubState='waiting' THEN 1 ELSE 2 END, updatedAt"
+        }
         "updated" => "updatedAt",
         "created" => "createdAt",
         _ => return Err(Error::new(422, "목록 정렬을 확인해 주세요.")),
@@ -463,6 +474,13 @@ pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
             .query_map([id], object)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         item[field] = Value::Array(rows);
+    }
+    if let Some(mut goal) = tx.query_row(
+        "SELECT id,objective,criteria,baseRound,budget,state FROM task_goals WHERE postId=? AND state!='ended'",
+        [id], object,
+    ).optional()? {
+        goal["criteria"] = serde_json::from_str(goal["criteria"].as_str().ok_or_else(Error::internal)?).map_err(|_|Error::internal())?;
+        item["goal"]=goal;
     }
     tx.commit()?;
     item["comments"] = Value::Array(comments);
@@ -693,6 +711,7 @@ mod tests {
         assert_eq!(before["items"], json!([]));
         assert_eq!(before["counts"]["done"], 1);
         assert_eq!(before["statusCounts"]["approval"], 1);
+        assert_eq!(list(&db, &json!({"status":"attention"}))?["total"], 1);
         assert_eq!(before["statusCounts"]["pendingReview"], 0);
         let body = json!({"runId":"r2","reportId":"c2","expectedVersion":1,
             "expectedRevision":0,"completed":true});
@@ -706,9 +725,11 @@ mod tests {
         assert_eq!(after["total"], 1);
         assert_eq!(after["items"][0]["runId"], "r2");
         assert_eq!(after["statusCounts"]["approval"], 0);
+        assert_eq!(after["statusCounts"]["attention"], 1);
         assert_eq!(after["statusCounts"]["succeeded"], 0);
         crate::commands::completion(&mut db, "review", "b", &body)?;
         assert_eq!(list(&db, &completed)?["total"], 1);
+        assert_eq!(list(&db, &completed)?["statusCounts"]["attention"], 0);
         Ok(())
     }
 

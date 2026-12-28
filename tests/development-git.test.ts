@@ -15,6 +15,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { Development } from '../apps/server/development.ts';
+import { promptFor } from '../apps/server/analysisPolicy.ts';
+import { writingGuidance } from '../apps/server/writingGuidance.ts';
 import { readSources } from '../apps/server/inventory-files.ts';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -66,6 +68,24 @@ const helperTest = {
   ].join('\n'),
 };
 const cases = [{ name: '합계', expression: 'load("소스/합계.ts").sum(2,3)===5' }];
+test('분석과 개발은 역할별로 같은 글쓰기 지침을 한 번만 적용하고 원본 자료를 보존한다', (t) => {
+  const { root, dir } = fixture(t);
+  const sources = readSources(root, paths);
+  const dev = new Development(root, dir, paths, sources);
+  const context = { instruction: '수치와 검증 범위를 표로 정리해 주세요.' };
+  const roles = { lead: /분담 근거/, analyst: /서문 없이 본문/, qa: /판정과 핵심 근거/ };
+  for (const stage of ['lead', 'analyst', 'qa'] as const) {
+    const analysis = promptFor(stage, context, stage === 'lead' ? [] : sources, ['dev']);
+    const development = dev.prompt(stage, context, ['dev']);
+    for (const prompt of [analysis, development]) {
+      assert.equal(prompt.split(writingGuidance).length, 2);
+      assert.match(prompt, roles[stage]);
+      assert.ok(prompt.includes(context.instruction));
+      assert.equal(prompt.includes(original.trim()), stage !== 'lead');
+      if (stage !== 'lead') assert.match(prompt, /citations.*quote/);
+    }
+  }
+});
 test('별도 허용한 파일만 격리 생성하고 테스트와 QA 이후 검토한 추가분만 한 번 반영한다', async (t) => {
   const { root, dir } = fixture(t);
   const dev = new Development(root, dir, paths, readSources(root, paths), true, ['소스']);

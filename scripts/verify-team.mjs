@@ -9,6 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { checkCodex, runCodex } from '../apps/server/codex.ts';
 import { Store } from '../apps/server/store.ts';
+import { goalInstruction } from '../packages/contracts/goal.ts';
 
 const qa = process.env.OMDC_QA_DIR;
 if (!qa || process.argv[2] !== '--live-codex')
@@ -92,7 +93,7 @@ try {
     members: {},
     project: { ...ai.project, sources: files, enabled: true, turnBudget: turns },
   });
-  const { postId, runId } = store.create(randomUUID(), {
+  const task = {
     projectId,
     boardId,
     title: '청구 금액과 원화 표시 개선',
@@ -103,7 +104,44 @@ try {
     restrictions: '함수명과 모듈 구성을 유지하세요. 원본 반영과 외부 푸시 금지.',
     mode: 'development',
     live: { auto: true, turns, version, projectVersion: current().version },
-  });
+  };
+  function goalRound() {
+    const { postId } = store.create(randomUUID(), {
+      projectId,
+      boardId,
+      title: task.title,
+      instruction: '모의 접수 · 다음 회차에서 가격 규칙 검증',
+      mode: 'analysis',
+    });
+    let ticks = 0;
+    while (store.tick()) assert.ok(++ticks < 200);
+    const initial = store.detail(postId);
+    store.goal(randomUUID(), postId, {
+      action: 'start',
+      runId: initial.runId,
+      expectedVersion: initial.version,
+      objective: task.title,
+      criteria: [
+        'price.js에서 due(-2)는 0이고 due(7)은 7이다.',
+        'label.js에서 priceLabel(8)은 "8원"이다.',
+      ],
+      budget: 1,
+    });
+    const post = store.detail(postId);
+    return store.followUp(randomUUID(), postId, {
+      expectedVersion: post.version,
+      expectedRound: post.round,
+      reportId: post.comments.at(-1).id,
+      instruction: goalInstruction(post.goal) + '\n' + task.instruction,
+      mode: task.mode,
+      workflow: 'development',
+      live: task.live,
+      criteria: task.criteria,
+      restrictions: task.restrictions,
+    });
+  }
+  const withGoal = process.argv[3] === '--with-goal';
+  const { postId, runId } = withGoal ? goalRound() : store.create(randomUUID(), task);
   const deadline = Date.now() + 480000;
   let seen = 0;
   while (true) {
@@ -136,7 +174,21 @@ try {
       assert.ok(routes.size >= 3);
       assert.equal(store.list({ projectId }).total, 1);
       assert.equal(store.detail(postId).boardId, boardId);
-      assert.equal(store.detail(postId).comments.filter((c) => c.kind === 'report').length, 1);
+      assert.equal(
+        store.detail(postId).comments.filter((c) => c.kind === 'report' && c.runId === runId)
+          .length,
+        1,
+      );
+      if (withGoal) {
+        const post = store.detail(postId);
+        assert.equal(post.completedAt, null);
+        assert.equal(post.approvalPending, true);
+        assert.equal(post.goal.id, report.goalReview?.id);
+        const verdicts = report.goalReview.checks.map((c) => c.verdict);
+        console.log('QA', verdicts);
+        assert.deepEqual(verdicts, ['verified', 'verified']);
+        assert.ok(report.goalReview.checks.every((check) => check.source));
+      }
       assert.equal(delivery.applied, false);
       assert.ok(files.every((file) => delivery.diff.includes(file)));
       assert.equal(git('rev-parse', 'HEAD'), original);

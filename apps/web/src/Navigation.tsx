@@ -6,6 +6,8 @@ import {
   ArrowUp,
   Bell,
   ClipboardList,
+  ListChecks,
+  Target,
   FileCheck2,
   RotateCcw,
   CheckCircle2,
@@ -49,6 +51,8 @@ import { tabs, visibleStatuses, type TaskTab } from './inboxModel';
 
 export const filters = [
   { id: 'all', title: '전체 업무', Icon: LayoutList },
+  { id: 'attention', title: '대표 확인', Icon: ListChecks },
+  { id: 'goals', title: '목표 추적', Icon: Target },
   { id: 'unread', title: '새 보고', Icon: Bell },
   { id: 'running', title: '진행 중', Icon: CircleDashed },
   { id: 'approval', title: '승인 대기', Icon: FileCheck2 },
@@ -440,22 +444,24 @@ export function Navigation({
           <X size={18} />
         </button>
       </div>
-      {filters.map(({ id, title, Icon }) => (
-        <button
-          className="folder-filter"
-          key={id}
-          aria-current={
-            !view.project && !view.board && (view.status || 'all') === id ? 'page' : undefined
-          }
-          onClick={() => go({ status: id })}
-        >
-          <Icon size={17} />
-          {title}
-          <span className={id === 'unread' && counts?.unread ? 'badge' : ''}>
-            {counts?.[id] ?? '–'}
-          </span>
-        </button>
-      ))}
+      {filters
+        .filter(({ id }) => id !== 'goals' || counts?.goals || view.status === 'goals')
+        .map(({ id, title, Icon }) => (
+          <button
+            className="folder-filter"
+            key={id}
+            aria-current={
+              !view.project && !view.board && (view.status || 'all') === id ? 'page' : undefined
+            }
+            onClick={() => go({ status: id })}
+          >
+            <Icon size={17} />
+            {title}
+            <span className={id === 'unread' && counts?.unread ? 'badge' : ''}>
+              {counts?.[id] ?? '–'}
+            </span>
+          </button>
+        ))}
       <div className="tree-separator" />
       <section className="nav-favorites" aria-label="즐겨찾기">
         <div className="nav-caption">

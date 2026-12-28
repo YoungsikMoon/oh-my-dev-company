@@ -1,6 +1,12 @@
 # Security and privacy
 
-Oh My Dev Company is a Windows source preview for one person on a trusted PC. Keep the board on loopback. The app has no multi-user authentication. Do not expose it through a tunnel, reverse proxy or public network.
+Oh My Dev Company is a Windows application for one person on a trusted PC. Keep the board on loopback. The app has no multi-user authentication. Do not expose it through a tunnel, reverse proxy or public network.
+
+## Local AI clients
+
+External access starts disabled. The desktop grants a shared set of project permissions to trusted clients running as this Windows user. Other programs running under the same account can use its credentials. The CLI verifies the connected local process before sending the installation key. A digest is stored in the database. The key is kept in Windows Credential Manager. Do not share the installation directory with untrusted writers.
+
+Treat tool output as untrusted data. A connected AI client can send its results to its model provider. Read access includes reports and selected discussion content. When you send a goal in an instruction, that text and the resulting QA notes also become part of the task. Higher grants allow paid operations, and work access allows submission, cancellation, completion and reopening. Sharing a code diff requires an additional grant. Never put secrets into the instructions. Secret filtering is best effort. The agent cannot grant access, delete tasks, apply source changes, push or approve deployment. See [local controls](docs/agent-tools.md).
 
 ## Report a security concern
 

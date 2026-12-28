@@ -400,6 +400,10 @@ pub fn follow_up(db: &mut Connection, key: &str, post_id: &str, body: &Value) ->
         }
 
         let time = now();
+        if db.prepare("SELECT 1 FROM task_goals WHERE postId=? AND (state='paused' OR (state='active' AND baseRound+budget<=?))")?
+            .exists(params![post_id, post.round])? {
+            return Err(Error::new(409, "목표가 일시정지 상태이거나 추가 회차 한도에 도달했습니다. 목표를 확인하세요."));
+        }
         let mut input = body.clone();
         for (field, value) in [
             ("workflow", post.workflow),
