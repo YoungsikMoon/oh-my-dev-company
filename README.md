@@ -2,23 +2,25 @@
 
 [한국어 안내](README.ko.md) · [Download for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest) · [Screenshots](docs/tour.md) · Korean interface · [MIT](LICENSE)
 
-**Plan a feature with an AI technical director, review the team's work and decide when it's done.**
+**Describe a task once. The AI technical director divides the work, and you decide when it's done.**
 
 Oh My Dev Company (OMDC) is a Windows app for one person working with an AI development team. Discuss a task in one conversation. Once you confirm the plan, developers work in an isolated Git repository and a reviewer checks their results. You control changes to the original project and pushes to GitHub.
 
-> “Copy a survey without the responses. If I cancel halfway through, the list should stay the same.”
+> “Check that copying a survey keeps the questions and answer choices but leaves out responses and participant details.”
 
-[![A follow-up in the survey task with the AI director’s reply and a saved report update](docs/images/director-chat.jpg)](docs/tour.md)
+[![The director corrects a file assignment before operations and backend reviewers work in parallel and send their findings to QA](docs/images/workflow.jpg)](docs/tour.md)
 
-**Project → Domain → Channel.** In this example, the developer works in **Team Portal → Surveys → Feature development**. The QA reviewer opens the same task from **Quality → Feature verification**. After the report arrives, you can share what you tested, review the director’s update and mark the task complete. The screenshot uses a fictional project and simulated replies.
+**Project → Domain → Channel.** This read-only review starts in **Team Portal → Surveys → Static analysis**. The operations specialist checks for excluded data and the backend developer checks what gets copied. An independent QA reviewer compares their findings. The project and replies are simulated.
 
-[Browse the workspace](docs/images/domain-workspace.jpg) · [Follow the handoffs](docs/images/workflow.jpg) · [Compare report versions](docs/images/report-v2.jpg) · [GitHub and Actions](#optional-github-delivery)
+**New in v0.6.0-alpha.5** · During automatic assignment, the director can correct a missing review file or conflicting edit assignments once within the same round and call limit. You can keep your original instructions.
+
+[Browse the workspace](docs/images/domain-workspace.jpg) · [Inspect the correction](docs/images/workflow-detail.jpg) · [Chat with the director](docs/images/director-chat.jpg) · [Compare report versions](docs/images/report-v2.jpg) · [GitHub and Actions](#optional-github-delivery)
 
 [Set up domains and channels](#how-it-works) · [Try the demo](#try-the-demo) · [Use a real project](#use-a-real-project) · [Privacy](SECURITY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Run on Windows
 
-1. Open [v0.6.0-alpha.4](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.6.0-alpha.4) and download **OMDC-0.6.0-alpha.4-windows-x64.zip** under **Assets**. Check it against the matching `.sha256` file. The executable is unsigned and Windows may display a warning.
+1. Open [v0.6.0-alpha.5](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.6.0-alpha.5) and download **OMDC-0.6.0-alpha.5-windows-x64.zip** under **Assets**. Check it against the matching `.sha256` file. The executable is unsigned and Windows may display a warning.
 2. Extract the **entire ZIP** to a new local folder and double-click **omdc.exe**. Keep its companion files together. The ZIP includes Node.js. You need [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), Git for development and a compatible Microsoft Store Codex app for live AI work.
 3. For a simulated workspace without sign-in, run `.\omdc.exe --demo` from that folder. [See the demo screens](docs/tour.md).
 
@@ -33,7 +35,11 @@ Select the version beside the app name for release notes, **업데이트 확인*
 3. **Describe the outcome.** In **새 업무 지시**, discuss the request, review the suggested title, channel, permissions and materials, then start the task. The director can assign independent parts to different channels in the same project and pass results to reviewers.
 4. **Follow the work.** Open **업무 흐름** (workflow). Select a node to see who handled a step, its domain and channel, what it depended on and what the team verified. Replay the recorded work to follow a review or a revision.
 
-[![A simulated task in the workflow view with employee assignments and review steps](docs/images/workflow.jpg)](docs/tour.md)
+**File assignment checks.** Several people can read the same file. Only one developer can edit it. If OMDC rejects a file assignment, select **업무 배정** to see why and **파일 배정 보완** to inspect the director's revised plan. OMDC checks that plan against the original sharing settings and permissions before anyone starts work.
+
+The correction uses one extra Codex call. The survey example takes five calls in total for the initial assignment, the correction, two parallel reviews and independent QA. If the call limit is too low or the revised plan fails validation, OMDC stops before the team starts and reports the reason.
+
+[![Details of the missing file assignment and the director's correction](docs/images/workflow-detail.jpg)](docs/tour.md)
 
 To reorganize a project, drag a channel into another domain or choose **⋯ → 채널 이동** (move channel). Tasks and their conversations, attachments and reports move together. With **AI 추천으로 구성하기**, review the materials before sending them to OpenAI, then edit and apply the suggestions you want.
 
@@ -42,6 +48,10 @@ Permitted work can use domain guidance, role and skill preferences and up to thr
 ### Continue the conversation after a report
 
 With AI chat enabled for the project, type your question in **대화**. The director uses the task history and reports to answer. Ask for a prompt to turn a discussion into an editable draft. Starting a new round requires your confirmation.
+
+The chat and report screenshots below show a separate survey development task in v0.6.0-alpha.4.
+
+[![A follow-up in the survey task with the AI director’s reply and a saved report update](docs/images/director-chat.jpg)](docs/tour.md)
 
 1. **Share a result.** Try “I tested cancelling a copy. The list stayed the same. Please update the report.” For a private comment you previously saved, select **기술이사에게 전달** (send to the director) on that comment.
 2. **Review the proposed update.** Choose **최종 보고 보완** (supplement report). Check what you supplied and what the team verified. Save it as v2 to keep the original and the evidence together.

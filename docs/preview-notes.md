@@ -1,41 +1,39 @@
-# Oh My Dev Company v0.6.0-alpha.4
+# Oh My Dev Company v0.6.0-alpha.5
 
 **Windows x64 · 한국어 화면 · MIT**
 
-[English](#english) · [설치 방법](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.4/README.ko.md#windows에서-실행하기) · [화면 둘러보기](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.4/docs/tour.md) · [변경 이력](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.4/CHANGELOG.md)
+[English](#english) · [설치 방법](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.5/README.ko.md#windows에서-실행하기) · [화면 둘러보기](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.5/docs/tour.md) · [변경 이력](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.5/CHANGELOG.md)
 
 ## 한국어
 
-**최종 보고를 받은 뒤에도 같은 대화에서 질문하고 결과를 추가할 수 있습니다.** 이번 공개판에는 v0.6.0-alpha.2 이후의 업무 검토와 기술이사 대화 개선이 함께 들어 있습니다.
+**자동 배정 중 검토할 파일이 빠지면 AI 기술이사가 배정을 다시 검토합니다.** v0.6.0-alpha.5부터 같은 회차 안에서 한 번 보완할 수 있습니다.
 
-### 달라진 점
+- **검토와 수정 구분** — 여러 담당자가 같은 파일을 읽을 수 있습니다. 한 파일의 수정은 한 명에게만 맡깁니다.
+- **자동 보완** — 검토 파일을 빠뜨리거나 한 파일을 두 명에게 수정하도록 배정하면 기술이사가 기존 공유 범위 안에서 계획을 다시 세웁니다. OMDC가 새 배정안을 검증한 뒤 담당자들이 작업을 시작합니다.
+- **호출 한도와 독립 검토 유지** — 보완에는 Codex 호출 1회가 추가됩니다. 담당자와 독립 QA에 필요한 호출 횟수를 확보할 수 없거나 새 배정안도 검증에 실패하면 작업을 시작하기 전에 멈추고 이유를 알립니다.
+- **보완 이력 확인** — **업무 흐름**에서 **업무 배정**과 **파일 배정 보완**을 각각 열어 처음 배정이 거절된 이유와 수정 결과를 확인하세요.
 
-- **기술이사와 대화하기** — 프로젝트에서 기술이사 대화를 켜면 Enter로 질문하거나 결과를 공유할 수 있습니다. 이전 대화와 보고를 참고해 답하며, “프롬프트 주세요”라고 하면 검토하고 수정할 수 있는 지시문을 제안합니다. 실제 업무는 확인 후 시작합니다.
-- **응답 확인하기** — 메시지를 먼저 저장하고 답변이 작성되는 과정을 보여 줍니다. 다른 업무를 보다가 돌아와도 상태를 확인할 수 있습니다. 응답을 중단하거나 실패한 요청을 직접 다시 시도할 수 있습니다.
-- **댓글 선택해서 공유하기** — 이 PC에만 기록하려면 **전송 옵션 → 댓글로만 남기기**를 사용하세요. 이전 댓글은 자동 전송하지 않습니다. **기술이사에게 전달**로 선택한 본문을 공유할 수 있으며 기존 첨부 이미지는 제외됩니다.
-- **보고서에 근거 추가하기** — 직접 확인한 결과를 알려 주고 **최종 보고 보완**을 누르세요. 보완안을 검토한 뒤 v2로 저장하면 이전 보고와 변경 근거가 남습니다.
-- **업무 완료 결정하기** — 필요한 승인과 검사가 끝나면 보고가 **검토 대기**에 나타납니다. 대표가 **업무 완료**를 누르면 완료 목록으로 이동합니다. 완료 후에도 질문할 수 있고 **완료 취소**로 다시 검토할 수 있습니다.
-
-[가상 설문 프로젝트의 기술이사 답변](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.4/docs/images/director-chat.jpg) · [보완된 보고서 v2](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.4/docs/images/report-v2.jpg)
+[설문 복사 안전성 검토 예시](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.5/docs/images/workflow.jpg)에서는 운영 담당자에게 검토할 파일이 빠졌습니다. [배정을 보완한 뒤](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.5/docs/images/workflow-detail.jpg) 두 담당자가 같은 `survey.ts`에서 문항과 보기가 복사되는지, 응답과 참여자 정보는 빠지는지 나누어 검토합니다. 독립 QA가 두 결과를 대조합니다.
 
 ### 설치와 업데이트
 
-1. 기존 앱을 닫고 ZIP 버전의 데이터 폴더 `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`를 백업하세요. 기존에 보고만 받은 업무는 **검토 대기**에서 확인하세요.
-2. **Assets**에서 **OMDC-0.6.0-alpha.4-windows-x64.zip**과 `.sha256`을 받고 체크섬을 확인하세요. ZIP 전체를 새 폴더에 풀고 **omdc.exe**를 실행하세요. 코드 서명이 없어 Windows 경고가 표시될 수 있습니다.
-3. 로그인 없이 체험하려면 압축을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. 실제 AI 대화는 지원되는 Codex 앱과 로그인이 필요하며 메시지와 관련 업무 맥락을 OpenAI에 보냅니다. 재시도를 포함해 계정 사용량이 발생할 수 있습니다. [전송 정보와 권한](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.4/SECURITY.md#know-what-leaves-the-pc)
+1. ZIP 버전을 사용 중이라면 기존 앱을 닫고 데이터 폴더 `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`를 백업하세요.
+2. **Assets**에서 **OMDC-0.6.0-alpha.5-windows-x64.zip**과 함께 제공하는 `.sha256` 파일을 받고 체크섬을 확인하세요. ZIP 전체를 새 폴더에 풀고 **omdc.exe**를 실행하세요. 코드 서명이 없어 Windows 경고가 표시될 수 있습니다.
+3. 로그인 없이 체험하려면 압축을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. 실제 AI 업무는 지원되는 Codex 앱과 로그인, 프로젝트별 허용이 필요합니다. 업무 내용과 허용한 자료를 OpenAI에 전송하며 자동 보완을 포함해 계정 사용량이 발생할 수 있습니다. [전송 정보와 권한](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.5/SECURITY.md#know-what-leaves-the-pc)
 
 ## English
 
-**Keep the conversation going after a final report.** This Windows x64 release combines the review and chat changes since v0.6.0-alpha.2. The interface is in Korean.
+**The AI technical director can correct an automatic file assignment once in the same round.** Starting in v0.6.0-alpha.5, a missing review file or a conflicting edit assignment can be resolved without submitting the task again. The Windows interface is in Korean.
 
-- **Talk to the director.** Enable AI conversation for a project and press Enter to ask about earlier work. Ask for a prompt to turn the discussion into an editable task draft. You decide when to start it.
-- **Follow the reply.** OMDC saves the message first and shows progress as the director responds. Switch tasks, return to the conversation, cancel a reply or retry a failed request.
-- **Choose which notes to share.** Use **전송 옵션 → 댓글로만 남기기** to keep a comment local. Existing notes stay private. Choose **기술이사에게 전달** to share one note's text without its previous attachments.
-- **Keep the evidence.** Share results you verified yourself, select **최종 보고 보완** and review the proposal. Saving v2 preserves the original report alongside the new evidence.
-- **Close tasks yourself.** After required approvals and checks, reports await your decision in **검토 대기**. Choose **업무 완료** to finish or **완료 취소** to reopen. You can still ask questions after closing the task.
+- **Assign files by role.** Multiple reviewers can read the same file. Only one developer can edit it.
+- **Check the revised plan.** The director works within the original sharing permissions. OMDC validates the revised assignments before the team starts.
+- **Preserve independent QA.** The correction uses one extra Codex call. If the remaining calls cannot cover the work and independent QA, or if validation fails again, OMDC stops before work begins and explains why.
+- **Inspect both attempts.** Open **업무 흐름** (workflow), then select **업무 배정** (initial assignment) and **파일 배정 보완** (correction) to compare the issue and its resolution.
+
+In the [survey review example](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.5/docs/images/workflow.jpg), the operations specialist initially has no file to review. After the [director corrects the assignment](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.5/docs/images/workflow-detail.jpg), operations and backend specialists read the same `survey.ts` file to check what the copy includes and excludes. An independent QA reviewer compares their findings.
 
 ### Install or upgrade
 
-1. Close the previous app. If upgrading a ZIP installation, back up `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. Look for previously reported tasks under **검토 대기**.
-2. Download **OMDC-0.6.0-alpha.4-windows-x64.zip** and the matching `.sha256` file from **Assets**. Verify the checksum, extract the entire ZIP to a new folder and run **omdc.exe**. The executable is unsigned and Windows may display a warning.
-3. Run `.\omdc.exe --demo` from the extracted folder to try a sample without signing in. Live conversations require a supported Codex installation and sign-in. Messages and relevant task context go to OpenAI. Requests and retries can count toward account usage. [Review data sharing](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.4/SECURITY.md#know-what-leaves-the-pc).
+1. If upgrading a ZIP installation, close OMDC and back up `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`.
+2. Download **OMDC-0.6.0-alpha.5-windows-x64.zip** and its matching `.sha256` file from **Assets**. Verify the checksum, extract the entire ZIP to a new folder and run **omdc.exe**. The executable is unsigned and Windows may display a warning.
+3. Run `.\omdc.exe --demo` from the extracted folder to try a sample without signing in. Live AI tasks require a supported Codex app, sign-in and project permissions. Task details and approved materials go to OpenAI. Requests, including automatic corrections, can count toward account usage. [Review data sharing](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.6.0-alpha.5/SECURITY.md#know-what-leaves-the-pc).

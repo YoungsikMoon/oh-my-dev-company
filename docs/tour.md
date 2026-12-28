@@ -2,11 +2,11 @@
 
 [한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
 
-한 번 지시한 **설문 복사 기능**이 개발과 검증을 거쳐 어떻게 대표의 확인까지 이어지는지 살펴보세요. [기술이사와 대화](#5-직접-확인한-결과를-대화에-남깁니다)와 [최종 보고 보완](#6-보고서를-보완하고-완료를-결정합니다)으로 바로 이동할 수 있습니다. 이미지를 누르면 원래 크기로 열립니다.
+설문 복사를 예로 들어 [파일 배정 보완](#2-파일-배정이-바뀐-지점을-찾습니다), [기술이사와 대화](#5-직접-확인한-결과를-대화에-남깁니다), [최종 보고 보완](#6-보고서를-보완하고-완료를-결정합니다)을 살펴보세요. 이미지를 누르면 원래 크기로 열립니다.
 
-> v0.6.0-alpha.4 화면을 격리된 환경에서 촬영했습니다. **팀 포털**의 업무 5건, 채널 간 이관 기록과 기술이사 답변은 가상 예시입니다. 실제 Codex 호출, 소스 변경, GitHub 푸시는 없었습니다. 앱의 기본 데모는 [주문 관리 예시](images/board-before.jpg)로 시작합니다. 실제 AI 대화에는 로그인과 프로젝트별 대화 허용이 필요합니다.
+> **업무 흐름**과 **파일 배정 보완** 상세, **앱 정보**는 v0.6.0-alpha.5에서 촬영했습니다. 대표실과 대화, 보고서 등 기존 팀 포털 화면은 v0.6.0-alpha.4에서 촬영했습니다. 모두 가상 예시입니다. 앱의 기본 데모는 [주문 관리 예시](images/board-before.jpg)로 시작합니다. 실제 AI 대화에는 로그인과 프로젝트별 대화 허용이 필요합니다.
 >
-> The Korean interface below uses a fictional team and simulated replies. Follow the same survey task from development through QA, then see how the owner adds test results and reviews the updated report. The offline demo opens a separate sample project.
+> These Korean screenshots use a fictional team. The workflow, assignment details and app information show v0.6.0-alpha.5. The remaining Team Portal screens show v0.6.0-alpha.4. Sections 2–3 show a separate read-only survey review. The offline demo opens a different sample project.
 
 ## 1. 설문을 복사하는 업무를 찾습니다
 
@@ -16,21 +16,23 @@
 
 [![팀 포털의 설문 복사 업무와 AI 직원의 대화 · Survey feature and team conversation](images/domain-workspace.jpg)](images/domain-workspace.jpg)
 
-## 2. 설계와 개발이 합류하는 지점을 확인합니다
+## 2. 파일 배정이 바뀐 지점을 찾습니다
 
-**업무 흐름 → 전체 화면 보기**를 엽니다. 기술이사가 업무를 배정한 뒤 요구 사항 설계와 기능 변경안 작성이 나란히 진행됩니다. 두 작업은 **품질 관리 → 기능 검증**에서 합류합니다. 보라색 화살표는 채널이 달라지는 지점을 보여 줍니다.
+이번에는 **팀 포털 → 설문 → 정적 분석**에서 별도로 지시한 **설문 복사 안전성 검토**입니다. **업무 흐름**을 보면 처음에는 운영 담당자가 읽을 파일이 빠졌습니다. 기술이사가 같은 회차에서 배정을 바로잡은 뒤 두 담당자의 검토가 나란히 진행됩니다.
 
-[![설문과 품질 관리 사이의 업무 배정, 병렬 작업, 보완과 재검토 · Parallel work and handoffs](images/workflow.jpg)](images/workflow.jpg)
+[![기술이사의 파일 배정 보완과 운영·백엔드 검토, 독립 QA · Corrected assignments and parallel reviews](images/workflow.jpg)](images/workflow.jpg)
 
-## 3. 보완이 필요했던 이유를 살펴봅니다
+## 3. 기술이사가 어떻게 다시 배정했는지 확인합니다
 
-주황색 **기능 검증**을 누르면 오른쪽에 상세 정보가 열립니다. 복사를 중간에 취소할 때 이전 상태를 유지하는 절차가 빠져 있었습니다. **선행 작업**에서 설계와 변경안을 확인하고 **다음 작업**에서 개발자의 보완 내용을 살펴보세요. 재검토가 끝난 뒤 기술이사가 최초 지시 위치에 보고합니다.
+**파일 배정 보완**을 누르면 오른쪽에 사유와 결과가 열립니다. 운영 담당자는 응답과 참여자 정보가 제외되는지, 백엔드 개발자는 문항과 보기가 복사되는지 같은 `survey.ts`에서 확인합니다. 독립 QA가 두 결과를 대조합니다.
 
-[![기능 검증의 보완 사유와 이전 및 다음 담당자 · Review details and linked work](images/workflow-detail.jpg)](images/workflow-detail.jpg)
+[![누락된 검토 자료와 보완 후 업무 분담 · Why the director revised the file assignment](images/workflow-detail.jpg)](images/workflow-detail.jpg)
+
+자동 배정에서 이 보완은 기존 공유 범위와 호출 한도 안에서 한 번만 가능합니다. 담당자와 독립 QA가 검토할 호출 횟수를 확보하지 못하거나 새 배정안도 검증에 실패하면 작업을 시작하기 전에 멈추고 사유를 알립니다.
 
 ## 4. 검토 채널에서 같은 업무를 엽니다
 
-**품질 관리 → 기능 검증**에는 **협업 · 최초 지시** 표시가 붙은 업무가 한 건 있습니다. 여기서도 같은 **설문 복사 기능 #5**가 열립니다. 두 채널에서 대화와 보고를 공유하며 전체 업무 수는 5건으로 유지됩니다.
+1단계의 개발 업무로 돌아갑니다. **품질 관리 → 기능 검증**에는 **협업 · 최초 지시** 표시가 붙은 업무가 한 건 있습니다. 여기서도 같은 **설문 복사 기능 #5**가 열립니다. 두 채널에서 대화와 보고를 공유하며 전체 업무 수는 5건으로 유지됩니다.
 
 [![품질 관리 채널에서 연 설문 복사 업무와 최초 지시 위치 · The same task from the QA channel](images/domain-handoff.jpg)](images/domain-handoff.jpg)
 
