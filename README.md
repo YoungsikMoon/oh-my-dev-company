@@ -111,9 +111,12 @@ Describe the outcome in **새 업무 지시**. The director can ask about import
 
 ### Conversation and follow-ups
 
-Enter sends a message. Shift+Enter adds a line break. Local comments are the default. Choose **기술이사 대화 켜기** to let the AI director answer questions and propose work. After a report, **후속 작업 프롬프트** creates an editable draft. Both functions send your message and selected context from the task's instructions, conversation, reports and rules to OpenAI.
+Choose **기술이사 대화 켜기** to enable AI chat for a project. Enter sends a message and Shift+Enter adds a line break. Ask questions, discuss changes, or ask for a prompt. **후속 작업 프롬프트** also creates an editable draft. Chat and drafts can send the project name, your text, relevant instructions, messages, reports, file names and verification summaries to OpenAI.
 
-- **Before sending**, use **댓글로만 남기기** to save a local comment excluded from AI context. **After an AI response**, **새 작업 없이 댓글로 저장** saves your text without starting another round. The original AI request has already been sent.
+- **전송 옵션 → 댓글로만 남기기** saves a private note. Use **기술이사에게 전달** on a specific note to share its text for one request. Previous attachments stay local.
+- OMDC saves your question before waiting for the reply. Switching tasks keeps the request running. Check the saved status after a restart. **다시 시도** requests another answer and can incur additional usage.
+- Choose **작업 검토** to review a follow-up. For a separate goal, **새 업무로 의논** opens the proposal as a new planning draft without launching it.
+- Share results after the final report and choose **최종 보고 보완** on the proposed update. Review the evidence before saving. The original report and each accepted addition remain available under **최종 보고**. Chat and report updates preserve your decision to complete a task.
 - Paste, drop or pick up to six JPG, PNG or WebP images, 15 MB each. Confirm sharing separately for each AI request. Saved images stay with their message on this PC. Later requests and runs do not automatically receive them.
 - A follow-up starts only after you confirm the proposed instruction and scope. **Starting a new round makes the previous round's unapplied candidate ineligible for approval.** Apply it first if you want the next round to build on that work.
 
