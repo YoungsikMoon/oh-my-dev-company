@@ -17,7 +17,7 @@ uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 tempfile = "3"
 toml_edit = { version = "=0.25.21", default-features = false, features = ["parse"] }
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Security_Credentials", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock",
     "Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security_Authorization",
     "Win32_Security_Isolation", "Win32_System_JobObjects", "Win32_System_Threading",
