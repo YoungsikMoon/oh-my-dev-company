@@ -10,13 +10,18 @@ if (process.platform !== 'win32' || process.arch !== 'x64')
 const flags = env.CARGO_ENCODED_RUSTFLAGS
   ? env.CARGO_ENCODED_RUSTFLAGS.split('\x1f')
   : (env.RUSTFLAGS ?? '').split(/\s+/).filter(Boolean);
-// Paths otherwise appear in panic messages and the distributed executable.
+// A shared toolchain or Cargo registry can live outside both the checkout
+// and the user profile. Keep those machine-specific paths out of panic text.
 for (const [source, destination] of [
   [homedir(), '/build/user'],
   [resolve(root), '/build/omdc'],
+  [env.CARGO_HOME, '/build/cargo'],
+  [env.RUSTUP_HOME, '/build/rustup'],
 ]) {
-  flags.push('--remap-path-prefix=' + source + '=' + destination);
-  flags.push('--remap-path-prefix=' + source.replaceAll('\\', '/') + '=' + destination);
+  if (!source) continue;
+  const path = resolve(root, source);
+  flags.push('--remap-path-prefix=' + path + '=' + destination);
+  flags.push('--remap-path-prefix=' + path.replaceAll('\\', '/') + '=' + destination);
 }
 const options = {
   cwd: root,

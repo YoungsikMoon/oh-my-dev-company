@@ -17,7 +17,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { productVersion } from '../packages/contracts/product.ts';
-import { root } from './native-tools.mjs';
+import { env, root } from './native-tools.mjs';
 
 const qa = process.env.OMDC_QA_DIR;
 const base = realpathSync.native(process.cwd());
@@ -51,8 +51,12 @@ for (const file of ['omdc.exe', 'omdc-check.exe', 'WebView2Loader.dll']) {
     homedir(),
     dirname(resolve(root)),
     process.env.USERPROFILE,
+    env.CARGO_HOME,
+    env.RUSTUP_HOME,
   ]) {
-    for (const p of [prefix, prefix.replaceAll('\\', '/')]) {
+    if (!prefix) continue;
+    const path = resolve(root, prefix);
+    for (const p of [path, path.replaceAll('\\', '/')]) {
       for (const encoding of ['utf8', 'utf16le'])
         assert.ok(
           !binary.includes(Buffer.from(p, encoding)),
