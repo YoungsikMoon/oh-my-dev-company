@@ -150,6 +150,7 @@ async function fixture(t: TestContext, ready = true) {
   return {
     calls,
     plan,
+    post,
     store,
     postId,
     runId,
@@ -163,6 +164,290 @@ async function fixture(t: TestContext, ready = true) {
     responses,
   };
 }
+
+test('연결이 끊겨도 공유에 동의한 메시지를 보존하고 연결 복구 후 원문으로 재시도한다', async (t) => {
+  const { toggle, connect, postId, detail, send, plan, request, calls } = await fixture(t, false);
+  const before = detail();
+  await send(request({ durable: true }), 409);
+  assert.deepEqual(detail(), before);
+  await toggle(true);
+  const input = request({ durable: true, text: '지금 답장할 수 있나요?' });
+  await send(input, 409);
+  const failed = detail().directorMessages!.at(-1)!;
+  assert.equal(failed.state, 'failed');
+  assert.match(failed.error, /로그인/);
+  assert.equal(calls.length, 0);
+  await connect();
+  plan('answer', '네, 연결되었습니다.');
+  const result = await send(request({ durable: true, retryCommentId: failed.commentId, text: '' }));
+  assert.equal(result.commentId, failed.commentId);
+  assert.equal(result.postId, postId);
+  assert.equal(detail().comments.length, before.comments.length + 2);
+  assert.equal(calls.length, 1);
+});
+
+test('전송된 대화를 먼저 저장하고 안전한 미리보기와 답변을 같은 요청에 연결한다', async (t) => {
+  const { calls, responses, detail, send, request, postId, runId } = await fixture(t);
+  const before = detail(),
+    key = randomUUID();
+  const input = request({ durable: true, text: '수고했어. 확인했어.' });
+  const output = JSON.stringify({
+    kind: 'answer',
+    text: '감사합니다. 추가 확인이 필요하면 알려주세요.',
+    mode: 'analysis',
+    workflow: 'general',
+  });
+  responses.push(async ({ onDelta, schema }) => {
+    assert.ok(onDelta);
+    assert.doesNotMatch(JSON.stringify(schema), /"comment"/);
+    const received = detail();
+    assert.equal(received.comments.at(-1)?.body, input.text);
+    const progress = received.directorMessages!.at(-1)!;
+    assert.equal(progress.state, 'reading');
+    assert.equal(progress.requestKey, key);
+    assert.equal(progress.commentId, received.comments.at(-1)?.id);
+    assert.equal(progress.answerId, null);
+    onDelta(output);
+    const streaming = detail().directorMessages!.at(-1)!;
+    assert.equal(streaming.state, 'writing');
+    assert.equal(streaming.preview, JSON.parse(output).text);
+    assert.equal(detail().comments.length, before.comments.length + 1);
+    return { text: output };
+  });
+  const answer = await send(input, 200, key);
+  assert.deepEqual(await send(input, 200, key), answer);
+  await send({ ...input, text: '변경된 본문' }, 409, key);
+  await send(input, 409);
+  assert.equal(calls.length, 1);
+  const p = detail(),
+    message = p.directorMessages!.at(-1)!;
+  assert.equal(p.comments.length, before.comments.length + 2);
+  assert.equal(message.state, 'completed');
+  assert.equal(message.answerId, answer.answerId);
+  assert.equal(message.commentId, answer.commentId);
+  assert.equal(message.preview, '');
+  assert.equal(p.comments.at(-1)?.parentId, answer.commentId);
+  assert.equal(answer.postId, postId);
+  assert.equal(p.runId, runId);
+  assert.equal(p.completedAt, before.completedAt);
+});
+
+test('선택한 로컬 댓글 본문만 한 번 전달하며 새 질문, 첨부, 보완 제안을 구분한다', async (t) => {
+  const { calls, store, detail, send, plan, request, postId } = await fixture(t);
+  const image = 'data:image/jpeg;base64,/9j/2Q==';
+  const upload = store.stageChatImages(postId, { images: [image] });
+  const hidden = store.comment(randomUUID(), postId, '공유하지 않을 원문');
+  const local = store.comment(
+    randomUUID(),
+    postId,
+    '실측 시간 19.2% 감소',
+    hidden.commentId,
+    upload.id,
+  );
+  const before = detail();
+  assert.equal(before.comments.at(-1)?.localOnly, true);
+  await send(request({ durable: true, text: '', shareCommentId: before.comments[0].id }), 409);
+  await send(
+    request({ durable: true, shareCommentId: local.commentId, parentId: hidden.commentId }),
+    422,
+  );
+  await send(
+    request({ durable: true, shareCommentId: local.commentId, shareImages: true, images: [image] }),
+    422,
+  );
+  const forward = request({ durable: true, shareCommentId: local.commentId, text: '' });
+  plan('supplement', '대표 제공 실측 결과가 추가되었습니다. 청구액은 미확인입니다.');
+  const result = await send(forward);
+  assert.equal(result.commentId, local.commentId);
+  assert.equal(detail().comments.length, before.comments.length + 1);
+  assert.equal(detail().directorMessages!.at(-1)?.sharedCommentId, local.commentId);
+  assert.equal(detail().addenda?.length, 0);
+  assert.equal(calls[0].images, undefined);
+  assert.match(calls[0].prompt, /19\.2%/);
+  assert.doesNotMatch(calls[0].prompt, /공유하지 않을|base64/);
+  await send(request({ durable: true, text: '', shareCommentId: local.commentId }), 409);
+  plan('answer', '직접 검증이 필요합니다.');
+  await send(request({ durable: true, parentId: result.answerId }));
+  assert.doesNotMatch(calls[1].prompt, /19\.2%|공유하지 않을/);
+  plan('answer', '실측 주체는 대표입니다.');
+  const question = await send(
+    request({ durable: true, text: '누가 확인했지?', shareCommentId: local.commentId }),
+  );
+  assert.equal(detail().comments.at(-2)?.parentId, local.commentId);
+  assert.notEqual(question.commentId, local.commentId);
+  assert.equal(detail().comments.at(-1)?.parentId, question.commentId);
+  assert.equal(detail().comments.filter((c) => c.body.includes('19.2%')).length, 1);
+  assert.match(calls[2].prompt, /19\.2%/);
+  assert.doesNotMatch(calls[2].prompt, /공유하지 않을|base64/);
+  assert.equal(calls.length, 3);
+});
+
+test('실패한 글은 맥락에서 제외하고 이미지 재동의 후 같은 원문으로 한 번만 재시도한다', async (t) => {
+  const { calls, store, postId, plan, responses, detail, send, request } = await fixture(t);
+  const image = 'data:image/jpeg;base64,/9j/2Q==';
+  const before = detail();
+  responses.push(async ({ onDelta }) => {
+    onDelta!(JSON.stringify({ kind: 'answer', text: 'password=hidden-body' }));
+    assert.equal(detail().directorMessages!.at(-1)?.preview, '');
+    throw Error('hidden-diagnostic');
+  });
+  const first = request({
+    durable: true,
+    text: '실패한 글 사용 테스트',
+    images: [image],
+    shareImages: true,
+  });
+  const key = randomUUID();
+  await send(first, 409, key);
+  await send(first, 409, key);
+  const failed = detail(),
+    row = failed.directorMessages!.at(-1)!;
+  assert.equal(failed.comments.length, before.comments.length + 1);
+  assert.equal(row.state, 'failed');
+  assert.equal(row.answerId, null);
+  assert.equal(row.preview, '');
+  assert.doesNotMatch(JSON.stringify(failed), /hidden-|base64/);
+  assert.deepEqual(store.commentImages(postId, row.commentId), [image]);
+  await send(request({ durable: true, parentId: row.commentId }), 409);
+  plan('answer', '다른 질문 답변입니다.');
+  await send(request({ durable: true }));
+  assert.doesNotMatch(calls[1].prompt, /실패한 글 사용 테스트/);
+  const retry = request({ durable: true, text: '', retryCommentId: row.commentId });
+  await send(retry, 422);
+  await send({ ...retry, images: [image], shareImages: true }, 422);
+  plan('clarify', '어떤 부분이 문제인가요?');
+  const answer = await send({ ...retry, shareImages: true });
+  assert.match(calls[2].prompt, /실패한 글 사용 테스트/);
+  assert.deepEqual(calls[2].images, [image]);
+  assert.equal(answer.commentId, row.commentId);
+  assert.equal(detail().comments.filter((c) => c.body === first.text).length, 1);
+  const current = detail().directorMessages!.find((m) => m.commentId === row.commentId)!;
+  assert.equal(current.state, 'completed');
+  assert.equal(current.kind, 'clarify');
+  assert.notEqual(current.requestKey, key);
+  await send(
+    request({ durable: true, text: '', retryCommentId: row.commentId, shareImages: true }),
+    409,
+  );
+  assert.equal(calls.length, 3);
+});
+
+test(
+  '대화가 끊겨도 서버는 답변을 보존하고 명시적 중단 후에는 뒤늦은 응답을 버린다',
+  { timeout: 12000 },
+  async (t) => {
+    const { responses, postId, detail, request, send, post, calls } = await fixture(t);
+    const controller = new AbortController();
+    const events = new EventEmitter();
+    const before = detail();
+    const started = once(events, 'started', { signal: t.signal });
+    const finish = once(events, 'finish', { signal: t.signal });
+    const output = JSON.stringify({
+      kind: 'answer',
+      text: '창을 닫아도 답변 유지',
+      mode: 'analysis',
+      workflow: 'general',
+    });
+    responses.push(async ({ signal }) => {
+      events.emit('started');
+      await finish;
+      assert.equal(signal.aborted, false);
+      return { text: output };
+    });
+    const key = randomUUID();
+    const input = request({ durable: true });
+    const pending = send(input, 200, key, controller.signal);
+    await started;
+    await send(request({ durable: true }), 409);
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    events.emit('finish');
+    while (detail().directorMessages!.at(-1)?.state === 'reading')
+      await setImmediate(undefined, { signal: t.signal });
+    assert.equal(detail().comments.at(-1)?.body, JSON.parse(output).text);
+    await send(input, 200, key);
+    const cancelStarted = once(events, 'cancel-started', { signal: t.signal });
+    responses.push(async ({ signal }) => {
+      const cancelled = once(signal, 'abort', { signal: t.signal });
+      events.emit('cancel-started');
+      await cancelled;
+      return { text: output };
+    });
+    const cancelKey = randomUUID();
+    const late = send(request({ durable: true }), 409, cancelKey);
+    await cancelStarted;
+    const current = detail().directorMessages!.at(-1)!;
+    const path = '/posts/' + postId + '/director-cancel';
+    await post(path, { requestKey: key, commentId: current.commentId }, 409);
+    await post(path, { requestKey: cancelKey, commentId: current.commentId });
+    await late;
+    assert.equal(detail().directorMessages!.at(-1)?.state, 'cancelled');
+    assert.equal(detail().comments.length, before.comments.length + 3);
+    assert.equal(calls.length, 2);
+  },
+);
+
+test('자연어 프롬프트·실행 제안은 대화로만 저장하고 완료 결정과 기존 회차를 보존한다', async (t) => {
+  const { store, postId, runId, plan, detail, send, request } = await fixture(t);
+  store.completion(randomUUID(), postId, {
+    runId,
+    reportId: detail().comments.at(-1)!.id,
+    expectedVersion: detail().version,
+    expectedRevision: 0,
+    completed: true,
+  });
+  const before = detail();
+  assert.ok(before.completedAt);
+  for (const kind of ['draft', 'follow', 'revise', 'separate'] as const) {
+    plan(kind, '이전 결과를 검토해 주세요.');
+    const result = await send(
+      request({
+        durable: true,
+        text: kind === 'draft' ? '프롬프트 주세요' : '그럼 그렇게 해주세요',
+      }),
+    );
+    assert.equal(result.kind, kind);
+    assert.equal(result.answerId, detail().comments.at(-1)?.id);
+    assert.equal(detail().directorMessages?.at(-1)?.kind, kind);
+    assert.equal(detail().completedAt, before.completedAt);
+    assert.equal(detail().round, before.round);
+    assert.equal(detail().runId, before.runId);
+  }
+  // A separate proposal stays in chat. Only a confirmed, current follow-up
+  // should leave the completed queue and produce a reviewable new round.
+  plan('draft', '취소 주문을 제외하는 조건과 합계의 회귀 검증을 진행해 주세요.');
+  const next = await send(
+    request({ durable: true, text: '앞서 논의한 회귀 검증 프롬프트 주세요.' }),
+  );
+  const approved = {
+    reportId: before.comments.find((c) => c.kind === 'report')!.id,
+    expectedVersion: before.version,
+    expectedRound: before.round,
+    expectedLastCommentId: next.answerId,
+    instruction: next.text,
+    workflow: next.workflow,
+    mode: next.mode,
+  };
+  const key = randomUUID();
+  const result = store.followUp(key, postId, approved);
+  assert.deepEqual(store.followUp(key, postId, approved), result);
+  while (store.tick()) {
+    // Use the built-in simulated employees. The conversation, DB and approvals are real.
+  }
+  const ready = detail();
+  assert.equal(ready.round, before.round + 1);
+  assert.equal(ready.completedAt, null);
+  assert.equal(store.list({ status: 'pendingReview' }).total, 1);
+  assert.equal(ready.comments.filter((c) => c.kind === 'report').length, 2);
+  store.completion(randomUUID(), postId, {
+    runId: ready.runId,
+    reportId: ready.comments.find((c) => c.runId === ready.runId && c.kind === 'report')!.id,
+    expectedVersion: ready.version,
+    expectedRevision: ready.completionRevision!,
+    completed: true,
+  });
+  assert.equal(store.list({ status: 'succeeded' }).total, 1);
+});
 
 test(
   '새 업무 의논은 응답이 끝나기 전부터 공개 문장만 보내며 등록과 중복 호출을 막는다',

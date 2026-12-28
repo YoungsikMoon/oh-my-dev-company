@@ -70,13 +70,14 @@ export function migrateWorkspace(db: DatabaseSync) {
     new URL('../../packages/contracts/task-routes.sql', import.meta.url),
     'utf8',
   );
-  const completion = readFileSync(
-    new URL('../../packages/contracts/task-completion.sql', import.meta.url),
-    'utf8',
-  );
+  const extensions = ['task-completion', 'director-messages', 'report-addenda']
+    .map((name) =>
+      readFileSync(new URL(`../../packages/contracts/${name}.sql`, import.meta.url), 'utf8'),
+    )
+    .join('\n');
   if (v === 4) {
     db.exec(routes);
-    return db.exec(completion);
+    return db.exec(extensions);
   }
   if (v === 0) migrateLegacy(db);
   else if (v !== 2 && v !== 3) throw new Error('이 앱에서 지원하지 않는 저장 형식입니다.');
@@ -88,7 +89,7 @@ export function migrateWorkspace(db: DatabaseSync) {
     readFileSync(new URL('../../packages/contracts/migrate-v4.sql', import.meta.url), 'utf8'),
   );
   db.exec(routes);
-  db.exec(completion);
+  db.exec(extensions);
   if (db.prepare('PRAGMA foreign_key_check').get())
     throw new Error('기존 채널과 업무의 연결을 확인할 수 없습니다.');
 }

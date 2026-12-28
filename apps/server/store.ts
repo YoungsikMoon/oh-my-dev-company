@@ -4,6 +4,8 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { dirname } from 'node:path';
 import { runSkill, reserveSkillRequest } from './skillRun.ts';
 import { director } from './director.ts';
+import { acceptSupplement } from './reportAddenda.ts';
+import type { DirectorMessage, ReportAddendum } from '../../packages/contracts/director.ts';
 import { taskPlan } from './taskPlan.ts';
 import type { TaskPlanEvent } from '../../packages/contracts/taskPlan.ts';
 import { domainAssist } from './domainAssist.ts';
@@ -239,6 +241,37 @@ export class Store {
   }
   directorSetting(projectId: string, key: string, body: unknown) {
     return this.transaction(() => setDirectorSetting(this.db, projectId, key, body));
+  }
+  recoverDirector() {
+    // Store is also opened by request workers. Only the listening owner can
+    // know that the previous application's calls have stopped.
+    const sql = readFileSync(
+      new URL('../../packages/contracts/director-recover.sql', import.meta.url),
+      'utf8',
+    );
+    this.transaction(() => this.db.exec(sql));
+  }
+  cancelDirector(postId: string, key: string, commentId: string, requestKey: string) {
+    return this.command(key, ['director-cancel', postId, commentId, requestKey], () => {
+      const time = now();
+      const changed = this.db
+        .prepare(
+          `UPDATE director_messages SET state='cancelled', preview='',error='',updatedAt=?
+         WHERE postId=? AND commentId=? AND requestKey=? AND state IN ('reading','writing')`,
+        )
+        .run(time, postId, commentId, requestKey);
+      if (!changed.changes)
+        fail(409, '이미 처리가 끝났거나 변경된 요청입니다. 대화를 확인해 주세요.');
+      this.execute(
+        "INSERT INTO events(postId,kind,createdAt) VALUES(?,'director.cancelled',?)",
+        postId,
+        time,
+      );
+      return { postId };
+    });
+  }
+  acceptSupplement(id: string, key: string, body: unknown) {
+    return acceptSupplement(this.db, (work) => this.transaction(work), id, key, body);
   }
   domainAssist(id: string, key: string, body: unknown, runner: Runner, signal: AbortSignal) {
     return domainAssist(this.db, id, key, body, runner, signal);
@@ -487,7 +520,7 @@ export class Store {
       const post = this.post(id);
       this.checkScope(id, post.projectId, scope);
       const comments = this.all<
-        Omit<Comment, 'read'> & { read: number; attachmentCount: number | null }
+        Omit<Comment, 'read'> & { read: number; attachmentCount: number | null; local: number }
       >(
         `
         SELECT c.id,c.postId,c.runId,r.round,r.mode,(json_extract(r.settings,'$.live') IS NOT NULL) actual,json_extract(r.settings,'$.workflow') workflow,
@@ -496,16 +529,27 @@ export class Store {
                          AND json_extract(r.settings,'$.live') IS NOT NULL AND json_valid(r.plan)
                     THEN json_extract(r.plan,'$.delivery.appliedAt') END appliedAt,
                (SELECT imageCount FROM chat_images WHERE commentId=c.id) attachmentCount,
+               (c.kind IN ('note','reply') AND EXISTS(SELECT 1 FROM commands k
+                  WHERE k.postId=c.postId AND k.commentId=c.id)) local,
                (c.kind!='report' OR c.readAt IS NOT NULL) AS read
         FROM comments c JOIN runs r ON r.id=c.runId WHERE c.postId=? ORDER BY c.rowid`,
         id,
-      ).map(({ attachmentCount, ...row }) => ({
+      ).map(({ attachmentCount, local, ...row }) => ({
         ...row,
+        ...(local && { localOnly: true as const }),
         ...(attachmentCount && { imageCount: attachmentCount }),
         read: !!row.read,
         ...(row.kind === 'reply' && row.id.startsWith('director-') && { director: true }),
       }));
-      return { ...post, comments };
+      const directorMessages = this.all<DirectorMessage>(
+        'SELECT commentId,runId,requestKey,state,preview,error,answerId,kind,mode,workflow,sharedCommentId,updatedAt FROM director_messages WHERE postId=? ORDER BY rowid',
+        id,
+      );
+      const addenda = this.all<ReportAddendum>(
+        'SELECT id,runId,reportId,version,answerId,commentId,body,createdAt FROM report_addenda WHERE postId=? ORDER BY version',
+        id,
+      );
+      return { ...post, comments, directorMessages, addenda };
     }, true);
   }
 

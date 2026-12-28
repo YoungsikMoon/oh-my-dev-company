@@ -217,6 +217,7 @@ export interface Post extends PostInput {
   approvalPending: boolean;
 }
 export interface Comment {
+  localOnly?: true;
   imageCount?: number;
   director?: boolean;
   actual?: number;
@@ -237,6 +238,8 @@ export interface Comment {
 }
 export interface PostDetail extends Post {
   comments: Comment[];
+  directorMessages?: import('./director.ts').DirectorMessage[];
+  addenda?: import('./director.ts').ReportAddendum[];
 }
 // Server-resolved snapshot. History retains its labels when a channel is moved or renamed.
 export interface FlowRoute {

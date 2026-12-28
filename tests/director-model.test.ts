@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtempDisposableSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
+import { Store } from '../apps/server/store.ts';
+import { conversationFacts } from '../apps/server/directorMessages.ts';
 import {
   buildDirectorPrompt,
   directorSchema,
@@ -98,6 +104,27 @@ function fixture() {
 
 const chat = { purpose: 'chat', text: '그럼 그렇게 해주세요.' } as const;
 const data = (prompt: string) => JSON.parse(prompt.split('\n').at(-1)!);
+test('오래된 관련 대화와 이전 보고만 제한적으로 발췌하며 최근 문맥을 유지한다', () => {
+  const { post, run } = fixture();
+  post.comments.unshift(
+    entry('note0', '유지보수 기준은 하위 호환입니다.'),
+    entry('note1', '전체 이력 전송 금지'),
+  );
+  post.comments.push(...Array.from({ length: 60 }, (_, i) => entry('later' + i, '최근 대화 ' + i)));
+  const output = data(
+    buildDirectorPrompt(
+      post,
+      run,
+      { ...chat, durable: true, text: '유지보수 기준을 다시 알려줘' },
+      [],
+    ),
+  );
+  assert.equal(output.recent.length, 14);
+  assert.equal(output.related.length, 1);
+  assert.match(output.related[0].text, /하위 호환/);
+  assert.equal(output.earlierReports[0].text, '이전 보고');
+  assert.doesNotMatch(JSON.stringify(output), /전체 이력 전송 금지/);
+});
 test('기술이사가 원래 요청, 최신 보고, 직전의 구체적인 제안과 대상 댓글을 함께 볼 수 있다', () => {
   const { post, run } = fixture();
   const prompt = buildDirectorPrompt(post, run, { ...chat, parentId: 'old' }, ['짧게 답변']);
@@ -216,4 +243,113 @@ test('프롬프트 생성 요청이 실행 제안이나 임의 도구 호출로 
     assert.throws(() => parseDirector(JSON.stringify({ ...answer, ...patch }), 'chat'));
   assert.throws(() => parseDirector(JSON.stringify({ ...answer, kind: 'follow' }), 'draft'));
   assert.throws(() => parseDirector('some text', 'chat'));
+});
+
+test('보완 대화에는 현재 보고의 검증 내역과 반영한 보완만 포함하고 임의 실행이나 침묵을 허용하지 않는다', () => {
+  const { post, run } = fixture();
+  const body = '대표 제공 · 주문 수 900건';
+  post.addenda = [
+    {
+      id: 'a',
+      commentId: 'a-owner',
+      answerId: 'a-answer',
+      createdAt: date,
+      runId: 'previous',
+      reportId: 'report1',
+      version: 2,
+      body: 'hidden-prior',
+    },
+    {
+      id: 'b',
+      commentId: 'b-owner',
+      answerId: 'b-answer',
+      createdAt: date,
+      runId: 'current',
+      reportId: 'report2',
+      version: 2,
+      body,
+    },
+  ];
+  run.events.push({
+    seq: 2,
+    status: 'succeeded',
+    kind: 'round.closed',
+    createdAt: date,
+    commit: '0123456789abcdef'.repeat(2) + '12345678',
+    changedFiles: [
+      'src/search.ts',
+      '/hidden-absolute',
+      '.hidden',
+      'C:\\hidden',
+      '../hidden-traversal',
+    ],
+  });
+  run.seq = 2;
+  const prompt = buildDirectorPrompt(post, run, { ...chat, durable: true }, []);
+  const saved = data(prompt).current.evidence;
+  assert.equal(saved.commit, '0123456789ab');
+  assert.deepEqual(saved.changedFiles, ['src/search.ts']);
+  assert.deepEqual(saved.reportAdditions, [{ version: 2, text: body }]);
+  assert.doesNotMatch(prompt, /hidden/);
+  for (const kind of ['draft', 'supplement', 'answer', 'clarify', 'follow', 'revise']) {
+    const result = parseDirector(JSON.stringify({ ...answer, kind }), 'chat', true);
+    assert.equal(result.kind, kind);
+  }
+  for (const kind of ['comment', 'approve', 'execute', 'complete', 'addendum'])
+    assert.throws(() => parseDirector(JSON.stringify({ ...answer, kind }), 'chat', true));
+});
+
+test('GitHub 직접 검증자료에서 일치하는 push의 상태와 수치만 사용한다', (t) => {
+  const folder = mkdtempDisposableSync(join(tmpdir(), 'conversation-'));
+  const file = join(folder.path, 'office.sqlite');
+  const store = new Store(file);
+  const db = new DatabaseSync(file);
+  t.after(() => {
+    db.close();
+    store.close();
+    folder.remove();
+  });
+  const task = store.detail('b26');
+  const commit = '1'.repeat(40);
+  const target = {
+    status: 'succeeded',
+    event: 'push',
+    attempt: 2,
+    minutes: 5,
+    cost: 0.03,
+    detail: 'hidden-log',
+    target: { repo: 'hidden-repository' },
+    jobs: [
+      { name: 'hidden-job', seconds: 30, status: 'success' },
+      { name: 'hidden-second', seconds: 181, status: 'success' },
+    ],
+  };
+  const snapshot = {
+    scope: {
+      context: { projectId: task.projectId, postId: task.id, run: task.runId },
+      delivery: { commit },
+    },
+    commit,
+    results: [target, { ...target, event: 'pull_request' }],
+  };
+  db.prepare(
+    "INSERT INTO github_runs(runId,projectId,state,revision,data) VALUES(?,?,'succeeded',1,?)",
+  ).run(task.runId, task.projectId, JSON.stringify(snapshot));
+  const withCI = store.detail(task.id);
+  const info = conversationFacts(db, withCI);
+  assert.deepEqual(info.ci, [
+    {
+      status: 'succeeded',
+      attempt: 2,
+      jobCount: 2,
+      passed: 2,
+      jobSeconds: 211,
+      estimatedMinutes: 5,
+      estimatedCost: 0.03,
+    },
+  ]);
+  assert.doesNotMatch(JSON.stringify(info), /hidden/);
+  snapshot.scope.context.postId = 'other';
+  db.prepare('UPDATE github_runs SET data=?').run(JSON.stringify(snapshot));
+  assert.deepEqual(conversationFacts(db, withCI).ci, []);
 });

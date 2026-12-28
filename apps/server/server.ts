@@ -128,6 +128,7 @@ export function createOffice(opts: Options) {
   const demo = opts.demo === true;
   const store = new Store(opts.database, opts.seed ?? demo);
   let accountRequest: AbortController | undefined;
+  let activeChat: Promise<unknown> | undefined;
   let changingSettings = 0;
   function accountBusy() {
     throw Object.assign(
@@ -284,9 +285,12 @@ export function createOffice(opts: Options) {
     const requestKey = key(req);
     const controller = new AbortController();
     accountRequest = controller;
+    const durable = action === 'director' && (req.body as Dict | undefined)?.durable === true;
     const stop = () => controller.abort();
-    reply.raw.once('close', stop);
-    if (reply.raw.destroyed) stop();
+    if (!durable) {
+      reply.raw.once('close', stop);
+      if (reply.raw.destroyed) stop();
+    }
     try {
       if (action === 'taskPlan') {
         // Planning is private to this request. Only public progress and the final
@@ -328,14 +332,23 @@ export function createOffice(opts: Options) {
         }
         return;
       }
-      return await store[action](
+      const result = store[action](
         target,
         requestKey,
         req.body,
         opts.runner ?? runCodex,
         controller.signal,
       );
+      if (durable) {
+        activeChat = result;
+        notify();
+      }
+      return await result;
     } finally {
+      if (durable) {
+        activeChat = undefined;
+        notify();
+      }
       reply.raw.off('close', stop);
       accountRequest = undefined;
     }
@@ -348,6 +361,18 @@ export function createOffice(opts: Options) {
   );
   app.post(api + '/posts/:id/director', { bodyLimit: 3 * 1024 * 1024 }, (req, reply) =>
     askDirector(req, reply, 'director'),
+  );
+  app.post(api + '/posts/:id/director-cancel', async (req) => {
+    const body = input(req.body, ['commentId', 'requestKey']);
+    return store.cancelDirector(
+      id(req),
+      key(req),
+      string(body.commentId),
+      string(body.requestKey, 128),
+    );
+  });
+  app.post(api + '/posts/:id/report-addenda', async (req) =>
+    store.acceptSupplement(id(req), key(req), req.body),
   );
   app.post(api + '/ai/skill-run', { bodyLimit: 3 * 1024 * 1024 }, async (req, reply) => {
     if (demo) invalid('실제 업무에서만 스킬을 실행할 수 있습니다.');
@@ -632,6 +657,7 @@ export function createOffice(opts: Options) {
   const interval = opts.interval ?? 1300;
   const poll = () => store.live.poll(opts.runner ?? runCodex, notify, opts.inventoryHome);
   app.addHook('onListen', async () => {
+    store.recoverDirector();
     store.live.recover();
   });
   const ticker =
@@ -653,6 +679,10 @@ export function createOffice(opts: Options) {
   app.addHook('preClose', async () => {
     clearInterval(heart);
     if (ticker) clearInterval(ticker);
+    if (activeChat) {
+      accountRequest?.abort();
+      await Promise.allSettled([activeChat]);
+    }
     await store.live.stop();
     for (const out of streams.keys()) out.end();
     streams.clear();
