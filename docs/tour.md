@@ -2,34 +2,42 @@
 
 [한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
 
-**프로젝트 → 도메인 → 채널** 순서로 원하는 업무를 찾아보세요. 아래 화면은 가상 프로젝트 **팀 포털** 하나와 모의 업무 5건으로 구성했습니다. 화면을 누르면 원래 크기로 볼 수 있습니다.
+한 번 지시한 **설문 복사 기능**을 개발자와 품질 검증 담당자가 어떻게 주고받는지 따라가 보세요. 화면을 누르면 원래 크기로 볼 수 있습니다.
 
-## 1. 팀 포털에서 설문 업무를 찾습니다
+> v0.6.0-alpha.2의 데모에서 촬영했습니다. **팀 포털**의 업무 5건과 채널 간 이관 기록은 설명을 위해 준비한 예시입니다. 실제 Codex 호출이나 코드 수정, GitHub 푸시는 없었습니다. 직접 데모를 시작하면 [주문 관리 예시](images/board-before.jpg)가 열립니다.
 
-1. **팀 포털**을 누르면 게시판과 설문 업무 5건을 모두 볼 수 있습니다.
-2. **설문**을 누르면 설문에 속한 업무 4건만 남습니다.
-3. 설문 아래 **기능 개발**을 누르면 설문 복사, 응답 결과 엑셀 다운로드, 설문 마감 알림 3건을 볼 수 있습니다.
+## 1. 설문을 복사하는 업무를 찾습니다
 
-[![팀 포털의 게시판과 설문 아래에서 기능 개발 채널을 선택한 모습 · Project, domains and channels](images/domain-tree.jpg)](images/domain-tree.jpg)
+대표가 원하는 결과는 두 가지입니다. 기존 문항과 보기를 새 설문으로 복사하고, 이전 응답과 참여자 정보는 제외합니다.
 
-## 2. 업무를 열고 AI 팀의 대화를 확인합니다
+[왼쪽 메뉴](images/domain-tree.jpg)에서 **팀 포털**을 누르면 전체 5건, **설문**을 누르면 4건, **설문 → 기능 개발**을 누르면 3건이 보입니다. 가운데 목록에서 **설문 복사 기능**을 엽니다. 오른쪽 대화에는 담당자가 요청한 내용과 검토 결과, 기술이사의 최종 보고가 남습니다.
 
-가운데 목록에서 **설문 복사 기능**을 선택했습니다. 오른쪽 대화에서 품질 검증 담당자가 복사를 취소했을 때의 동작을 지적하고, 개발자가 보완한 뒤 다시 검토한 과정을 확인할 수 있습니다.
+[![팀 포털의 설문 복사 업무와 AI 직원의 대화 · Survey feature and team conversation](images/domain-workspace.jpg)](images/domain-workspace.jpg)
 
-[![설문 복사 기능의 업무 목록과 AI 팀 대화 · Survey feature requests and team conversation](images/domain-workspace.jpg)](images/domain-workspace.jpg)
+## 2. 설계와 개발이 합류하는 지점을 확인합니다
 
-## 3. 누가 무엇을 검토했는지 확인합니다
+**업무 흐름 → 전체 화면 보기**를 엽니다. 기술이사가 업무를 배정한 뒤 요구 사항 설계와 기능 변경안 작성이 나란히 진행됩니다. 두 작업은 **품질 관리 → 기능 검증**에서 합류합니다. 보라색 화살표는 채널이 달라지는 지점을 보여 줍니다.
 
-**업무 흐름**에서 지시, 개발, 검토, 보완 과정을 따라갑니다. 개발 업무의 코드 변경은 별도 작업본에서 검토한 뒤 원본 반영 여부를 결정합니다.
+[![설문과 품질 관리 사이의 업무 배정, 병렬 작업, 보완과 재검토 · Parallel work and handoffs](images/workflow.jpg)](images/workflow.jpg)
 
-[![담당자별 업무 흐름과 검토 단계 · Workflow and review](images/workflow.jpg)](images/workflow.jpg)
+## 3. 보완이 필요했던 이유를 살펴봅니다
 
-## 4. 내 프로젝트에 맞게 채널을 구성합니다
+주황색 **기능 검증**을 누르면 오른쪽에 상세 정보가 열립니다. 복사를 중간에 취소할 때 이전 상태를 유지하는 절차가 빠져 있었습니다. **선행 작업**에서 설계와 변경안을 확인하고 **다음 작업**에서 개발자의 보완 내용을 살펴보세요. 재검토가 끝난 뒤 기술이사가 최초 지시 위치에 보고합니다.
 
-프로젝트 이름 옆 **⋯ → 도메인 및 채널**을 엽니다. 이 예시에서는 게시판과 설문에 각각 **일반 업무**, **기능 개발**, **결함 관리**를 두었습니다. 채널 이름이 같아도 업무와 대화는 도메인별로 구분됩니다.
+[![기능 검증의 보완 사유와 이전 및 다음 담당자 · Review details and linked work](images/workflow-detail.jpg)](images/workflow-detail.jpg)
 
-[![팀 포털의 도메인 2개와 채널 6개를 관리하는 화면 · Manage domains and channels](images/domain-management.jpg)](images/domain-management.jpg)
+## 4. 검토 채널에서 같은 업무를 엽니다
 
-작은 프로젝트는 일반 업무 채널 하나로 시작하고 나중에 [도메인을 만들거나 채널을 옮길 수 있습니다](domains.md). 실제 프로젝트를 연결하기 전에 [전송하는 자료와 저장 위치](../SECURITY.md)를 확인하세요.
+**품질 관리 → 기능 검증**에는 **협업 · 최초 지시** 표시가 붙은 업무가 한 건 있습니다. 여기서도 같은 **설문 복사 기능 #5**가 열립니다. 두 채널에서 대화와 보고를 공유하며 전체 업무 수는 5건으로 유지됩니다.
 
-위 화면은 v0.5.0-alpha.1에서 촬영했습니다. 앱 이름 옆 버전 번호를 누르면 변경 기록을 확인하고 최신 버전 다운로드 페이지를 열 수 있습니다.
+[![품질 관리 채널에서 연 설문 복사 업무와 최초 지시 위치 · The same task from the QA channel](images/domain-handoff.jpg)](images/domain-handoff.jpg)
+
+## 5. 내 프로젝트에 맞게 구성합니다
+
+[새 프로젝트 등록](images/domain-start.jpg)에서 **간편 시작**을 선택하면 **기본 → 일반 업무**가 만들어집니다. 프로젝트 이름 옆 **⋯ → 도메인 및 채널**에서 [도메인을 추가](images/domain-create.jpg)하거나 [추천 구성을 검토](images/domain-review.jpg)할 수 있습니다. 추천 화면에는 모의 응답을 사용했습니다. 팀 포털에서는 게시판과 설문이 각각 기능 개발 채널을 갖고, 품질 관리에서 검토를 맡습니다.
+
+[![도메인 3개와 채널 6개를 관리하는 팀 포털 · Manage three domains and six channels](images/domain-management.jpg)](images/domain-management.jpg)
+
+실제 프로젝트를 연결할 때는 [도메인별 지침과 맥락 공유](domains.md), [전송 자료와 저장 위치](../SECURITY.md)를 확인하세요. GitHub를 사용하는 프로젝트는 **프로젝트 설정 → GitHub · Actions**에서 연결합니다. [반영 대상과 승인 순서](../README.ko.md#github-반영과-ci-확인)를 검토한 뒤 진행하세요. 데모에서는 외부 저장소 연결을 제공하지 않습니다.
+
+앱 이름 옆 버전 번호를 누르면 [한국어 변경 이력과 업데이트 안내](images/version.jpg)를 볼 수 있습니다.
