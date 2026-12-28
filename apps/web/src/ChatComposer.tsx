@@ -1,6 +1,15 @@
-import { useId, useLayoutEffect, useState } from 'react';
-import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
-import { ArrowUp, Check, MessageCircle, Sparkles, Square, X, LoaderCircle } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useState } from 'react';
+import { Dialog, DialogActions, DialogContent, DialogTitle, Menu, MenuItem } from '@mui/material';
+import {
+  ArrowUp,
+  Check,
+  Ellipsis,
+  MessageCircle,
+  Sparkles,
+  Square,
+  X,
+  LoaderCircle,
+} from 'lucide-react';
 import {
   workflows,
   type Workflow,
@@ -13,7 +22,7 @@ import { defaultMode, type Execution, type FileExclusions } from './execution';
 import { useAiChoice } from './AiChoice';
 import { canFollow, isClosed, revisionPrefix, sendWithEnter } from './chatTimeline';
 import { followDecision } from './followDecision';
-import { useDirector } from './useDirector';
+import type { useDirector } from './useDirector';
 import { useChatImages } from './ChatImages';
 import { localSaveChoice, sameConversation, type ConversationSnapshot } from './chatIntent';
 import type { DirectorResponse, DirectorRequest } from '../../../packages/contracts/director';
@@ -66,6 +75,7 @@ export type Composer = {
 type Intent = 'follow' | 'revise';
 const labels = { follow: '추가 지시', revise: '보완 요청' };
 export type Draft = {
+  outgoingKey?: string;
   images?: string[];
   directorSent?: boolean;
   intent?: Intent;
@@ -110,26 +120,52 @@ export function ChatComposer({
   send,
   showChanges,
   editor,
+  director,
   setStop,
   openSettings,
-}: ChatComposerProps & { editor: React.RefObject<HTMLTextAreaElement | null> }) {
+}: ChatComposerProps & {
+  editor: React.RefObject<HTMLTextAreaElement | null>;
+  director: ReturnType<typeof useDirector>;
+}) {
   const report = post.comments.find((c) => c.runId === post.runId && c.kind === 'report');
   const reply = target?.type === 'reply' && !draft.intent;
   const fixed = target?.type === 'follow' ? target : undefined;
   const latest = report && canFollow(post, report, post.version) ? report : undefined;
   const running = !isClosed(post.status);
-  const director = useDirector(post, execution === 'codex', online, project?.version);
+  const privateReply = reply && target.target.localOnly === true;
+  const ai = director.enabled && !privateReply;
+  const [more, setMore] = useState<HTMLButtonElement | null>(null);
+  // Clear a submitted text (including a reply) only once its exact receipt is
+  // visible. A settings or network failure must not consume an unrelated draft.
+  useEffect(() => {
+    if (
+      !draft.outgoingKey ||
+      !post.directorMessages?.some((m) => m.requestKey === draft.outgoingKey)
+    )
+      return;
+    updateDraft({
+      text: '',
+      images: undefined,
+      outgoingKey: undefined,
+      directorSent: undefined,
+      intent: undefined,
+      previous: undefined,
+      snapshot: undefined,
+    });
+    if (reply) choose();
+  }, [draft.outgoingKey, post.directorMessages]);
   const attachments = useChatImages(
     draft.images,
     (images) => {
       director.dismiss();
       updateDraft({
         images,
+        outgoingKey: undefined,
         ...(!images.length && !draft.text.trim() && { directorSent: undefined }),
       });
     },
     editor,
-    sending || !!director.pending || blocked,
+    sending || !!director.pending || blocked || director.chat.uncertain,
   );
   const hasImages = !!draft.images?.length;
   const message = draft.text.trim() || (hasImages ? '이미지 ' + draft.images!.length + '장' : '');
@@ -169,59 +205,39 @@ export function ChatComposer({
   const settingsId = useId();
   const action = intent
     ? '작업 확인'
-    : director.enabled
+    : ai
       ? '기술이사에게 보내기'
-      : reply
-        ? '답글 등록'
-        : '댓글 등록';
+      : execution === 'codex' && !privateReply
+        ? '기술이사 대화 켜기'
+        : reply
+          ? '답글 등록'
+          : '댓글 등록';
   const path = '/posts/' + encodeURIComponent(post.id);
   const localSave = localSaveChoice(reply, !!draft.directorSent);
   const latestComment = post.comments.at(-1)?.id ?? null;
-  const canAsk = director.ready && !work;
-  const imageConsentNeeded = hasImages && !work && director.enabled && !attachments.agreed;
+  const canAsk = director.ready && !work && !privateReply;
+  const imageConsentNeeded = hasImages && !work && ai && !attachments.agreed;
+  const cannotSend =
+    !work &&
+    (director.chat.uncertain ||
+      (!privateReply && (director.loading || director.failed || (ai && !director.ready))));
   function comment() {
     if (disabled || draft.text.length > 2000) return;
+    setMore(null);
     check(undefined);
     send(path + '/comments', { body: message, ...(reply && { parentId: target.target.id }) });
   }
-  function ask(purpose: DirectorRequest['purpose']) {
+  function askDraft() {
     if (busy || !director.ready || !visible || blocked || !online || imageConsentNeeded) return;
     attachments.reset();
-    director.ask(
-      purpose,
-      message,
-      reply ? target.target.id : undefined,
-      draft.images,
-      (result, outcome, request) => {
-        if (outcome === 'saved') {
-          updateDraft({
-            text: '',
-            images: undefined,
-            directorSent: undefined,
-            intent: undefined,
-            previous: undefined,
-            snapshot: undefined,
-          });
-          if (reply) choose();
-        } else if (outcome === 'draft') {
-          updateDraft({ directorSent: true });
-          offer({ result, request });
-        } else if (latest && (result.kind === 'follow' || result.kind === 'revise')) {
-          updateDraft({ directorSent: true, mode: result.mode, workflow: result.workflow });
-          check({
-            report: latest,
-            version: post.version,
-            original: draft.text,
-            text: result.text,
-            intent: result.kind,
-            lastCommentId: request.lastCommentId,
-          });
-        }
-      },
-    );
+    director.draft(message, draft.images, (result, request) => {
+      updateDraft({ directorSent: true });
+      offer({ result, request });
+    });
   }
   function submit() {
-    if (disabled || review || proposal || settings) return;
+    if (disabled || review || proposal || settings || more || cannotSend || imageConsentNeeded)
+      return;
     if (intent && latest)
       check({
         report: latest,
@@ -231,29 +247,46 @@ export function ChatComposer({
         intent,
         lastCommentId: latestComment,
       });
-    else if (!work && director.enabled) ask('chat');
-    else if (!work && !director.loading) comment();
+    else if (!work && ai) {
+      const key = director.sendChat({
+        type: 'message',
+        text: message,
+        parentId: reply ? target.target.id : undefined,
+        images: draft.images,
+      });
+      if (key) {
+        attachments.reset();
+        updateDraft({ outgoingKey: key });
+      }
+    } else if (!work && !director.loading) {
+      if (execution === 'codex' && !privateReply) configure(true);
+      else comment();
+    }
   }
-  const hint = attachments.reading
-    ? '이미지를 준비하고 있습니다.'
-    : director.pending === 'draft'
-      ? '기술이사가 후속 작업 초안을 작성하고 있습니다.'
-      : director.pending === 'chat'
-        ? '기술이사가 이전 대화와 보고를 확인하고 있습니다.'
-        : director.pending
-          ? '설정을 저장하고 있습니다.'
-          : reason ||
-            director.error ||
-            (work
-              ? '실행 전에 지시와 전송 자료를 검토하세요.'
-              : director.notice ||
-                (canAsk
-                  ? draft.directorSent && message
-                    ? '이전 요청은 이미 OpenAI에 전송됐습니다.'
-                    : 'AI 기술이사가 답변합니다. 새 작업은 확인 후 시작합니다.'
-                  : running
-                    ? '댓글은 진행 중인 업무에 전달되지 않습니다.'
-                    : '이 대화에만 저장됩니다.'));
+  function hint() {
+    if (attachments.reading) return '이미지를 준비하고 있습니다.';
+    if (director.pending === 'draft') return '기술이사가 후속 작업 초안을 작성하고 있습니다.';
+    if (director.pending === 'setting') return '설정을 저장하고 있습니다.';
+    if (director.pending === 'chat') {
+      if (!online) return '연결이 복구되면 답변을 확인합니다.';
+      if (director.error) return director.error;
+      if (director.chat.waiting) return '전송 중…';
+      if (director.chat.stopping) return '답변 중단 중…';
+      return '메시지 전송 완료 · 답변을 기다리고 있습니다.';
+    }
+    if (director.chat.uncertain)
+      return '전송 결과를 받지 못했습니다. 확인 후 기록이 없을 때만 같은 요청을 다시 보냅니다.';
+    if (reason || director.error) return reason || director.error;
+    if (work) return '실행 전에 지시와 전송 자료를 검토하세요.';
+    if (privateReply) return '이 답글은 이 PC에만 저장됩니다. AI에게는 전달되지 않습니다.';
+    if (director.notice) return director.notice;
+    if (canAsk)
+      return draft.directorSent && message
+        ? '이전 요청은 이미 OpenAI에 전송됐습니다.'
+        : 'AI 기술이사가 답변합니다. 새 작업은 확인 후 시작합니다.';
+    if (execution === 'codex') return 'AI 대화를 켜거나 전송 옵션에서 댓글로 저장하세요.';
+    return running ? '댓글은 진행 중인 업무에 전달되지 않습니다.' : '이 대화에만 저장됩니다.';
+  }
   useLayoutEffect(() => {
     const el = editor.current;
     if (!el) return;
@@ -285,7 +318,7 @@ export function ChatComposer({
             <span>{reportFiles(target.target.body).body}</span>
             <button
               type="button"
-              aria-label="일반 댓글로 돌아가기"
+              aria-label="대화로 돌아가기"
               disabled={busy}
               onClick={() => choose()}
             >
@@ -299,7 +332,7 @@ export function ChatComposer({
             ref={editor}
             rows={1}
             maxLength={limit}
-            readOnly={busy}
+            readOnly={busy || director.chat.uncertain}
             aria-busy={busy}
             value={draft.text}
             aria-label={reply ? '답글 내용' : work ? '작업 지시 내용' : '대화 내용'}
@@ -313,12 +346,15 @@ export function ChatComposer({
                     ? hasImages
                       ? '이미지에서 확인할 내용을 적어 주세요.'
                       : '무엇이든 물어보거나 다음 작업을 요청하세요.'
-                    : '이 업무에 댓글을 남겨 주세요.'
+                    : execution === 'codex'
+                      ? '기술이사에게 보낼 내용을 적어 주세요.'
+                      : '이 업무에 댓글을 남겨 주세요.'
             }
             onChange={(e) => {
               director.dismiss();
               updateDraft({
                 text: e.target.value,
+                outgoingKey: undefined,
                 ...(!e.target.value.trim() && {
                   intent: undefined,
                   snapshot: undefined,
@@ -378,11 +414,31 @@ export function ChatComposer({
               aria-haspopup="dialog"
               title="입력한 글과 업무 맥락을 OpenAI에 보내 후속 작업 초안 생성"
               disabled={busy || blocked || !director.ready || !online || imageConsentNeeded}
-              onClick={() => ask('draft')}
+              onClick={askDraft}
             >
               <Sparkles size={14} />
               후속 작업 프롬프트
             </button>
+          )}
+          {message && !work && !privateReply && execution === 'codex' && (
+            <>
+              <button
+                type="button"
+                title="전송 옵션"
+                aria-label="전송 옵션"
+                aria-haspopup="menu"
+                aria-expanded={!!more}
+                disabled={disabled || director.chat.uncertain}
+                onClick={(e) => setMore(e.currentTarget)}
+              >
+                <Ellipsis size={16} />
+              </button>
+              <Menu anchorEl={more} open={!!more} onClose={() => setMore(null)}>
+                <MenuItem onClick={comment} disabled={disabled} title={localSave.hint}>
+                  {localSave.label}
+                </MenuItem>
+              </Menu>
+            </>
           )}
           {work && !fixed && (
             <button
@@ -420,6 +476,10 @@ export function ChatComposer({
               type="button"
               aria-label="기술이사 요청 취소"
               title="기술이사 요청 취소"
+              disabled={
+                director.chat.stopping ||
+                (director.pending === 'chat' && (!director.chat.progress || !online))
+              }
               onClick={director.cancel}
             >
               <Square size={14} />
@@ -430,11 +490,7 @@ export function ChatComposer({
               type="button"
               aria-label={action}
               title={action + ' (Enter)'}
-              disabled={
-                disabled ||
-                imageConsentNeeded ||
-                (!work && (director.loading || (director.enabled && !director.ready)))
-              }
+              disabled={disabled || imageConsentNeeded || cannotSend}
               onClick={submit}
             >
               <ArrowUp size={18} />
@@ -445,18 +501,28 @@ export function ChatComposer({
       <div className="om-hint" id="om-write-hint">
         <span role="status" className={director.error || (!busy && !!reason) ? 'om-alert' : ''}>
           {director.pending && <LoaderCircle size={13} className="om-thinking" />}
-          {hint}
+          {hint()}
         </span>
-        {message && !work && (director.enabled || director.loading) && !busy ? (
-          <button
-            type="button"
-            className="link"
-            title={localSave.hint}
-            disabled={disabled}
-            onClick={comment}
-          >
-            {localSave.label}
-          </button>
+        {director.chat.uncertain && !busy ? (
+          <>
+            <button
+              type="button"
+              className="link"
+              title="이미 전송된 메시지는 그대로 두고 재시도를 중단합니다."
+              onClick={director.chat.discard}
+            >
+              재전송 안 함
+            </button>
+            <button
+              type="button"
+              className="link"
+              title="기존 기록이 없을 때만 같은 요청을 다시 보냅니다"
+              disabled={!online || blocked || !director.ready}
+              onClick={director.chat.reconcile}
+            >
+              확인 후 재시도
+            </button>
+          </>
         ) : (
           <span>
             {draft.text.length > limit - 100
@@ -482,14 +548,14 @@ export function ChatComposer({
               있게 정리합니다.
             </p>
             <p>
-              대화와 후속 작업 초안 요청 시 입력한 글, 이 업무의 이전 지시·대화·보고 일부와 업무
-              규칙을 OpenAI에 보냅니다. 도메인 공유를 켠 경우 해당 지침과 관련 지식도 포함합니다.
-              이미지는 이번 요청에 동의한 경우에만 보냅니다. 계정 사용량이 발생합니다. 프로젝트 파일
-              전송과 개발 권한은 그대로 유지됩니다.
+              대화와 초안 요청에는 입력한 글, 프로젝트 이름, 업무 규칙, 이전 지시·대화·보고 일부와
+              변경 파일명, 검증·GitHub·CI 요약이 포함될 수 있습니다. 도메인 공유를 켜면 관련 지침과
+              업무 지식도 함께 OpenAI에 보냅니다. 계정 사용량이 발생합니다.
             </p>
             <p>
-              개인 메모는 전송 전에 ‘댓글로만 남기기’를 선택하세요. 이미 보낸 요청은 취소할 수
-              없습니다.
+              ‘전송 옵션’에서 댓글로만 남긴 글은 직접 선택한 경우에만 공유합니다. 이미지는 매번
+              동의를 받으며 이전 첨부 파일을 자동 전송하지 않습니다. 답변을 중단해도 이미 보낸
+              내용은 회수할 수 없습니다. 원본 파일 전송과 개발 권한은 그대로 유지됩니다.
             </p>
             {director.error && <p role="alert">{director.error}</p>}
           </DialogContent>

@@ -85,8 +85,30 @@ export function GitHubSummary({ id }: { id: string }) {
   const d = useGitHubRun(id);
   if (!d || d.status === 'idle') return null;
   return (
-    <div className="om-meta" role="status">
-      {d.report ?? 'GitHub · ' + (d.stages.at(-1)?.detail ?? '확인 중')}
+    <div>
+      <div className="om-meta" role="status">
+        {d.report ?? 'GitHub · ' + (d.stages.at(-1)?.detail ?? '확인 중')}
+      </div>
+      {d.results.map(
+        ({ target, commitUrl, url, run }, index) =>
+          (commitUrl || url) && (
+            <div className="om-buttons" key={index}>
+              <span>
+                {target.repo} · {target.branch}
+              </span>
+              {commitUrl && (
+                <GitHubLink runId={id} url={commitUrl}>
+                  커밋 확인
+                </GitHubLink>
+              )}
+              {url && (
+                <GitHubLink runId={id} url={url}>
+                  Actions{run ? ' #' + run : ''}
+                </GitHubLink>
+              )}
+            </div>
+          ),
+      )}
     </div>
   );
 }

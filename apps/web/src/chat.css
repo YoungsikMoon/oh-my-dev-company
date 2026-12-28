@@ -194,7 +194,10 @@
   font-size: 13px;
   gap: 4px;
   flex-wrap: wrap;
-  margin: 4px -6px 0;
+  margin: 4px 0 0 -6px;
+}
+.om-mine .om-buttons {
+  margin-inline: 0 -6px;
 }
 .om-buttons button,
 .om-compose-head button {
@@ -328,6 +331,37 @@
 }
 .om-director .om-markdown {
   margin-block: 5px;
+}
+.om-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.om-progress .om-byline {
+  margin-bottom: 6px;
+}
+.om-mine .om-alert {
+  max-width: 100%;
+  text-align: end;
+}
+.om-shared-text {
+  max-height: 30dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--soft);
+  padding: 10px 14px;
+  border-radius: 8px;
+}
+.om-share-question {
+  display: block;
+  margin-top: 14px;
+}
+.om-retry-consent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-top: 8px;
 }
 @container (max-width: 430px) {
   .om-compose-head .om-director-toggle,
@@ -655,6 +689,9 @@
   }
   .om-buttons {
     gap: 0;
+  }
+  .om-buttons button {
+    min-height: 36px;
   }
   .om-compose-head button {
     padding-inline: 6px;

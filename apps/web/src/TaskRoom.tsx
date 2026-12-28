@@ -68,6 +68,7 @@ type Props = {
   busy: boolean;
   setStop: (id: string) => void;
   requestDelete: (post: PostDetail) => void;
+  openSeparate: (answer: Comment) => void;
   send: (path: string, body: Record<string, unknown>) => void;
 };
 export function TaskRoom({
@@ -90,6 +91,7 @@ export function TaskRoom({
   busy,
   setStop,
   requestDelete,
+  openSeparate,
   send,
 }: Props) {
   const tab = view.tab ?? 'chat';
@@ -161,7 +163,7 @@ export function TaskRoom({
       type: 'follow',
       target: comment,
       version: post.version,
-      mode: comment.mode,
+      mode: seed && intent === 'follow' ? 'analysis' : comment.mode,
       seed,
       ...(intent === 'revise' ? { intent } : {}),
     });
@@ -228,6 +230,7 @@ export function TaskRoom({
         linkedComment={view.comment}
         showReport={(id) => navigate('report', id)}
         onComplete={onComplete}
+        openSeparate={openSeparate}
         showChanges={(id) => navigate('changes', id)}
         openSettings={() => go({ project: post.projectId, panel: 'ai', edit: 'start' })}
       />

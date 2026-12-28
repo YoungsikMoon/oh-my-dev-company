@@ -27,6 +27,7 @@ import {
   type DeliveryState,
 } from './DeliveryReview';
 import { Markdown } from './Markdown';
+import { ReportAddenda } from './ReportAddenda';
 import {
   canComplete,
   isCurrent,
@@ -399,10 +400,12 @@ function FinalReport({
           })}
         </time>
       </div>
-      <section className="wr-summary">
-        <h3>{report.actual ? '업무 수행 요약' : '모의 실행 요약'}</h3>
-        <Markdown text={report.body} />
-      </section>
+      <ReportAddenda
+        post={post}
+        report={report}
+        disabled={props.blocked || !visible}
+        verify={isCurrent(props) ? (seed) => props.follow(report, 'follow', seed) : undefined}
+      />
       <dl className="wr-recap">
         <dt>최초 업무 지시</dt>
         <dd>

@@ -1,5 +1,9 @@
 import type { PostDetail } from '../../../packages/contracts/index.ts';
-import type { DirectorRequest, DirectorResponse } from '../../../packages/contracts/director.ts';
+import type {
+  DirectorMessage,
+  DirectorRequest,
+  DirectorResponse,
+} from '../../../packages/contracts/director.ts';
 
 // A local save never starts a task or recalls an earlier director request.
 export function localSaveChoice(reply: boolean, afterDirector: boolean) {
@@ -33,6 +37,66 @@ export function directorRequest(
     runId: post.runId,
     lastCommentId: post.comments.at(-1)?.id ?? null,
     ...(parentId && { parentId }),
+  };
+}
+
+export type ChatInput =
+  | { type: 'message'; text: string; parentId?: string; images?: string[] }
+  | { type: 'share'; commentId: string; text: string }
+  | { type: 'retry'; commentId: string; shareImages: boolean };
+
+// A retry and a one-time disclosure are references, never a copy of the
+// conversation, the original message or attachments from another draft.
+export function durableRequest(
+  post: PostDetail,
+  version: number,
+  projectVersion: number | undefined,
+  input: ChatInput,
+): DirectorRequest {
+  const base: DirectorRequest = {
+    ...directorRequest(
+      post,
+      version,
+      'chat',
+      input.type === 'retry' ? '' : input.text,
+      input.type === 'message' ? input.parentId : undefined,
+    ),
+    projectVersion,
+    durable: true,
+  };
+  if (input.type === 'share') return { ...base, shareCommentId: input.commentId };
+  if (input.type === 'retry')
+    return {
+      ...base,
+      retryCommentId: input.commentId,
+      ...(input.shareImages && { shareImages: true }),
+    };
+  return input.images?.length ? { ...base, images: input.images, shareImages: true } : base;
+}
+
+export function activeMessage(post: PostDetail) {
+  return post.directorMessages?.find((m) => m.state === 'reading' || m.state === 'writing');
+}
+
+export function proposalFor(post: PostDetail, message: DirectorMessage) {
+  if (
+    message.state !== 'completed' ||
+    !message.answerId ||
+    !message.workflow ||
+    !message.mode ||
+    (message.kind !== 'follow' && message.kind !== 'revise' && message.kind !== 'draft')
+  )
+    return;
+  const answer = post.comments.find(
+    (c) => c.id === message.answerId && c.director && c.runId === message.runId,
+  );
+  if (!answer) return;
+  return {
+    text: answer.body,
+    mode: message.mode,
+    workflow: message.workflow,
+    intent: message.kind === 'revise' ? ('revise' as const) : ('follow' as const),
+    snapshot: { runId: message.runId, expectedVersion: post.version, lastCommentId: answer.id },
   };
 }
 

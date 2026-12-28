@@ -4,9 +4,127 @@ import type { PostDetail } from '../../../packages/contracts/index.ts';
 import type { AiSettingsData } from '../../../packages/contracts/ai.ts';
 import type { DirectorRequest, DirectorResponse } from '../../../packages/contracts/director.ts';
 import { api, client, explain, refresh } from './api';
-import { directorRequest, directorOutcome } from './chatIntent';
+import {
+  activeMessage,
+  directorRequest,
+  directorOutcome,
+  durableRequest,
+  type ChatInput,
+} from './chatIntent';
 
-type Operation = DirectorRequest['purpose'] | 'setting';
+type Operation = 'draft' | 'setting';
+
+// Only held in this window, including during navigation. After the server
+// acknowledges a request, the post is the single source of truth.
+type Dispatch = {
+  key: string;
+  body: DirectorRequest;
+  problem?: string;
+  uncertain?: boolean;
+};
+
+function useChatDispatch(post: PostDetail, online: boolean) {
+  const id = post.id;
+  const path = '/posts/' + encodeURIComponent(id);
+  const slot = ['director-dispatch', id] as const;
+  const { data: outgoing } = useQuery<Dispatch | null>({
+    queryKey: slot,
+    enabled: false,
+    queryFn: () => null,
+  });
+  const [stopping, setStopping] = useState(false);
+  const [issue, setIssue] = useState('');
+  const progress = activeMessage(post);
+  const recorded = outgoing && post.directorMessages?.some((m) => m.requestKey === outgoing.key);
+  const waiting = !!(outgoing && !recorded && !outgoing.problem);
+  const uncertain = !!(outgoing?.uncertain && !recorded);
+  useEffect(() => {
+    if (recorded) client.setQueryData(slot, null);
+  }, [recorded, id, outgoing?.key]);
+  useEffect(() => {
+    if (!online || (!progress && !waiting)) return;
+    // The server owns the job after submission. Poll only this open thread,
+    // including the short interval before its first receipt, never re-send.
+    const timer = setInterval(() => {
+      void client.refetchQueries(
+        { queryKey: ['post', id], type: 'active' },
+        { cancelRefetch: false },
+      );
+    }, 550);
+    return () => clearInterval(timer);
+  }, [online, id, progress?.requestKey, waiting]);
+  function clear() {
+    setIssue('');
+    if (outgoing?.problem && !uncertain) client.setQueryData(slot, null);
+  }
+  async function dispatch(request: Dispatch, reconcile = false) {
+    const { key, body } = request;
+    client.setQueryData(slot, { key, body });
+    setIssue('');
+    try {
+      if (reconcile) {
+        const known = await api<PostDetail>(path);
+        if (known.directorMessages?.some((m) => m.requestKey === key)) return;
+      }
+      await api<DirectorResponse>(path + '/director', { key, body, timeoutMs: 180000 });
+    } catch (e) {
+      const status = e instanceof Error && 'status' in e ? Number(e.status) : 0;
+      const uncertain =
+        !status || status >= 500 || (reconcile && (status === 401 || status === 403));
+      client.setQueryData<Dispatch | null>(slot, (previous) =>
+        previous?.key === key ? { key, body, problem: explain(e), uncertain } : previous,
+      );
+      void client.invalidateQueries({ queryKey: ['ai', post.projectId] });
+    } finally {
+      refresh(id);
+    }
+  }
+  function send(body: DirectorRequest) {
+    const existing = client.getQueryData<Dispatch | null>(slot);
+    if (!online || progress || (existing && (!existing.problem || existing.uncertain))) return;
+    const key = crypto.randomUUID();
+    void dispatch({ key, body });
+    return key;
+  }
+  async function stop() {
+    if (!online || !progress || stopping) return;
+    setStopping(true);
+    try {
+      await api(path + '/director-cancel', {
+        body: { commentId: progress.commentId, requestKey: progress.requestKey },
+        key: crypto.randomUUID(),
+      });
+    } catch (e) {
+      setIssue(explain(e));
+    } finally {
+      setStopping(false);
+      refresh(id);
+    }
+  }
+  return {
+    send,
+    progress,
+    stopping,
+    stop,
+    waiting,
+    uncertain,
+    clear,
+    discard() {
+      if (uncertain) client.setQueryData(slot, null);
+    },
+    issue: (progress && issue) || (!recorded && outgoing?.problem) || '',
+    reconcile: () => {
+      if (
+        outgoing &&
+        uncertain &&
+        online &&
+        !progress &&
+        client.getQueryData<Dispatch | null>(slot)?.uncertain
+      )
+        void dispatch(outgoing, true);
+    },
+  };
+}
 
 export function useDirector(
   post: PostDetail,
@@ -15,6 +133,7 @@ export function useDirector(
   projectVersion?: number,
 ) {
   const projectId = post.projectId;
+  const chat = useChatDispatch(post, online);
   const path = '/projects/' + encodeURIComponent(projectId);
   const query = useQuery({
     queryKey: ['ai', projectId],
@@ -23,7 +142,8 @@ export function useDirector(
   });
   const data = live ? query.data : undefined;
   const enabled = data?.project.directorEnabled === true;
-  const ready = enabled && data.connection?.ready && data.connection.login === 'chatgpt';
+  const ready =
+    enabled && !query.isError && data.connection?.ready && data.connection.login === 'chatgpt';
   const [pending, setPending] = useState<Operation>();
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
@@ -46,7 +166,6 @@ export function useDirector(
       await execute(controller.signal);
     } catch (e) {
       if (!controller.signal.aborted) setError(explain(e));
-      if (operation === 'chat') refresh(post.id);
       void query.refetch();
     } finally {
       if (active.current === controller) {
@@ -68,23 +187,17 @@ export function useDirector(
       if (!signal.aborted && saved.enabled !== enabled) done();
     });
   }
-  function ask(
-    purpose: DirectorRequest['purpose'],
+  function draft(
     text: string,
-    parentId: string | undefined,
     images: string[] | undefined,
-    finish: (
-      value: DirectorResponse,
-      outcome: 'saved' | 'review' | 'draft',
-      request: DirectorRequest,
-    ) => void,
+    finish: (value: DirectorResponse, request: DirectorRequest) => void,
   ) {
     if (!data || !ready) return;
     const request = {
-      ...directorRequest(post, data.version, purpose, text, parentId),
+      ...directorRequest(post, data.version, 'draft', text),
       projectVersion,
     };
-    void start(purpose, async (signal) => {
+    void start('draft', async (signal) => {
       const result = await api<DirectorResponse>(
         '/posts/' + encodeURIComponent(post.id) + '/director',
         {
@@ -105,7 +218,7 @@ export function useDirector(
         );
         return;
       }
-      finish(result, outcome, request);
+      finish(result, request);
     });
   }
   const notice = !live
@@ -122,14 +235,24 @@ export function useDirector(
     ready,
     notice,
     loading: live && !data && (query.isPending || query.isFetching),
-    failed: live && !data && query.isError,
-    pending,
-    error,
+    failed: live && query.isError,
+    pending: pending ?? (chat.waiting || chat.progress ? ('chat' as const) : undefined),
+    error: error || chat.issue,
     change,
-    ask,
+    draft,
+    chat,
+    sendChat(input: ChatInput) {
+      if (!data || !ready || active.current) return;
+      setError('');
+      return chat.send(durableRequest(post, data.version, projectVersion, input));
+    },
     retry: () => void query.refetch(),
-    dismiss: () => setError(''),
+    dismiss: () => {
+      chat.clear();
+      setError('');
+    },
     cancel: () => {
+      if (chat.progress) return void chat.stop();
       active.current?.abort();
       refresh(post.id);
     },

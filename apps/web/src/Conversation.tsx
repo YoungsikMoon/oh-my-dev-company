@@ -21,6 +21,9 @@ import {
   CornerDownRight,
   History,
   CircleAlert,
+  FilePenLine,
+  SquarePen,
+  LockKeyhole,
 } from 'lucide-react';
 import {
   workflows,
@@ -46,6 +49,11 @@ import {
 } from './chatTimeline';
 import { savedHistory, useChatScroll } from './useChatScroll';
 import { ChatComposer, type ChatComposerProps, type Composer } from './ChatComposer';
+import { useDirector } from './useDirector';
+import { CopyAnswer, DirectorProgress, ForwardMessage } from './DirectorChat';
+import { AcceptSupplement } from './ReportAddenda';
+import { FollowPrompt } from './FollowPrompt';
+import { proposalFor, sameConversation } from './chatIntent';
 import './chat.css';
 
 export { WorkflowSelect, ModeSelect, type Composer, type Draft } from './ChatComposer';
@@ -69,6 +77,7 @@ type Props = ChatComposerProps & {
   graph: (id: string, nodeId?: string) => void;
   showReport?: (id: string) => void;
   onComplete?: () => void;
+  openSeparate?: (answer: Comment) => void;
 };
 
 const transfers = { question: '질문', answer: '답변', advice: '의견 요청', handoff: '인계' };
@@ -194,6 +203,16 @@ export function Conversation(props: Props) {
     updateDraft,
   } = props;
   const editor = useRef<HTMLTextAreaElement>(null);
+  const controller = useDirector(post, execution === 'codex', online, props.project?.version);
+  const progress = controller.chat.progress;
+  const [proposal, openProposal] = useState<ReturnType<typeof proposalFor>>();
+  const events = useMemo(() => {
+    const outgoing = new Map(post.directorMessages?.map((m) => [m.commentId, m]));
+    const replies = new Map(post.directorMessages?.map((m) => [m.answerId, m]));
+    const shared = new Set(post.directorMessages?.map((m) => m.sharedCommentId));
+    return { outgoing, replies, shared };
+  }, [post.directorMessages]);
+  const locked = props.busy || props.blocked || !visible || !online;
   // Restoring a draft during search must never steal the next Enter from the
   // search field. Only consume an explicit action from this task's report tab.
   useLayoutEffect(() => {
@@ -253,6 +272,11 @@ export function Conversation(props: Props) {
     const c = row.comment;
     const report = c?.kind === 'report';
     const director = c?.director === true;
+    const receipt = c && events.outgoing.get(c.id);
+    const response = director && c ? events.replies.get(c.id) : undefined;
+    const suggested = response && proposalFor(post, response);
+    const interrupted = receipt?.state === 'failed' || receipt?.state === 'cancelled';
+    const shared = c && events.shared.has(c.id);
     const instruction = row.kind === 'instruction';
     const parent = c?.parentId ? comments.get(c.parentId) : null;
     const actual = !!(c?.actual ?? post.comments.find((c) => c.round === 1)?.actual ?? post.actual);
@@ -291,6 +315,24 @@ export function Conversation(props: Props) {
           <div className="om-byline">
             <strong>{name}</strong>
             {director && <span>AI 기술이사</span>}
+            {c?.localOnly && (
+              <span className="om-state">
+                <LockKeyhole size={12} />
+                {shared ? '로컬 댓글 · AI 요청에 선택됨' : '로컬 댓글 · AI 대화에서 제외'}
+              </span>
+            )}
+            {response?.kind === 'clarify' && <span className="om-round">추가 확인 필요</span>}
+            {response?.kind === 'supplement' && <span className="om-round">보고 보완 제안</span>}
+            {response?.kind === 'separate' && <span className="om-round">별도 업무 제안</span>}
+            {suggested && (
+              <span className="om-round">
+                {response.kind === 'draft'
+                  ? '후속 작업 초안'
+                  : suggested.intent === 'revise'
+                    ? '보완 제안'
+                    : '추가 작업 제안'}
+              </span>
+            )}
             {report && c.leadPosition && c.leadPosition !== name && <span>{c.leadPosition}</span>}
             {(report || instruction) && (
               <span className="om-round">
@@ -300,11 +342,12 @@ export function Conversation(props: Props) {
             <Stamp date={row.createdAt} />
             {report && <Seen comment={c} visible={visible && online} />}
           </div>
-          {parent && !director && (
+          {parent && (!director || response?.sharedCommentId) && (
             <button type="button" className="om-parent" onClick={() => goTo('c-' + parent.id)}>
               <CornerDownRight size={13} />
               <span>
-                {parent.round}차 {parent.kind === 'report' ? '보고' : '댓글'} ·{' '}
+                {parent.round}차{' '}
+                {parent.kind === 'report' ? '보고' : parent.director ? '답변' : '댓글'} ·{' '}
                 {parent.body.split('\n', 1)[0]}
               </span>
             </button>
@@ -355,7 +398,54 @@ export function Conversation(props: Props) {
               showChanges={showChanges}
             />
           )}
+          {interrupted && (
+            <div role="status" className="om-meta om-alert">
+              <CircleAlert size={14} />
+              {receipt.state === 'cancelled'
+                ? '답변 생성을 취소했습니다.'
+                : '응답 실패' + (receipt.error ? ' · ' + receipt.error : '')}
+            </div>
+          )}
           <div className="om-buttons">
+            {execution === 'codex' &&
+              c &&
+              (c.localOnly || (interrupted && receipt.runId === post.runId)) && (
+                <ForwardMessage
+                  post={post}
+                  comment={c}
+                  director={controller}
+                  disabled={locked}
+                  retry={interrupted && receipt.runId === post.runId ? receipt : undefined}
+                />
+              )}
+            {response?.kind === 'supplement' && c && !old && (
+              <AcceptSupplement
+                post={post}
+                answerId={c.id}
+                disabled={locked || !!controller.pending}
+              />
+            )}
+            {response?.kind === 'separate' && c && props.openSeparate && (
+              <button
+                type="button"
+                className="om-emphasis"
+                disabled={locked || !!controller.pending}
+                onClick={() => props.openSeparate?.(c)}
+              >
+                <SquarePen size={14} /> 새 업무로 의논
+              </button>
+            )}
+            {suggested && (
+              <button
+                type="button"
+                className="om-emphasis"
+                aria-haspopup="dialog"
+                onClick={() => openProposal(suggested)}
+              >
+                <FilePenLine size={14} />{' '}
+                {response.kind === 'draft' ? '프롬프트 편집' : '작업 검토'}
+              </button>
+            )}
             {report && !old && props.onComplete && (
               <button
                 className={post.completedAt ? undefined : 'om-emphasis'}
@@ -404,16 +494,17 @@ export function Conversation(props: Props) {
                 {previous === row.runId ? '협업 기록 접기' : '협업 기록 보기'}
               </button>
             )}
-            {c && (
+            {director && <CopyAnswer text={row.body} />}
+            {c && (!interrupted || c.localOnly) && (
               <button
                 type="button"
-                disabled={props.busy}
+                disabled={props.busy || !!controller.pending}
                 onClick={() =>
                   choose({ type: 'reply', target: c, version: post.version, mode: c.mode })
                 }
               >
                 <Reply size={13} />
-                답글
+                {c.localOnly ? '로컬 답글' : '답글'}
               </button>
             )}
           </div>
@@ -473,6 +564,15 @@ export function Conversation(props: Props) {
               </article>
             );
           })}
+          {progress && (
+            <DirectorProgress
+              message={progress}
+              name={
+                current?.settings?.members.find((m) => m.role === 'lead')?.name || 'AI 기술이사'
+              }
+              online={online}
+            />
+          )}
         </div>
         {away && (
           <button type="button" aria-live="polite" className="om-jump" onClick={() => goTo()}>
@@ -489,7 +589,36 @@ export function Conversation(props: Props) {
         {...props}
         onChoose={choose}
         editor={editor}
+        director={controller}
       />
+      {proposal && (
+        <FollowPrompt
+          initial={proposal.text}
+          round={comments.get(proposal.snapshot.lastCommentId)?.round ?? post.round}
+          canUse={
+            !locked &&
+            !controller.pending &&
+            !target &&
+            !draft.intent &&
+            !draft.images?.length &&
+            isClosed(post.status) &&
+            !!post.comments.find((c) => c.runId === post.runId && c.kind === 'report') &&
+            sameConversation(post, proposal.snapshot)
+          }
+          close={() => openProposal(undefined)}
+          insert={(text) => {
+            updateDraft({
+              ...proposal,
+              text,
+              previous: draft.text,
+              outgoingKey: undefined,
+              directorSent: undefined,
+            });
+            openProposal(undefined);
+            requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
+          }}
+        />
+      )}
     </div>
   );
 }

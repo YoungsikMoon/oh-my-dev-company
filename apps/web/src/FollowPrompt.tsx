@@ -54,7 +54,7 @@ export function FollowPrompt({
           {message ||
             (canUse
               ? '입력창에서 확인한 다음 작업을 시작할 수 있습니다.'
-              : '최신 보고가 도착하면 다시 생성하세요. 이 초안은 복사할 수 있습니다.')}
+              : '최신 대화에서만 작업을 시작할 수 있습니다. 다른 답글이나 첨부를 정리하거나 초안을 복사하세요.')}
         </div>
       </DialogContent>
       <DialogActions className="om-follow-actions">

@@ -304,7 +304,11 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
   }, [projects.data, projects.isError, view, run, post, missingRestore]);
   const target = Object.hasOwn(targets, open) ? targets[open] : undefined;
   const draftKey =
-    open + '@' + (target ? (target.seed ? 'ci-' : '') + target.type + target.target.id : 'comment');
+    open +
+    '@' +
+    (target
+      ? JSON.stringify([target.type, target.target.id, target.intent, target.seed])
+      : 'comment');
   const draft: Draft = drafts[draftKey] ?? {
     text: target?.seed ?? '',
     mode:
@@ -330,6 +334,11 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
     setDrafts((old) =>
       Object.fromEntries(Object.entries(old).filter(([key]) => !key.startsWith(id + '@'))),
     );
+    const derived = 'separate@' + id + '@';
+    setForms((old) =>
+      Object.fromEntries(Object.entries(old).filter(([key]) => !key.startsWith(derived))),
+    );
+    setWriting((old) => (old?.startsWith(derived) ? undefined : old));
     setTargets((old) => {
       const next = { ...old };
       delete next[id];
@@ -908,6 +917,22 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
               <TaskRoom
                 key={open}
                 post={post}
+                openSeparate={(answer) => {
+                  if (blocked || !answer.director || answer.postId !== post.id) return;
+                  const initial = newDiscussion(choices, post.projectId);
+                  if (initial.projectId !== post.projectId || !initial.discussion) {
+                    notify('새 업무를 의논할 프로젝트와 채널을 확인해 주세요.');
+                    return;
+                  }
+                  // Keep this draft apart from unrelated drafts and leave the
+                  // project-wide planning step free to suggest a different channel.
+                  const scope = 'separate@' + post.id + '@' + answer.id;
+                  if (!forms[scope]) {
+                    initial.discussion.input = answer.body;
+                    setForms((prev) => writeDraft(prev, scope, initial));
+                  }
+                  setWriting(scope);
+                }}
                 activatePreview={preview === open ? () => previewTask() : undefined}
                 obscured={
                   !!(
