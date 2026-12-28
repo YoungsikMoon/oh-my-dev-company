@@ -611,7 +611,7 @@ export function FlowDetail({
                     view.step &&
                     (state === 'passed' || state === 'succeeded') &&
                     i < task.history.length - 1 ? (
-                      <span>로컬 보고 완료</span>
+                      <span>로컬 보고 제출</span>
                     ) : (
                       <Status state={state} task={task} />
                     )}

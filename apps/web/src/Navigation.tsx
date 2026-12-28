@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
+  ClipboardList,
   FileCheck2,
   RotateCcw,
   CheckCircle2,
@@ -26,7 +27,6 @@ import {
 } from 'lucide-react';
 import { Menu, MenuItem } from '@mui/material';
 import {
-  postStatuses,
   type ListResult,
   type Project,
   type PostStatus,
@@ -45,13 +45,14 @@ import {
   parseOrder,
 } from './projectOrder';
 
-import { tabs, type TaskTab } from './inboxModel';
+import { tabs, visibleStatuses, type TaskTab } from './inboxModel';
 
 export const filters = [
   { id: 'all', title: '전체 업무', Icon: LayoutList },
   { id: 'unread', title: '새 보고', Icon: Bell },
   { id: 'running', title: '진행 중', Icon: CircleDashed },
   { id: 'approval', title: '승인 대기', Icon: FileCheck2 },
+  { id: 'pendingReview', title: '검토 대기', Icon: ClipboardList },
   { id: 'rework', title: '보완 필요', Icon: RotateCcw },
   { id: 'succeeded', title: '업무 완료', Icon: CheckCircle2 },
   { id: 'stopped', title: '중단·실패', Icon: CirclePause },
@@ -89,7 +90,7 @@ function locationView(params = new URLSearchParams(location.search)): View {
     // Employee settings also open this URL in a separate desktop window.
     panel: panel === 'ai' ? 'ai' : management.find((m) => m.id === panel)?.id,
     edit: get('edit'),
-    status: postStatuses.find((s) => s === get('status')),
+    status: visibleStatuses.find((s) => s === get('status')),
     sort: get('sort') === 'created' ? 'created' : undefined,
     assignee: get('assignee'),
     tab: tabs.find((s) => s === get('tab')),

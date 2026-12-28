@@ -8,7 +8,9 @@ import {
   fitColumns,
   labels,
   parseLayout,
+  reviewState,
   stateLabel,
+  visibleStatuses,
   withPinned,
 } from '../apps/web/src/inboxModel.ts';
 
@@ -69,11 +71,44 @@ test('실제 회차 상태와 대기 사유를 구분하고 종료 후 이전 �
   assert.equal(stateLabel({ ...running, reviewing: true }), labels.review);
   assert.equal(stateLabel({ ...running, reworking: true }), '보완 중');
   const closed = { ...running, status: 'succeeded', reviewing: true };
-  assert.equal(stateLabel(closed), labels.done);
+  assert.equal(stateLabel(closed), labels.pendingReview);
   assert.equal(stateLabel({ ...closed, approvalPending: true }), labels.approval);
   assert.equal(stateLabel({ ...closed, status: 'cancelled' }), labels.cancelled);
   assert.equal(stateLabel({ ...closed, status: 'failed' }), labels.failed);
   assert.equal(stateLabel({ ...running, status: 'unknown' }), '상태 확인 중');
+});
+
+test('최종 보고나 GitHub 검증이 끝나도 대표가 직접 완료하기 전까지 검토 대기다', () => {
+  assert.ok(visibleStatuses.includes('pendingReview'));
+  assert.ok(visibleStatuses.every((s: string) => s !== 'done'));
+  const report = {
+    status: 'succeeded',
+    reviewing: false,
+    waitingForAnswer: false,
+    reworking: false,
+    approvalPending: false,
+  };
+  const accepted = { ...report, completedAt: '2026-12-28T01:00:00Z' };
+  for (const githubState of [undefined, 'succeeded']) {
+    assert.equal(stateLabel({ ...report, githubState }), '검토 대기');
+    assert.equal(stateLabel({ ...accepted, githubState }), '업무 완료');
+    assert.equal(stateLabel({ ...accepted, githubState, completedAt: null }), '검토 대기');
+  }
+  for (const githubState of [
+    'waiting',
+    'applying',
+    'pushing',
+    'checking',
+    'failed',
+    'unknown',
+    'cancelled',
+  ]) {
+    assert.equal(reviewState({ ...accepted, githubState }), undefined);
+    assert.notEqual(stateLabel({ ...accepted, githubState }), '업무 완료');
+  }
+  assert.equal(stateLabel({ ...accepted, approvalPending: true }), '승인 대기');
+  assert.equal(stateLabel({ ...accepted, status: 'failed' }), '실패');
+  assert.equal(stateLabel({ ...accepted, status: 'running' }), '진행 중');
 });
 
 test('동시 시도는 각각 별도 프로세스에서 자신의 고정된 인계문 한 건만 받는다', async () => {

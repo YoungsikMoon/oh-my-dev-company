@@ -1,16 +1,20 @@
-import type { Post, PostStatus } from '../../../packages/contracts/index.ts';
+import { postStatuses, type Post, type PostStatus } from '../../../packages/contracts/index.ts';
+
+// "done" is the legacy server query for any closed run, including failures.
+export const visibleStatuses = postStatuses.filter((status) => status !== 'done');
 
 export const labels: Record<PostStatus, string> = {
   all: '전체 업무',
   unread: '새 보고',
   running: '진행 중',
-  done: '보고 완료',
+  done: '종료된 회차',
   stopped: '중단·실패',
   queued: '진행 대기',
   waiting: '답변 대기',
   review: '검토 중',
   rework: '보완 필요',
   approval: '승인 대기',
+  pendingReview: '검토 대기',
   succeeded: '업무 완료',
   cancelled: '중단',
   failed: '실패',
@@ -18,12 +22,19 @@ export const labels: Record<PostStatus, string> = {
 export const tabs = ['chat', 'flow', 'artifacts', 'changes', 'report'] as const;
 export type TaskTab = (typeof tabs)[number];
 
+type Reviewable = Pick<Post, 'status' | 'approvalPending' | 'githubState' | 'completedAt'>;
+
+export function reviewState(p: Reviewable) {
+  if (p.status !== 'succeeded' || p.approvalPending) return;
+  if (p.githubState && p.githubState !== 'succeeded') return;
+  return p.completedAt ? 'succeeded' : 'pendingReview';
+}
+
 export function stateLabel(
-  p: Pick<
-    Post,
-    'status' | 'reviewing' | 'waitingForAnswer' | 'reworking' | 'approvalPending' | 'githubState'
-  >,
+  p: Reviewable & Pick<Post, 'reviewing' | 'waitingForAnswer' | 'reworking'>,
 ) {
+  const review = reviewState(p);
+  if (review) return labels[review];
   if (p.githubState) {
     switch (p.githubState) {
       case 'applying':
@@ -41,7 +52,7 @@ export function stateLabel(
       case 'cancelled':
         return 'GitHub·CI 중단';
       case 'succeeded':
-        return 'GitHub 검증 완료';
+        break;
       default:
         return 'GitHub 상태 확인 중';
     }
@@ -60,7 +71,7 @@ export function stateLabel(
     case 'queued':
       return labels.queued;
     case 'succeeded':
-      return p.approvalPending ? labels.approval : labels.done;
+      return labels.approval;
     default:
       if (p.waitingForAnswer) return labels.waiting;
       if (p.reviewing) return labels.review;

@@ -48,8 +48,7 @@ type Props = WorkScope & {
   navigate: (tab: Tab) => void;
   openEditor?: (edit: string) => void;
   follow: (report: Comment, intent: 'follow' | 'revise', seed?: string) => void;
-  completed?: boolean;
-  onComplete?: (next: boolean) => void;
+  onComplete?: () => void;
 };
 
 type Context = { props: Props; data: ResultData; delivery: DeliveryState };
@@ -201,7 +200,9 @@ function Attention({ props, data, delivery }: Context) {
           ? '종료 사유와 남은 작업을 확인한 뒤 보완할 내용을 알려 주세요.'
           : pending
             ? '검사 결과와 파일별 차이를 검토한 뒤 원본 반영 여부를 결정하세요.'
-            : '결과물을 확인한 뒤 필요한 작업이 있으면 추가로 지시하세요.';
+            : props.post.completedAt
+              ? '대표가 업무를 완료했습니다. 필요한 경우 완료를 취소하거나 새 지시를 남기세요.'
+              : '결과를 검토한 뒤 업무를 완료하거나 보완을 요청하세요.';
   return (
     <section className="wr-section">
       <h3>검토할 사항</h3>
@@ -262,7 +263,8 @@ function Duration({ elapsed }: { elapsed?: number }) {
 }
 
 function DecisionBar({ props, delivery }: Context) {
-  const { report, navigate, follow, blocked, completed, onComplete, visible } = props;
+  const { report, navigate, follow, blocked, onComplete, visible } = props;
+  const completedAt = props.post.completedAt;
   const disabled = blocked || !visible;
   const current = isCurrent(props);
   const complete = canComplete(props, delivery.review);
@@ -273,6 +275,17 @@ function DecisionBar({ props, delivery }: Context) {
       {!current && <p>이전 회차입니다. 보완 요청과 추가 지시는 최신 보고에서 작성하세요.</p>}
       <div className="rd-actions">
         {delivery.approvalButton()}
+        {onComplete && (
+          <button
+            type="button"
+            className={completedAt ? 'outline' : 'primary'}
+            disabled={disabled}
+            onClick={onComplete}
+          >
+            <CheckCheck size={15} />
+            {completedAt ? '완료 취소' : '업무 완료'}
+          </button>
+        )}
         {current && report && (
           <>
             <button
@@ -295,19 +308,6 @@ function DecisionBar({ props, delivery }: Context) {
             </button>
           </>
         )}
-        {current && props.run.status === 'succeeded' && onComplete && (
-          <button
-            type="button"
-            className="outline"
-            disabled={disabled || (!complete && !completed)}
-            aria-pressed={!!completed}
-            title="이 기기의 업무 목록에만 표시합니다."
-            onClick={() => onComplete(!completed)}
-          >
-            <CheckCheck size={15} />
-            {completed ? '완료 표시 해제' : '업무 완료 표시'}
-          </button>
-        )}
         {current && complete && report && domain && !domain.archived && props.openEditor && (
           <button
             type="button"
@@ -325,13 +325,15 @@ function DecisionBar({ props, delivery }: Context) {
           결과물 확인
         </button>
       </div>
-      {current && props.run.status === 'succeeded' && onComplete && (
+      {current && props.run.status === 'succeeded' && (
         <small>
           {props.post.githubState && props.post.githubState !== 'succeeded'
-            ? '원격 반영과 CI 성공을 확인한 후 완료 표시를 할 수 있습니다.'
-            : complete || completed
-              ? '완료 표시는 이 기기에만 저장되며 업무 기록과 원본 파일은 유지됩니다.'
-              : '개발 결과를 원본에 반영한 후 이 기기에서 업무 완료를 표시할 수 있습니다.'}
+            ? 'GitHub 반영과 CI가 성공한 후 업무를 완료할 수 있습니다.'
+            : props.post.approvalPending
+              ? '개발 결과를 원본에 반영한 후 업무를 완료할 수 있습니다.'
+              : completedAt
+                ? '대표가 업무를 완료했습니다 · ' + new Date(completedAt).toLocaleString('ko-KR')
+                : '최종 보고를 읽어도 업무는 검토 대기로 남습니다.'}
         </small>
       )}
     </footer>

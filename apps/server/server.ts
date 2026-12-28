@@ -556,6 +556,32 @@ export function createOffice(opts: Options) {
     input(req.body, []);
     return store.read(key(req), id(req));
   });
+  app.post(api + '/posts/:id/completion', async (req) => {
+    const b = input(req.body, [
+      'runId',
+      'reportId',
+      'expectedVersion',
+      'expectedRevision',
+      'completed',
+    ]);
+    if (
+      typeof b.expectedVersion !== 'number' ||
+      typeof b.expectedRevision !== 'number' ||
+      typeof b.completed !== 'boolean'
+    )
+      return invalid('업무 완료 요청을 확인해 주세요.');
+    const runId = string(b.runId);
+    const reportId = string(b.reportId);
+    if (runId !== b.runId || reportId !== b.reportId)
+      return invalid('업무 회차와 최종 보고를 확인해 주세요.');
+    return store.completion(key(req), id(req), {
+      runId,
+      reportId,
+      expectedVersion: number(b.expectedVersion, 1),
+      expectedRevision: number(b.expectedRevision, 0, Number.MAX_SAFE_INTEGER - 1),
+      completed: b.completed,
+    });
+  });
   if (!demo) {
     app.get(api + '/runs/:id/delivery', async (req) => store.delivery(id(req)));
     app.post(api + '/runs/:id/apply', async (req) => store.apply(key(req), id(req), req.body));

@@ -83,6 +83,8 @@ const board = readFileSync(
   new URL('../../packages/contracts/post-summary.sql', import.meta.url),
   'utf8',
 );
+const reviewable =
+  "done AND status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded')";
 const filters: Record<PostStatus, string> = {
   all: '1',
   running: 'NOT done',
@@ -94,8 +96,8 @@ const filters: Record<PostStatus, string> = {
   review: 'reviewing',
   rework: 'reworking',
   approval: "approvalPending OR githubState='waiting'",
-  succeeded:
-    "status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded')",
+  pendingReview: reviewable + ' AND completedAt IS NULL',
+  succeeded: reviewable + ' AND completedAt IS NOT NULL',
   cancelled: "status='cancelled' OR githubState='cancelled'",
   failed: "status='failed' OR githubState='failed'",
 };
@@ -710,6 +712,68 @@ export class Store {
       }
       return { postId, commentId };
     });
+  }
+
+  completion(
+    key: string,
+    postId: string,
+    input: {
+      runId: string;
+      reportId: string;
+      expectedVersion: number;
+      expectedRevision: number;
+      completed: boolean;
+    },
+  ) {
+    const { runId, reportId, expectedVersion, expectedRevision, completed } = input;
+    return this.command(
+      key,
+      ['completion', postId, runId, reportId, expectedVersion, expectedRevision, completed],
+      () => {
+        // Read the same eligibility as the inbox while holding the command's writer lock.
+        // Only the latest round is eligible. A follow-up never inherits the previous decision.
+        const from = completed ? filters.pendingReview : filters.succeeded;
+        const post = required(
+          this.one<{ projectId: string; boardId: string; eligible: number }>(
+            `WITH latest AS (${board} WHERE p.id=?)
+             SELECT projectId,boardId,(${from} AND runId=? AND version=? AND completionRevision=?
+               AND EXISTS(SELECT 1 FROM comments WHERE postId=? AND runId=? AND id=? AND kind='report')
+             ) eligible FROM latest`,
+            postId,
+            runId,
+            expectedVersion,
+            expectedRevision,
+            postId,
+            runId,
+            reportId,
+          ),
+        );
+        activeBoard(this.db, post.projectId, post.boardId);
+        if (!post.eligible)
+          fail(
+            409,
+            '업무 상태가 변경되었거나 처리를 마치지 않았습니다. 최신 최종 보고를 확인해 주세요.',
+          );
+
+        const time = now();
+        this.execute(
+          `INSERT INTO task_completion(runId,completedAt,revision) VALUES(?,?,1)
+           ON CONFLICT(runId) DO UPDATE SET completedAt=excluded.completedAt,revision=revision+1`,
+          runId,
+          completed ? time : null,
+        );
+        if (completed)
+          this.execute('UPDATE comments SET readAt=coalesce(readAt,?) WHERE id=?', time, reportId);
+        this.execute('UPDATE posts SET updatedAt=? WHERE id=?', time, postId);
+        this.execute(
+          'INSERT INTO events(postId,kind,createdAt) VALUES(?,?,?)',
+          postId,
+          completed ? 'post.completed' : 'post.reopened',
+          time,
+        );
+        return { postId, runId };
+      },
+    );
   }
 
   followUp(key: string, postId: string, input: FollowInput) {

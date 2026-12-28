@@ -2,6 +2,7 @@
 -- Only public comments update the preview, never tool output or a future plan.
 SELECT p.*, (json_extract(r.settings,'$.live') IS NOT NULL) actual,
        r.round, r.id runId, r.status, g.state githubState,
+       decision.completedAt, coalesce(decision.revision,0) completionRevision,
        r.closedAt IS NOT NULL AND (g.state IS NULL OR g.state IN ('succeeded','failed','cancelled')) done,
        (SELECT json_group_array(boardId ORDER BY boardId)
         FROM task_routes WHERE postId=p.id) participantBoards,
@@ -62,6 +63,7 @@ SELECT p.*, (json_extract(r.settings,'$.live') IS NOT NULL) actual,
 FROM posts p JOIN runs r ON r.postId=p.id
   AND r.round=(SELECT MAX(round) FROM runs WHERE postId=p.id)
 LEFT JOIN github_runs g ON g.runId=r.id AND g.projectId=p.projectId
+LEFT JOIN task_completion decision ON decision.runId=r.id
 JOIN projects owner ON owner.id=p.projectId
 JOIN boards channel ON channel.id=p.boardId AND channel.projectId=p.projectId
 LEFT JOIN domains area ON area.id=channel.domainId AND area.projectId=p.projectId

@@ -43,6 +43,35 @@ pub fn number(value: &Value, min: i64, max: i64) -> Result<i64> {
 }
 pub const MAX: i64 = 9_007_199_254_740_991;
 
+pub fn completion(body: &Value) -> Result<()> {
+    fields(
+        body,
+        &[
+            "runId",
+            "reportId",
+            "expectedVersion",
+            "expectedRevision",
+            "completed",
+        ],
+    )?;
+    for id in ["runId", "reportId"] {
+        if text(&body[id], 200)? != body[id] {
+            return Err(invalid());
+        }
+    }
+    if !body["completed"].is_boolean()
+        || !body["expectedVersion"]
+            .as_i64()
+            .is_some_and(|n| (1..=MAX).contains(&n))
+        || !body["expectedRevision"]
+            .as_i64()
+            .is_some_and(|n| (0..MAX).contains(&n))
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 pub fn delete_post(body: &Value) -> Result<()> {
     fields(
         body,
@@ -216,6 +245,36 @@ pub fn normalize(body: &mut Value, follow: bool, demo: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_requires_exact_identifiers_revision_and_boolean() -> Result<()> {
+        let body = json!({
+            "runId":"r1","reportId":"c1","expectedVersion":2,
+            "expectedRevision":0,"completed":true
+        });
+        completion(&body)?;
+        for field in body.as_object().unwrap().keys() {
+            let mut missing = body.clone();
+            missing.as_object_mut().unwrap().remove(field);
+            assert_eq!(completion(&missing).unwrap_err().status, 422);
+        }
+        for (key, bad) in [
+            ("runId", json!(" r1")),
+            ("reportId", json!("")),
+            ("expectedVersion", json!("2")),
+            ("expectedVersion", json!(0)),
+            ("expectedRevision", json!(-1)),
+            ("expectedRevision", json!(0.5)),
+            ("expectedRevision", json!(MAX)),
+            ("completed", json!("true")),
+            ("actor", json!("assistant")),
+        ] {
+            let mut invalid = body.clone();
+            invalid[key] = bad;
+            assert_eq!(completion(&invalid).unwrap_err().status, 422);
+        }
+        Ok(())
+    }
 
     #[test]
     fn delete_post_requires_confirmation_and_snapshot_without_paths() -> Result<()> {

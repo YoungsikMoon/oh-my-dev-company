@@ -23,7 +23,8 @@ import type { Comment, PostDetail, Project, Run } from '../../../packages/contra
 import { api, explain } from './api';
 import { People } from './Avatar';
 import { Status } from './Inbox';
-import { tabs, type TaskTab } from './inboxModel';
+import { reviewState, tabs, type TaskTab } from './inboxModel';
+import { canComplete } from './resultData';
 import {
   Conversation,
   isClosed,
@@ -57,8 +58,6 @@ type Props = {
   go: (v: View, replace?: boolean) => void;
   pinned: boolean;
   togglePin: () => void;
-  completed: boolean;
-  onComplete: (next: boolean) => void;
   draft: Draft;
   target?: Composer;
   onChoose: (next?: Composer) => void;
@@ -81,8 +80,6 @@ export function TaskRoom({
   go,
   pinned,
   togglePin,
-  completed,
-  onComplete,
   draft,
   target,
   onChoose,
@@ -133,6 +130,22 @@ export function TaskRoom({
     (board.domainId && byDomain(project, board.domainId)?.archived !== false)
   );
   const disabled = blocked || readOnly;
+  const onComplete =
+    !readOnly &&
+    !selected.isError &&
+    run &&
+    report &&
+    reviewState(post) &&
+    canComplete({ post, project, report, run, execution }, undefined)
+      ? () =>
+          send('/posts/' + encodeURIComponent(post.id) + '/completion', {
+            runId: run.id,
+            reportId: report.id,
+            expectedVersion: post.version,
+            expectedRevision: post.completionRevision ?? 0,
+            completed: !post.completedAt,
+          })
+      : undefined;
   function navigate(tab: TaskTab, roundRun?: string, node?: string) {
     go({
       ...view,
@@ -214,6 +227,7 @@ export function TaskRoom({
         run={run}
         linkedComment={view.comment}
         showReport={(id) => navigate('report', id)}
+        onComplete={onComplete}
         showChanges={(id) => navigate('changes', id)}
         openSettings={() => go({ project: post.projectId, panel: 'ai', edit: 'start' })}
       />
@@ -257,8 +271,7 @@ export function TaskRoom({
         navigate={(next) => navigate(next, run.id)}
         openEditor={(edit) => go({ ...view, project: post.projectId, panel: 'boards', edit })}
         follow={follow}
-        completed={activeRun && completed}
-        onComplete={activeRun ? onComplete : undefined}
+        onComplete={onComplete}
       />
     );
   }
@@ -299,7 +312,7 @@ export function TaskRoom({
         </div>
         <div className="room-name">
           <Heading title={post.title}>{post.title}</Heading>
-          <Status post={post} completed={completed} />
+          <Status post={post} />
         </div>
         <div className="tab-row">
           <div className="desk-tabs" role="tablist" aria-label="업무 보기" ref={tabList}>

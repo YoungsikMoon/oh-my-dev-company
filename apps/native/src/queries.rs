@@ -3,6 +3,10 @@ use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, typ
 use serde_json::{Map, Value, json};
 
 const BOARD: &str = include_str!("../../../packages/contracts/post-summary.sql");
+const PENDING_REVIEW: &str = "done AND status='succeeded' AND NOT approvalPending
+    AND (githubState IS NULL OR githubState='succeeded') AND completedAt IS NULL";
+const COMPLETED: &str = "done AND status='succeeded' AND NOT approvalPending
+    AND (githubState IS NULL OR githubState='succeeded') AND completedAt IS NOT NULL";
 const FILTERS: &[(&str, &str)] = &[
     ("all", "1"),
     ("running", "NOT done"),
@@ -17,10 +21,8 @@ const FILTERS: &[(&str, &str)] = &[
     ("review", "reviewing"),
     ("rework", "reworking"),
     ("approval", "approvalPending OR githubState='waiting'"),
-    (
-        "succeeded",
-        "status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded')",
-    ),
+    ("pendingReview", PENDING_REVIEW),
+    ("succeeded", COMPLETED),
     ("cancelled", "status='cancelled' OR githubState='cancelled'"),
     ("failed", "status='failed' OR githubState='failed'"),
 ];
@@ -233,6 +235,29 @@ pub fn ai(db: &Connection, id: &str) -> Result<Value> {
         json!({"system":general["system"],"version":general["version"],"connection":general["connection"],
         "project":local["project"],"members":local["members"],"inventory":project_inventory(general["inventory"].take(),local["inventory"].take(),id),"recent":recent}),
     )
+}
+
+// Use the same latest-round and delivery checks as the inbox, under the
+// command's immediate transaction. Reading a report is never a completion.
+pub fn completion_allowed(db: &Connection, post_id: &str, body: &Value) -> Result<bool> {
+    let from = if body["completed"] == true {
+        PENDING_REVIEW
+    } else {
+        COMPLETED
+    };
+    Ok(db
+        .prepare(&format!(
+            "WITH latest AS ({BOARD} WHERE p.id=?1 AND p.version=?2 AND r.id=?3)
+             SELECT 1 FROM latest WHERE {from} AND completionRevision=?4
+             AND EXISTS(SELECT 1 FROM comments WHERE postId=?1 AND runId=?3 AND id=?5 AND kind='report')"
+        ))?
+        .exists(params![
+            post_id,
+            body["expectedVersion"].as_i64(),
+            body["runId"].as_str(),
+            body["expectedRevision"].as_i64(),
+            body["reportId"].as_str(),
+        ])?)
 }
 
 pub fn list(db: &Connection, query: &Value) -> Result<Value> {
@@ -632,8 +657,8 @@ mod tests {
     }
 
     #[test]
-    fn pending_delivery_counts_as_reported_but_not_completed_until_applied() -> Result<()> {
-        let db = fixture()?;
+    fn applying_local_changes_still_requires_owner_review() -> Result<()> {
+        let mut db = fixture()?;
         db.execute_batch(
             r#"INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt,closedAt,settings,plan)
                VALUES ('r2','b',2,'수정','development','succeeded','3','4','{"live":{}}','{"delivery":{}}');
@@ -645,14 +670,22 @@ mod tests {
         assert_eq!(before["items"], json!([]));
         assert_eq!(before["counts"]["done"], 1);
         assert_eq!(before["statusCounts"]["approval"], 1);
+        assert_eq!(before["statusCounts"]["pendingReview"], 0);
+        let body = json!({"runId":"r2","reportId":"c2","expectedVersion":1,
+            "expectedRevision":0,"completed":true});
+        let denied = crate::commands::completion(&mut db, "review", "b", &body).unwrap_err();
+        assert_eq!(denied.status, 409);
         db.execute(
             "UPDATE runs SET plan=json_set(plan,'$.delivery.appliedAt','5') WHERE id='r2'",
             [],
         )?;
-        let after = list(&db, &completed)?;
+        let after = list(&db, &json!({"status":"pendingReview"}))?;
         assert_eq!(after["total"], 1);
         assert_eq!(after["items"][0]["runId"], "r2");
         assert_eq!(after["statusCounts"]["approval"], 0);
+        assert_eq!(after["statusCounts"]["succeeded"], 0);
+        crate::commands::completion(&mut db, "review", "b", &body)?;
+        assert_eq!(list(&db, &completed)?["total"], 1);
         Ok(())
     }
 

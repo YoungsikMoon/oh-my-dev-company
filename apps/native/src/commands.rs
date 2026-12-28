@@ -268,6 +268,57 @@ pub fn read(db: &mut Connection, key: &str, comment_id: &str) -> Result<Value> {
     })
 }
 
+pub fn completion(db: &mut Connection, key: &str, post_id: &str, body: &Value) -> Result<Value> {
+    let args = json!([
+        "completion",
+        post_id,
+        body["runId"],
+        body["reportId"],
+        body["expectedVersion"],
+        body["expectedRevision"],
+        body["completed"]
+    ]);
+    command(db, key, args, |db| {
+        let post = current(db, post_id)?;
+        projects::active_board(db, &post.project, Some(&post.board))?;
+        if !crate::queries::completion_allowed(db, post_id, body)? {
+            return Err(Error::new(
+                409,
+                "업무 상태가 변경되었거나 처리를 마치지 않았습니다. 최신 최종 보고를 확인해 주세요.",
+            ));
+        }
+        let time = now();
+        let completed = body["completed"] == true;
+        // Preserve the revision on reopen: a delayed earlier request must
+        // never seal a newly reopened report.
+        db.execute(
+            "INSERT INTO task_completion(runId,completedAt,revision) VALUES(?,?,1)
+             ON CONFLICT(runId) DO UPDATE SET completedAt=excluded.completedAt,revision=revision+1",
+            params![post.run, completed.then_some(&time)],
+        )?;
+        if completed {
+            db.execute(
+                "UPDATE comments SET readAt=coalesce(readAt,?) WHERE id=?",
+                params![time, body["reportId"].as_str()],
+            )?;
+        }
+        db.execute(
+            "UPDATE posts SET updatedAt=? WHERE id=?",
+            params![time, post_id],
+        )?;
+        let kind = if completed {
+            "post.completed"
+        } else {
+            "post.reopened"
+        };
+        db.execute(
+            "INSERT INTO events(postId,kind,createdAt) VALUES(?,?,?)",
+            params![post_id, kind, time],
+        )?;
+        Ok(json!({"postId":post_id,"runId":post.run}))
+    })
+}
+
 pub fn follow_up(db: &mut Connection, key: &str, post_id: &str, body: &Value) -> Result<Value> {
     let args = json!([
         "followUp",
@@ -594,6 +645,133 @@ mod tests {
         assert!(tick(&mut db)?);
         assert!(!tick(&mut db)?);
         assert_eq!(counts(&db)?, (17, 17, 1));
+        Ok(())
+    }
+
+    #[test]
+    fn completion_is_durable_idempotent_and_bound_to_one_reviewed_round() -> Result<()> {
+        use crate::queries::{detail, list};
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("office.sqlite");
+        let mut db = crate::db::open(&path, true)?;
+        let mut other = crate::db::open(&path, false)?;
+        let body = json!({"runId":"r1","reportId":"c1","expectedVersion":2,
+            "expectedRevision":0,"completed":true});
+        let pending = json!({"status":"pendingReview"});
+        let initial = list(&db, &pending)?;
+        assert_eq!(initial["total"], 1);
+        assert_eq!(initial["statusCounts"]["succeeded"], 0);
+        for (field, value) in [
+            ("runId", json!("other")),
+            ("reportId", json!("other")),
+            ("expectedVersion", json!(1)),
+            ("expectedRevision", json!(1)),
+            ("completed", json!(false)),
+        ] {
+            let mut stale = body.clone();
+            stale[field] = value;
+            assert_eq!(
+                completion(&mut db, "confirm", "b26", &stale)
+                    .unwrap_err()
+                    .status,
+                409
+            );
+        }
+        let response = completion(&mut db, "confirm", "b26", &body)?;
+        assert_eq!(response, json!({"postId":"b26","runId":"r1"}));
+        assert_eq!(completion(&mut other, "confirm", "b26", &body)?, response);
+        assert_eq!(
+            completion(&mut other, "second", "b26", &body)
+                .unwrap_err()
+                .status,
+            409
+        );
+        let hash: String =
+            db.query_row("SELECT hash FROM commands WHERE key='confirm'", [], |row| {
+                row.get(0)
+            })?;
+        assert_eq!(hash, digest(r#"["completion","b26","r1","c1",2,0,true]"#));
+        drop(db);
+        drop(other);
+        let mut db = crate::db::open(&path, false)?;
+        let saved = detail(&db, "b26", &json!({}))?;
+        assert!(saved["completedAt"].is_string());
+        assert_eq!(saved["completionRevision"], 1);
+        assert_eq!(saved["unread"], false);
+        assert_eq!(saved["version"], 2);
+        let accepted = list(&db, &pending)?;
+        assert_eq!(accepted["total"], 0);
+        assert_eq!(accepted["statusCounts"]["succeeded"], 1);
+        let reopen = json!({"completed":false,"expectedRevision":1,
+            "runId":"r1","reportId":"c1","expectedVersion":2});
+        assert_eq!(
+            completion(&mut db, "confirm", "b26", &reopen)
+                .unwrap_err()
+                .status,
+            409
+        );
+        completion(&mut db, "reopen", "b26", &reopen)?;
+        assert_eq!(completion(&mut db, "confirm", "b26", &body)?, response);
+        assert_eq!(
+            completion(&mut db, "stale", "b26", &body)
+                .unwrap_err()
+                .status,
+            409
+        );
+        let reopened = detail(&db, "b26", &json!({}))?;
+        assert!(reopened["completedAt"].is_null());
+        assert_eq!(reopened["completionRevision"], 2);
+        assert_eq!(list(&db, &pending)?["total"], 1);
+        let events: i64 = db.query_row(
+            "SELECT count(*) FROM events WHERE kind IN ('post.completed','post.reopened')",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(events, 2);
+        let mut approved = body.clone();
+        approved["expectedRevision"] = json!(2);
+        completion(&mut db, "again", "b26", &approved)?;
+        follow_up(
+            &mut db,
+            "follow",
+            "b26",
+            &json!({
+                "reportId":"c1","expectedRound":1,"expectedVersion":2,"instruction":"재검토","mode":"analysis"
+            }),
+        )?;
+        assert_eq!(list(&db, &pending)?["total"], 0);
+        while tick(&mut db)? {}
+        let new_round = list(&db, &pending)?;
+        assert_eq!(new_round["total"], 1);
+        assert_eq!(new_round["items"][0]["round"], 2);
+        assert_eq!(new_round["items"][0]["completionRevision"], 0);
+        assert!(new_round["items"][0]["completedAt"].is_null());
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_delivery_invalidates_the_earlier_decision_and_requires_fresh_review() -> Result<()> {
+        let mut db = crate::db::open(Path::new(":memory:"), true)?;
+        let mut body = json!({"runId":"r1","reportId":"c1","expectedVersion":2,
+            "expectedRevision":0,"completed":true});
+        completion(&mut db, "first", "b26", &body)?;
+        db.execute_batch("INSERT INTO github_runs VALUES('r1','p-demo','checking',1,'{}')")?;
+        body["expectedRevision"] = json!(2);
+        for state in ["checking", "failed", "cancelled", "unknown", "waiting"] {
+            db.execute("UPDATE github_runs SET state=?", [state])?;
+            assert_eq!(
+                completion(&mut db, "retry", "b26", &body)
+                    .unwrap_err()
+                    .status,
+                409
+            );
+        }
+        db.execute_batch("UPDATE github_runs SET state='succeeded'")?;
+        let tasks = crate::queries::list(&db, &json!({"status":"pendingReview"}))?;
+        assert_eq!(tasks["total"], 1);
+        assert_eq!(tasks["statusCounts"]["succeeded"], 0);
+        assert_eq!(tasks["items"][0]["completionRevision"], 2);
+        completion(&mut db, "retry", "b26", &body)?;
         Ok(())
     }
 

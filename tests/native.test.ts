@@ -552,10 +552,11 @@ test(
     const detail = await request<PostDetail>(post);
     assert.equal(detail.comments.length, 1);
     const byLead = await request<ListResult>(
-      '/posts?sort=created&status=succeeded&assignee=' + detail.assignees[0].id,
+      '/posts?sort=created&status=pendingReview&assignee=' + detail.assignees[0].id,
     );
     assert.equal(byLead.total, 1);
-    assert.equal(byLead.statusCounts.succeeded, 1);
+    assert.equal(byLead.statusCounts.pendingReview, 1);
+    assert.equal(byLead.statusCounts.succeeded, 0);
     assert.deepEqual(byLead.items[0].assignees, detail.assignees);
     assert.equal(byLead.items[0].previewAt, detail.comments[0].createdAt);
     assert.equal(byLead.items[0].preview, detail.comments[0].body.slice(0, 200));
@@ -610,6 +611,36 @@ test(
     await request(runPath + '/apply', { ...approval, commit: '' }, 422);
     await request(runPath + '/apply', { ...approval, path: source }, 422);
     assert.equal((await request<PostDetail>(post)).round, detail.round);
+    const completion = {
+      runId: posted.runId,
+      reportId: report.id,
+      expectedVersion: detail.version,
+      expectedRevision: 0,
+      completed: true,
+    };
+    const complete = post + '/completion';
+    await request(complete, { ...completion, completed: 'true' }, 422);
+    await request(complete, { ...completion, expectedVersion: detail.version + 1 }, 409);
+    const accepted = await request<Result>(complete, completion, 200, 'complete-1');
+    assert.deepEqual(accepted, { postId: posted.postId, runId: posted.runId });
+    assert.deepEqual(await request(complete, completion, 200, 'complete-1'), accepted);
+    const acceptedPost = await request<PostDetail>(post);
+    assert.ok(acceptedPost.completedAt);
+    assert.equal(acceptedPost.completionRevision, 1);
+    assert.equal(acceptedPost.unread, false);
+    assert.equal(acceptedPost.comments.length, detail.comments.length);
+    const finished = await request<ListResult>(
+      '/posts?projectId=' + projectId + '&status=succeeded',
+    );
+    assert.equal(finished.total, 1);
+    assert.equal(finished.statusCounts.pendingReview, 0);
+    await request(complete, { ...completion, expectedRevision: 1, completed: false });
+    await request(complete, completion, 409);
+    await request(complete, completion, 200, 'complete-1');
+    const reopened = await request<PostDetail>(post);
+    assert.equal(reopened.completedAt, null);
+    assert.equal(reopened.completionRevision, 2);
+    assert.equal((await list()).statusCounts.pendingReview, 1);
     await request('/reports/' + report.id + '/read', {});
     const reply = { body: '확인했습니다.', parentId: report.id };
     await request(post + '/comments', reply, 201);

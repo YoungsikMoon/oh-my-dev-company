@@ -16,6 +16,7 @@ import {
   GitCompareArrows,
   FileText,
   CheckCircle2,
+  CheckCheck,
   CircleDashed,
   CornerDownRight,
   History,
@@ -67,6 +68,7 @@ type Props = ChatComposerProps & {
   linkedComment?: string;
   graph: (id: string, nodeId?: string) => void;
   showReport?: (id: string) => void;
+  onComplete?: () => void;
 };
 
 const transfers = { question: '질문', answer: '답변', advice: '의견 요청', handoff: '인계' };
@@ -354,6 +356,22 @@ export function Conversation(props: Props) {
             />
           )}
           <div className="om-buttons">
+            {report && !old && props.onComplete && (
+              <button
+                className={post.completedAt ? undefined : 'om-emphasis'}
+                type="button"
+                disabled={props.blocked || !online}
+                onClick={props.onComplete}
+                title={
+                  post.completedAt
+                    ? '검토 대기로 되돌리기'
+                    : '이 회차의 최종 보고를 수락하고 업무 완료'
+                }
+              >
+                <CheckCheck size={15} />
+                {post.completedAt ? '완료 취소' : '업무 완료'}
+              </button>
+            )}
             {report && showReport && (
               <button type="button" className="om-emphasis" onClick={() => showReport(row.runId)}>
                 <FileText size={14} />

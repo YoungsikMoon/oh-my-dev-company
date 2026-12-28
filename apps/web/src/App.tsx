@@ -62,7 +62,8 @@ import { deletionRequest, matchesDeletion, forgetTask, type TaskDeleted } from '
 import { forgetChatPosition } from './useChatScroll';
 import { Welcome } from './AiStart';
 import { analysisExample, type AiDrafts, type AiPage } from './aiWorkspace';
-import { labels, withPinned } from './inboxModel';
+import { labels, reviewState, withPinned } from './inboxModel';
+import { useLegacyCompletion } from './legacyCompletion';
 import { OfficeSearch, WorkspaceActions, WorkspaceFooter } from './WorkspaceTools';
 import { UpdateContext, useUpdates, VersionButton } from './Updates';
 
@@ -127,7 +128,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
   const [finding, find] = useState(false);
   const [notice, notify] = useState('');
   const pins = useMarks('pins', notify);
-  const finished = useMarks('completedRuns', notify);
+  useLegacyCompletion(online && conn.execution === 'codex', notify);
   const project = view.project || '',
     board = view.board || '',
     domain = board ? '' : view.domain || '',
@@ -325,7 +326,6 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
     const runs = forgetTask(client, id);
     forgetChatPosition(conn.execution + '/' + id);
     pins.remove(new Set([id]));
-    finished.remove(runs);
     askDeleteTask((old) => (old?.post.id === id ? undefined : old));
     setDrafts((old) =>
       Object.fromEntries(Object.entries(old).filter(([key]) => !key.startsWith(id + '@'))),
@@ -384,6 +384,47 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
 
   // Keep selection in the URL, so refresh, native reload and browser history restore the same task.
   const first = withPinned(list.data?.items ?? [], pins.ids)[0]?.id;
+  // A decision in this window or another can move a task out of the current
+  // queue. Wait for both snapshots before previewing the next remaining task.
+  useEffect(() => {
+    if (
+      !post ||
+      run ||
+      view.panel ||
+      (filter !== 'pendingReview' && filter !== 'succeeded') ||
+      !list.data ||
+      list.isFetching ||
+      detail.isFetching ||
+      list.isError ||
+      detail.isError ||
+      editedSearch.current
+    )
+      return;
+    const state = reviewState(post);
+    if (!state || state === filter || list.data.items.some((item) => item.id === post.id)) return;
+    go(
+      {
+        ...view,
+        page: Math.min(view.page ?? 1, Math.max(1, Math.ceil(list.data.total / limit))),
+        post: undefined,
+        tab: undefined,
+        roundRun: undefined,
+        node: undefined,
+        comment: undefined,
+      },
+      true,
+    );
+  }, [
+    filter,
+    view,
+    run,
+    post,
+    list.data,
+    list.isFetching,
+    detail.isFetching,
+    list.isError,
+    detail.isError,
+  ]);
   useEffect(() => {
     if (
       first &&
@@ -520,6 +561,8 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
       } else if (path.endsWith('/cancel')) {
         setStop('');
         notify('중단 요청을 접수했습니다.');
+      } else if (path.endsWith('/completion')) {
+        notify(command.body.completed ? '업무를 완료했습니다.' : '검토 대기로 되돌렸습니다.');
       } else {
         const follow = path.endsWith('/follow-ups');
         setDrafts((prev) => {
@@ -740,6 +783,8 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
             '커밋 ' +
             String(pending.body.commit).slice(0, 12) +
             '의 원본 반영 결과를 받지 못했습니다. 승인한 요청을 같은 키로 다시 전송합니다.'
+          ) : pending.path.endsWith('/completion') ? (
+            '업무 완료 상태를 확인하지 못했습니다. 같은 요청으로 결과를 확인해 주세요.'
           ) : pending.path.startsWith('/posts/') && pending.path.endsWith('/delete') ? (
             '업무 #' +
             pending.body.confirmNumber +
@@ -808,7 +853,6 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
                 }
                 limit={limit}
                 pins={pins}
-                finished={finished}
               />
             )
           }
@@ -895,8 +939,6 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
                 go={go}
                 pinned={pins.ids.includes(open)}
                 togglePin={() => pins.toggle(open)}
-                completed={finished.ids.includes(post.runId)}
-                onComplete={(next) => finished.toggle(post.runId, next)}
               />
             ) : (
               <p className="wait" role="status">

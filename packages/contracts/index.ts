@@ -180,12 +180,16 @@ export const postStatuses = [
   'review',
   'rework',
   'approval',
+  'pendingReview',
   'succeeded',
   'cancelled',
   'failed',
 ] as const;
 export type PostStatus = (typeof postStatuses)[number];
 export interface Post extends PostInput {
+  // The CEO's decision belongs to this run, independent of the model's result.
+  completedAt?: string | null;
+  completionRevision?: number;
   participantBoards?: string[];
   githubState?: string;
   actual?: number;

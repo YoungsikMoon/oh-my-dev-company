@@ -215,10 +215,6 @@
   display: block;
   margin-top: 8px;
 }
-.wr-footer button[aria-pressed='true'] {
-  color: var(--accent);
-  background: var(--tint);
-}
 @container (max-width: 510px) {
   .wr-content {
     padding-top: 17px;

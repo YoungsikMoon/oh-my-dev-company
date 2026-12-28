@@ -168,10 +168,11 @@ test('SSE 재연결은 Last-Event-ID 다음부터 이어지고 종료 기록과 
   const detail = await get<PostDetail>('/posts/' + created.postId);
   assert.equal(detail.comments.length, 1);
   const byLead = await get<ListResult>(
-    '/posts?sort=created&status=succeeded&assignee=' + detail.assignees[0].id,
+    '/posts?sort=created&status=pendingReview&assignee=' + detail.assignees[0].id,
   );
   assert.equal(byLead.total, 1);
-  assert.equal(byLead.statusCounts.succeeded, 1);
+  assert.equal(byLead.statusCounts.pendingReview, 1);
+  assert.equal(byLead.statusCounts.succeeded, 0);
   assert.equal(byLead.items[0].previewAt, detail.comments[0].createdAt);
   const report = detail.comments[0];
   assert.equal(report.kind, 'report');

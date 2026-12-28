@@ -517,6 +517,12 @@ async fn post(office: &Arc<Office>, route: &[&str], key: String, mut b: Value) -
                 })
                 .await
         }
+        ["posts", _, "completion"] => {
+            input::completion(&b)?;
+            office
+                .sql(move |db| commands::completion(db, &key, &id, &b))
+                .await
+        }
         ["posts", _, "delete"] => {
             input::delete_post(&b)?;
             // Finish cleanup and notify other windows even if this client disconnects.

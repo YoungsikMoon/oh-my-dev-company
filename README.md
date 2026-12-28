@@ -47,6 +47,8 @@ Permitted work can use domain guidance, role and skill preferences and up to thr
 | Is the proposed change ready? | Inspect **코드 변경** (diff), then check tests, QA feedback and remaining risks in **최종 보고** (final report). Approve the exact commit to update your local branch. |
 | Should it go to GitHub? | If you connected a repository, review the targets, commit and deployment effects. After you approve a push, the task shows the matching Actions run and required checks for each target. |
 
+After a successful final report, look under **검토 대기** (awaiting your review). Reading the report clears its unread flag. Choose **업무 완료** under the latest report or in **최종 보고** to accept the result, or **완료 취소** to reopen it. OMDC saves your decision for that round in its local database. Required source approvals and any GitHub delivery checks must finish first. A follow-up round or a new delivery needs fresh review.
+
 Open a closed task and choose **⋯ → 업무 삭제** to delete it. Deletion removes all rounds, messages, attachments, reports, linked domain notes and isolated development copies. Pending changes are discarded. Original files, Git history and previously applied changes are preserved.
 
 A React interface runs in a browser or Tauri window. A Rust server on loopback stores work in SQLite. A Node.js worker handles the AI and project tools. Live AI uses a separately installed, verified Windows Codex app. Oh My Dev Company is an independent project. OpenAI does not sponsor or endorse it.

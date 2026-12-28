@@ -19,7 +19,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  postStatuses,
   type ListResult,
   type Post,
   type PostDetail,
@@ -29,7 +28,7 @@ import {
 import { api } from './api';
 import { People } from './Avatar';
 import { time } from './Conversation';
-import { labels, stateLabel, withPinned } from './inboxModel';
+import { labels, reviewState, stateLabel, visibleStatuses, withPinned } from './inboxModel';
 import type { View } from './Navigation';
 import { parseOrder } from './projectOrder';
 import { boardPath, byDomain } from './domainView';
@@ -132,16 +131,15 @@ export function PinnedTasks({
   );
 }
 
-export function Status({ post, completed = false }: { post: Post; completed?: boolean }) {
+export function Status({ post }: { post: Post }) {
   const name = stateLabel(post);
-  const done =
-    post.status === 'succeeded' &&
-    !post.approvalPending &&
-    (!post.githubState || post.githubState === 'succeeded');
+  const review = reviewState(post);
+  const done = review === 'succeeded';
   const issue =
     ['failed', 'cancelled', 'reconciling'].includes(post.status) ||
     ['failed', 'unknown', 'cancelled'].includes(post.githubState ?? '');
   const wait =
+    review === 'pendingReview' ||
     post.githubState === 'waiting' ||
     post.approvalPending ||
     post.waitingForAnswer ||
@@ -163,7 +161,7 @@ export function Status({ post, completed = false }: { post: Post; completed?: bo
       }
     >
       <Icon size={13} />
-      {done && completed && !post.githubState ? '업무 완료' : name}
+      {name}
     </span>
   );
 }
@@ -183,7 +181,6 @@ type InboxProps = {
   select: (id: string) => void;
   limit: number;
   pins: Marks;
-  finished: Marks;
 };
 export function Inbox({
   view,
@@ -200,7 +197,6 @@ export function Inbox({
   select,
   limit,
   pins,
-  finished,
 }: InboxProps) {
   const filter = view.status ?? 'all',
     page = view.page ?? 1;
@@ -275,7 +271,7 @@ export function Inbox({
               aria-label="상태별 필터"
               onChange={(e) => update({ status: e.target.value as PostStatus })}
             >
-              {postStatuses.map((id) => (
+              {visibleStatuses.map((id) => (
                 <option key={id} value={id}>
                   {labels[id]} {list?.statusCounts?.[id] ?? ''}
                 </option>
@@ -363,9 +359,13 @@ export function Inbox({
                 ? '이 페이지에 남은 업무가 없습니다.'
                 : filter === 'unread'
                   ? '새 보고를 모두 확인했습니다.'
-                  : filtered
-                    ? '조건에 맞는 업무가 없습니다.'
-                    : '아직 등록한 업무가 없습니다.'}
+                  : filter === 'pendingReview' && !search && !view.assignee
+                    ? '대표 검토를 기다리는 업무가 없습니다.'
+                    : filter === 'succeeded' && !search && !view.assignee
+                      ? '대표가 완료한 업무가 없습니다.'
+                      : filtered
+                        ? '조건에 맞는 업무가 없습니다.'
+                        : '아직 등록한 업무가 없습니다.'}
             </strong>
             {filtered || page > 1 ? (
               <button
@@ -428,7 +428,7 @@ export function Inbox({
                 </span>
                 <span className="job-preview">{row.preview || row.instruction}</span>
                 <span className="job-foot">
-                  <Status post={row} completed={finished.ids.includes(row.runId)} />
+                  <Status post={row} />
                   <span className="job-comments" aria-label={'댓글 ' + row.commentCount}>
                     <MessageCircle size={12} />
                     {row.commentCount}

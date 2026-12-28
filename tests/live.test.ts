@@ -251,6 +251,16 @@ test('개발 배정부터 QA 반려·보완과 단일 최종 보고까지 격리
   assert.equal(store.detail(run.postId).status, 'succeeded');
   assert.equal(store.detail(run.postId).approvalPending, true);
   assert.equal(report.appliedAt, null);
+  assert.equal(store.list({ status: 'pendingReview' }).total, 0);
+  const complete = {
+    runId: run.id,
+    reportId: report.id,
+    expectedVersion: store.detail(run.postId).version,
+    expectedRevision: 0,
+    completed: true,
+  };
+  const completionPath = '/posts/' + run.postId + '/completion';
+  await http(completionPath, complete, 409);
   assert.equal(d.reportId, report.id);
   assert.equal(d.tree, flow.nodes.find((n) => n.id === 'Q2')?.verifiedTree);
   assert.equal(flow.report?.commit, d.commit);
@@ -270,6 +280,10 @@ test('개발 배정부터 QA 반려·보완과 단일 최종 보고까지 격리
   const done = await http<Delivery>(route + '/apply', approval, 200, key);
   assert.equal(done.applied, true);
   assert.equal(store.list({ status: 'approval' }).total, 0);
+  assert.equal(store.list({ status: 'pendingReview' }).items[0].runId, run.id);
+  assert.equal(store.list({ status: 'succeeded' }).total, 0);
+  await http(completionPath, { ...complete, expectedVersion: store.detail(run.postId).version });
+  assert.equal(store.list({ status: 'pendingReview' }).total, 0);
   assert.equal(store.list({ status: 'succeeded' }).items[0].runId, run.id);
   assert.ok(store.detail(run.postId).comments.find((c) => c.id === report.id)?.appliedAt);
   assert.equal(head(), d.commit);

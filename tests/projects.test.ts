@@ -376,7 +376,8 @@ test('공개 활동과 최신 회차 배정만 목록에 표시하고 상태 필
     }
   }
   assert.deepEqual(phases, ['review', 'rework', 'review']);
-  const closed = store.list({ ...scope, status: 'succeeded' }).items[0];
+  const closed = store.list({ ...scope, status: 'pendingReview' }).items[0];
+  assert.equal(store.list({ ...scope, status: 'succeeded' }).total, 0);
   assert.equal(closed.approvalPending, false);
   assert.equal(closed.reworking, false);
   assert.equal(closed.reviewing, false);

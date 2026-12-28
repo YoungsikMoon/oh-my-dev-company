@@ -54,7 +54,7 @@ export function person(task: TaskView): [string, string, LucideIcon] {
 
 export const states: Record<string, [string, LucideIcon]> = {
   passed: ['완료', CheckCircle2],
-  succeeded: ['보고 완료', CheckCircle2],
+  succeeded: ['보고 제출', CheckCircle2],
   changes_requested: ['보완 요청', RefreshCw],
   running: ['진행 중', CircleDashed],
   queued: ['배정 대기', CirclePause],
