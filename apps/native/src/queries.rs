@@ -420,6 +420,8 @@ pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
             json_extract(r.settings,'$.members[0].name') leadName,
             json_extract(r.settings,'$.members[0].position') leadPosition,
             CASE WHEN c.kind='reply' AND c.id GLOB 'director-*' THEN 1 ELSE 0 END director,
+            (c.kind IN ('note','reply') AND EXISTS(SELECT 1 FROM commands k
+              WHERE k.postId=c.postId AND k.commentId=c.id)) localOnly,
             (SELECT imageCount FROM chat_images WHERE commentId=c.id) imageCount,
             CASE WHEN c.kind='report' AND r.mode='development' AND r.status='succeeded'
                       AND json_extract(r.settings,'$.live') IS NOT NULL AND json_valid(r.plan)
@@ -433,6 +435,11 @@ pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
                 comment.as_object_mut().unwrap().shift_remove("imageCount");
             }
             comment["read"] = row.get::<_, bool>("read")?.into();
+            if row.get::<_, bool>("localOnly")? {
+                comment["localOnly"] = true.into();
+            } else {
+                comment.as_object_mut().unwrap().shift_remove("localOnly");
+            }
             if row.get::<_, bool>("director")? {
                 comment["director"] = true.into();
             } else {
@@ -441,6 +448,22 @@ pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
             Ok(comment)
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (field, sql) in [
+        (
+            "directorMessages",
+            "SELECT commentId,runId,requestKey,state,preview,error,answerId,kind,mode,workflow,sharedCommentId,updatedAt FROM director_messages WHERE postId=? ORDER BY rowid",
+        ),
+        (
+            "addenda",
+            "SELECT id,runId,reportId,version,answerId,commentId,body,createdAt FROM report_addenda WHERE postId=? ORDER BY version",
+        ),
+    ] {
+        let rows = tx
+            .prepare(sql)?
+            .query_map([id], object)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        item[field] = Value::Array(rows);
+    }
     tx.commit()?;
     item["comments"] = Value::Array(comments);
     Ok(item)

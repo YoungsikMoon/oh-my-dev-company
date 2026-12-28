@@ -134,6 +134,8 @@ fn verify(source: &Connection, path: &Path) -> Result<()> {
         "domain_memories",
         "task_routes",
         "task_completion",
+        "director_messages",
+        "report_addenda",
         "github_settings",
         "github_runs",
     ] {
@@ -324,6 +326,12 @@ pub fn open(path: &Path, seed: bool) -> Result<Connection> {
     tx.execute_batch(include_str!("../../../packages/contracts/task-routes.sql"))?;
     tx.execute_batch(include_str!(
         "../../../packages/contracts/task-completion.sql"
+    ))?;
+    tx.execute_batch(include_str!(
+        "../../../packages/contracts/director-messages.sql"
+    ))?;
+    tx.execute_batch(include_str!(
+        "../../../packages/contracts/report-addenda.sql"
     ))?;
     if seed && fresh {
         commands::seed(&tx)?;

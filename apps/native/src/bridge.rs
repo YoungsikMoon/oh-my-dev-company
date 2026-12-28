@@ -69,17 +69,42 @@ pub async fn request(
     ) {
         let skill = op == "skill-run";
         let director = matches!(op, "director" | "domain-assist");
-        // The HTTP handler only owns the receiver. Dropping the fetch must close
-        // stdin, not immediately kill Node while it still has an auth child.
+        let durable = op == "director" && body["durable"] == true && body["purpose"] == "chat";
+        let identity = durable.then(|| (id.to_owned(), key.to_owned()));
+        // The office owns the worker even after the window leaves this task.
         let (mut tx, rx) = oneshot::channel();
         let office = office.clone();
         tokio::spawn(async move {
+            let mut started = false;
             let result = timeout(
                 Duration::from_secs(if skill { 600 } else { 340 }),
-                account(&office, data, &mut tx),
+                account(&office, data, &mut tx, durable, &mut started),
             )
             .await
             .unwrap_or_else(|_| Err(Error::internal()));
+            // Recover hard worker errors and the outer deadline as well as an
+            // interrupted shutdown. A rejected duplicate never owned this turn.
+            if started
+                && result.is_err()
+                && let Some((post, request)) = identity
+            {
+                let _ = office.sql(move |db| {
+                    let tx = db.transaction()?;
+                    let time = crate::now();
+                    if tx.execute(
+                        "UPDATE director_messages SET state='failed',preview='',updatedAt=?,
+                            error='기술이사 연결이 끊겼습니다. 대화에서 다시 시도해 주세요.'
+                         WHERE postId=? AND requestKey=? AND state IN ('reading','writing')",
+                        rusqlite::params![time,post,request],
+                    )? == 1 {
+                        tx.execute("INSERT INTO events(postId,kind,createdAt) VALUES(?,'director.failed',?)",
+                            rusqlite::params![post,time])?;
+                    }
+                    tx.commit()?;
+                    Ok(())
+                }).await;
+                let _ = office.changes.send(None);
+            }
             // A comment or settings change can commit just before a disconnect.
             if let Ok(value) = &result {
                 if director {
@@ -98,12 +123,14 @@ pub async fn request(
     }
     let _account = match op {
         "create" | "follow" | "connect" | "save" | "discover" | "mcp" | "director-setting"
-        | "delete-post" | "ci-repair" => Some(office.account.try_read().map_err(|_| {
-            Error::new(
-                409,
-                "계정 변경, 기술이사 대화 또는 스킬 실행이 진행 중입니다.",
-            )
-        })?),
+        | "delete-post" | "ci-repair" | "report-addenda" => {
+            Some(office.account.try_read().map_err(|_| {
+                Error::new(
+                    409,
+                    "계정 변경, 기술이사 대화 또는 스킬 실행이 진행 중입니다.",
+                )
+            })?)
+        }
         _ => None,
     };
     // Check under the read lock so shutdown cannot miss a detached deletion.
@@ -173,9 +200,14 @@ async fn account(
     office: &Office,
     mut data: Vec<u8>,
     tx: &mut oneshot::Sender<Result<Value>>,
+    durable: bool,
+    started: &mut bool,
 ) -> Result<Value> {
     let mut done = office.done.clone();
-    let (_account, _permit, mut child) = account_worker(office, tx.is_closed())?;
+    // A durable turn belongs to the office. Switching tabs can drop the HTTP
+    // receiver, but only explicit cancellation or office shutdown stops work.
+    let (_account, _permit, mut child) = account_worker(office, !durable && tx.is_closed())?;
+    *started = true;
     let mut input = child.stdin.take().ok_or_else(Error::internal)?;
     data.push(b'\n');
     // Drain stdout concurrently; even a large settings response must not
@@ -184,7 +216,7 @@ async fn account(
     tokio::pin!(wait);
     tokio::select! {
         biased;
-        _ = tx.closed() => {},
+        _ = tx.closed(), if !durable => {},
         _ = done.changed() => {},
         output = async {
             input.write_all(&data).await?;

@@ -541,11 +541,36 @@ async fn post(office: &Arc<Office>, route: &[&str], key: String, mut b: Value) -
             fields(&b, &["images"])?;
             bridge::request(office, "chat-images", &id, &key, &b).await
         }
+        ["posts", _, "director-cancel"] => {
+            fields(&b, &["commentId", "requestKey"])?;
+            let comment = text(&b["commentId"], 200)?.to_owned();
+            let request = text(&b["requestKey"], 128)?.to_owned();
+            office
+                .sql(move |db| commands::cancel_director(db, &key, &id, &comment, &request))
+                .await
+        }
+        ["posts", _, "report-addenda"] => {
+            fields(
+                &b,
+                &[
+                    "runId",
+                    "reportId",
+                    "answerId",
+                    "expectedVersion",
+                    "expectedReportVersion",
+                    "expectedLastCommentId",
+                ],
+            )?;
+            bridge::request(office, "report-addenda", &id, &key, &b).await
+        }
         ["posts", _, "director"] => {
             fields(
                 &b,
                 &[
                     "purpose",
+                    "durable",
+                    "shareCommentId",
+                    "retryCommentId",
                     "text",
                     "parentId",
                     "version",
@@ -711,6 +736,10 @@ async fn task_plan_checks_session_scope_and_limits_before_starting() -> Result<(
     assert_eq!(serde_json::from_slice::<Value>(&bytes)?["type"], "error");
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "director_tests.rs"]
+mod director_tests;
 
 #[cfg(test)]
 #[tokio::test]

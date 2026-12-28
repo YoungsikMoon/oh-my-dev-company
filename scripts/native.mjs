@@ -14,6 +14,24 @@ function run(command, args, environment = process.env) {
 }
 
 const mode = process.argv[2];
+if (mode === 'director-test' && process.argv[3] === '--live-codex' && process.env.OMDC_QA_DIR) {
+  run(
+    cargo,
+    [
+      'test',
+      '--locked',
+      '--manifest-path',
+      'apps/native/Cargo.toml',
+      'http::director_tests::live_director_review',
+      '--',
+      '--ignored',
+      '--exact',
+      '--nocapture',
+    ],
+    env,
+  );
+  process.exit(0);
+}
 if (!['serve', 'demo', 'build', 'test', 'desktop', 'check'].includes(mode)) process.exit(2);
 const desktop = mode === 'desktop';
 const manifest = (name) => ['--manifest-path', 'apps/' + name + '/Cargo.toml'];

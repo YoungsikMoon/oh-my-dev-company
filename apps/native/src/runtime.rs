@@ -106,6 +106,10 @@ pub async fn start(
         .unwrap_or(install.data);
     let path = dir.join("office.sqlite");
     let db = db::open(&path, demo)?;
+    // The exclusive listener, never a per-request worker, recovers interrupted turns.
+    db.execute_batch(include_str!(
+        "../../../packages/contracts/director-recover.sql"
+    ))?;
     let (stop, mut done) = watch::channel(false);
     let office = Arc::new(Office {
         root: install.root,

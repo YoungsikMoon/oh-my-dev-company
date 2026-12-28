@@ -210,6 +210,39 @@ fn claim_images(db: &Connection, post: &str, comment: &str, body: &Value) -> Res
     Ok(())
 }
 
+pub fn cancel_director(
+    db: &mut Connection,
+    key: &str,
+    post: &str,
+    comment: &str,
+    request: &str,
+) -> Result<Value> {
+    command(
+        db,
+        key,
+        json!(["director-cancel", post, comment, request]),
+        |db| {
+            let time = now();
+            if db.execute(
+                "UPDATE director_messages SET state='cancelled',preview='',error='',updatedAt=?
+             WHERE postId=? AND commentId=? AND requestKey=? AND state IN ('reading','writing')",
+                params![time, post, comment, request],
+            )? != 1
+            {
+                return Err(Error::new(
+                    409,
+                    "이미 처리가 끝났거나 변경된 요청입니다. 대화를 확인해 주세요.",
+                ));
+            }
+            db.execute(
+                "INSERT INTO events(postId,kind,createdAt) VALUES(?,'director.cancelled',?)",
+                params![post, time],
+            )?;
+            Ok(json!({"postId":post}))
+        },
+    )
+}
+
 pub fn comment(db: &mut Connection, key: &str, post_id: &str, body: &Value) -> Result<Value> {
     let parent = body["parentId"].as_str();
     let text = body["body"].as_str();
