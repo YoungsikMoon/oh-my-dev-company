@@ -1,5 +1,5 @@
 import { runAutomatic, type Unit, type Proposal, type Submission } from './autoTeam.ts';
-import { assignmentPrompt, teamOutput, validatePlan } from './teamPlan.ts';
+import { assignmentPrompt, FileAssignmentError, teamOutput, validatePlan } from './teamPlan.ts';
 import { stageRoutes, staffCapabilities, type Routing } from './teamRouting.ts';
 import { revisionGuidance, type ciRevision } from './ciRevision.ts';
 import { parallelTeam } from '../../packages/contracts/index.ts';
@@ -209,6 +209,10 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
   let documentFormat: SkillFormat | undefined;
   const toolNotes: string[] = [];
   const toolResults: { name: string; text: string }[] = [];
+  const leadReferences: typeof toolResults = [];
+  // The planner and automatic team both budget for one lead turn. Deduct any
+  // rejected attempt before allocating workers, optional tools and QA.
+  let teamTurns = live.turns;
   async function execute(
     stage: Stage,
     member: Member,
@@ -227,6 +231,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
     const planning = dual && stage === 'lead';
     const material = unit?.sources ?? (support ? sources : (dev?.sources ?? sources));
     const autoLead = auto && stage === 'lead';
+    const correcting = autoLead && node === 'L2';
     const route = (stage === 'qa' ? stages.qa : unit?.assignment.route) ?? settings.route;
     const destination = findChannel(route);
     const local = destination?.scope ?? scope;
@@ -240,13 +245,20 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           noFiles ? [] : material,
         )
       : undefined;
-    if (stage === 'lead' && domain)
+    if (stage === 'lead' && domain && !correcting)
       scopeNote.push(
         '도메인 맥락 반영' +
           (domain.memories.length ? ' · 관련 지식 ' + domain.memories.length + '건 참고' : ''),
       );
     const hints = local?.domain.skills;
-    const decision = choose(data, member, task + ' ' + handoff, rework, ownerTask, hints);
+    const decision = choose(
+      data,
+      member,
+      stage === 'lead' ? task : task + ' ' + handoff,
+      rework,
+      ownerTask,
+      hints,
+    );
     const skills = decision.skills.flatMap((s) => {
       try {
         return [{ item: s, text: skillText(s, member.role) }];
@@ -312,9 +324,11 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       ],
       ...(resuming
         ? { changes: { [unit?.resuming ?? 'D']: 'passed' } }
-        : rework && node === 'D2'
-          ? { reworkOf: 'D' }
-          : {}),
+        : correcting
+          ? { reworkOf: 'L' }
+          : rework && node === 'D2'
+            ? { reworkOf: 'D' }
+            : {}),
       ...(messages[0] && { message: messages[0] }),
     });
     for (const message of messages.slice(1)) publish({ kind: 'message.sent', message });
@@ -458,7 +472,9 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           check();
           record('호출 완료');
         }
-        const references = [];
+        // Reuse only the lead's own authorized results. A plan correction
+        // must not make another external lookup.
+        const references = correcting ? [...leadReferences] : [];
         const recordTool = (name: string, state: string) =>
           publish({ kind: 'tool.observed', activity: { node, state, names: [name] } });
         if (tools) {
@@ -521,7 +537,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           }
         }
         if (primary || node === 'D2' || stage === 'qa') references.push(...toolResults);
-        for (const entry of assignedLookups(data, member.role)) {
+        for (const entry of correcting ? [] : assignedLookups(data, member.role)) {
           const name = entry.item.name + ' / ' + entry.tool.name;
           const record = (state: string) =>
             publish({ kind: 'tool.observed', activity: { node, state, names: [name] } });
@@ -539,6 +555,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           }
           record('호출 완료');
         }
+        if (autoLead && !correcting) leadReferences.push(...references);
         const context = {
           ...(noFiles && { instructionOnly: true }),
           ...(references.length && { externalReferences: references }),
@@ -563,7 +580,10 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
           remaining: live.turns - (dual && node === 'D' ? 3 : count),
         };
         const guidance = autoLead
-          ? assignmentPrompt(assistants.map(actor), live.turns, dev?.folders, routing)
+          ? assignmentPrompt(assistants.map(actor), teamTurns, dev?.folders, routing) +
+            (correcting
+              ? '직전 파일 배정이 검증을 통과하지 못했습니다. handoff의 사유를 반영해 전체 배정안을 한 번만 다시 제출하세요. 최초 목표와 필수 역할, 공유 범위와 권한은 유지하세요. 이 범위에서 배정이 불가능하면 blocked와 사유를 반환하세요.\n'
+              : '')
           : unit
             ? [
                 '배정된 업무 · ' + unit.assignment.task,
@@ -657,7 +677,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
             : editing
               ? patchOutput
               : analysisOutput;
-        if (settings.ciRepair) verifyInputs();
+        if (settings.ciRepair || correcting) verifyInputs();
         answer = await runner({
           ...(attach && { images }),
           signal,
@@ -705,25 +725,44 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         reject('질문에는 수정안과 검사를 함께 제출할 수 없습니다.');
       if (sensitive(result.summary) || (result.support && sensitive(result.support.task)))
         reject('민감한 값이 포함된 제출 결과를 보관할 수 없습니다.');
+      if (auto && !editing && ('edits' in patch || 'tests' in patch))
+        reject('읽기 전용 담당자가 수정안을 제출했습니다.');
+      let fileIssue = false;
       if (autoLead && result.status === 'done') {
-        stages = stageRoutes(patch, routing);
-        result.assignments = validatePlan(
-          patch.assignments,
-          result.role,
-          assistants,
-          live.turns,
-          paths,
-          dev?.folders,
-          routing,
-        );
+        const routes = stageRoutes(patch, routing);
+        try {
+          result.assignments = validatePlan(
+            patch.assignments,
+            result.role,
+            assistants,
+            teamTurns,
+            paths,
+            dev?.folders,
+            routing,
+          );
+          stages = routes;
+        } catch (error) {
+          if (!(error instanceof FileAssignmentError)) throw error;
+          fileIssue = true;
+          const retry = !correcting && live.turns - count >= 3;
+          result.status = retry ? 'needs_changes' : 'blocked';
+          result.references = [];
+          result.summary = [
+            '파일 배정 확인 · ' + actor(error.role).position + ' (' + error.role + ')',
+            error.message,
+            retry
+              ? '기술이사가 기존 공유 범위에서 파일 배정을 한 번 보완합니다.'
+              : correcting
+                ? '한 번 보완한 뒤에도 배정할 수 없습니다. 공유 파일과 지시 내용을 확인해 주세요.'
+                : '재배정과 담당자 검토, 독립 QA에 필요한 실행 횟수가 부족합니다.',
+          ].join('\n');
+        }
       }
       if (auto && result.status === 'needs_help') {
         if (!unit?.targets?.includes(patch.questionTo))
           reject('배정된 동료에게만 질문할 수 있습니다.');
         result.questionTo = patch.questionTo;
       }
-      if (auto && !editing && ('edits' in patch || 'tests' in patch))
-        reject('읽기 전용 담당자가 수정안을 제출했습니다.');
       if (editing && result.status === 'done' && unit && !rework) {
         const { parseCases } = await import('./developmentChecks.ts');
         const writers = unit.writers ?? 1;
@@ -789,11 +828,12 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
         {
           kind: 'attempt.finished',
           finish: attempt,
+          ...(fileIssue && { activity: { node, state: '파일 배정 확인 필요', names: [] } }),
           ...(result.assignments && {
             ...(stages.delivery && { deliveryRoute: stages.delivery }),
             ...(stages.ci && { ciRoute: stages.ci }),
             activity: {
-              node: 'L',
+              node,
               state: '업무 배정 완료',
               names: result.assignments.map((job) => job.role),
             },
@@ -821,7 +861,16 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
     };
     return deps.withSlot ? deps.withSlot(attemptWork) : attemptWork();
   }
-  const plan = await execute('lead', lead, 'L', '업무 배정', { S: '' });
+  let plan = await execute('lead', lead, 'L', '업무 배정', { S: '' });
+  let leadNode = 'L';
+  // A lead submission cannot request changes itself. Only local file validation
+  // can return this state. Release its slot before attempting the correction.
+  if (auto && plan.status === 'needs_changes') {
+    teamTurns--;
+    leadNode = 'L2';
+    plan = await execute('lead', lead, leadNode, '파일 배정 보완', { L: evidence.L });
+    scopeNote.push('기술이사가 파일 배정을 한 번 보완하고 공유 범위를 다시 확인했습니다.');
+  }
   const analyst = actor(plan.role);
   // Allocate optional calls only after the lead has assigned the workers.
   // Every worker and the independent QA keep their mandatory turn.
@@ -841,7 +890,7 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
       toolTitle,
       instruction,
       restrictions ?? '',
-      live.turns - 2 - plan.assignments!.length,
+      teamTurns - 2 - plan.assignments!.length,
     ).reserved;
   }
   async function fixedTeam() {
@@ -924,12 +973,13 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
   const { findings, review, extra, ids } = auto
     ? await runAutomatic({
         plan,
+        leadNode,
         actor,
         execute,
         publish,
         check,
         evidence,
-        turns: live.turns - reserved,
+        turns: teamTurns - reserved,
         sources,
         integrationRoute: stages.integration ?? settings.route,
         instructionOnly: noFiles,

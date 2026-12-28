@@ -2159,12 +2159,166 @@ test('허용하지 않은 채널·자료는 첫 실행 전에 거부하고 공�
     );
     assert.deepEqual(
       run.events.flatMap((e) => e.attempt?.role ?? []),
-      ['lead'],
+      change === 'source' ? ['lead', 'lead'] : ['lead'],
     );
     assert.ok(!run.events.some((e) => e.deliveryRoute || e.ciRoute));
+    assert.doesNotMatch(JSON.stringify([run.events, run.evidence]), /other\.ts/);
   }
+  assert.equal(f.calls.length, 6);
+  assert.doesNotMatch(f.calls.join(' '), /미공유 자료실|외부 파일 금지|other\.ts/);
+});
+
+async function runWithBudget(
+  f: Awaited<ReturnType<typeof fixture>>,
+  turnBudget: number,
+  mode: PostInput['mode'] = 'analysis',
+) {
+  const { version } = await f.http<AiSettingsData>(f.url, {
+    ...f.policy,
+    project: { ...f.policy.project, turnBudget },
+  });
+  return finishAuto(
+    f,
+    f.store.create(randomUUID(), {
+      ...f.input,
+      mode,
+      live: { version, ...teamChoice(turnBudget) },
+    }),
+  );
+}
+
+test('검토 자료가 빠지면 같은 회차에서 기술이사가 배정을 보완하고 두 검토 결과를 독립 QA에 넘긴다', async (t) => {
+  let plans = 0;
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    const { role, handoff, remaining } = autoContext(req);
+    if (role === 'lead') {
+      plans++;
+      assert.equal(remaining, 5 - plans);
+      assert.ok(!req.prompt.includes(source));
+      if (plans === 2) {
+        assert.match(req.prompt, /파일 배정/);
+        assert.match(req.prompt, /검토 자료/);
+      }
+      return response(result, {
+        ...stageChannels,
+        summary: plans === 1 ? '저장 금지 첫 초안' : '집계와 운영 영향 분담',
+        assignments: [
+          { ...job('dev'), channel: 'C2', readFiles: ['sum.ts'] },
+          { ...job('ops'), channel: 'C7', readFiles: plans === 1 ? [] : ['sum.ts'] },
+        ],
+      });
+    }
+    assert.ok(req.prompt.includes(source));
+    if (role === 'qa') {
+      assert.match(handoff, /dev 검토 결과/);
+      assert.match(handoff, /ops 검토 결과/);
+      return result;
+    }
+    assert.match(handoff, /집계와 운영 영향 분담/);
+    assert.ok(!('questionTo' in (req.schema.properties as object)));
+    return response(result, { summary: role + ' 검토 결과' });
+  });
+  collaboration(f);
+  const { run, graph, summary } = await runWithBudget(f, 5);
+  assert.equal(run.status, 'succeeded', summary);
+  assert.equal(run.round, 1);
+  assert.equal(graph.turns, 5);
   assert.equal(f.calls.length, 5);
-  assert.doesNotMatch(f.calls.join(' '), /미공유 자료실|외부 파일 금지/);
+  assert.equal(graph.reworks, 1);
+  const node = (id: string) => graph.nodes.find((n) => n.id === id)!;
+  assert.equal(node('L').state, 'changes_requested');
+  assert.equal(node('L2').reworkOf, 'L');
+  assert.deepEqual(node('L2').parents, ['L']);
+  assert.equal(node('L2').state, 'passed');
+  const corrected = run.events.find((event) => event.activity?.node === 'L2' && event.finish)!;
+  const atCorrection = projectFlow(run, corrected.seq);
+  assert.deepEqual(
+    atCorrection.team?.workers.map((worker) => worker.role),
+    ['dev', 'ops'],
+  );
+  assert.equal(projectFlow(run, corrected.seq - 1).team?.workers.length, 0);
+  for (const id of ['D', 'W1']) assert.deepEqual(node(id).parents, ['L2']);
+  assert.deepEqual(node('Q').parents.slice().sort(), ['D', 'W1']);
+  assert.equal(node('Q').state, 'passed');
+  assert.equal(run.events.filter((e) => e.deliveryRoute || e.ciRoute).length, 1);
+  assert.doesNotMatch(JSON.stringify([run.events, run.evidence, f.calls]), /저장 금지 첫 초안/);
+  assert.match(summary, /5\/5회 실행/);
+  assert.match(summary, /20 토큰/);
+});
+
+test('기술이사 재배정 비용이 담당자와 QA의 자리를 침범하면 실행 전에 멈춘다', async (t) => {
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    return response(result, { assignments: [{ ...job('dev'), readFiles: [] }] });
+  });
+  const { run, graph } = await runWithBudget(f, 3);
+  assert.equal(run.status, 'failed');
+  assert.equal(graph.turns, 1);
+  assert.equal(f.calls.length, 1);
+  assert.ok(!graph.nodes.some((n) => n.id === 'L2'));
+});
+
+test('배정 보완 후 남은 예산이 두 명과 QA를 수용하지 못하면 직원 작업을 시작하지 않는다', async (t) => {
+  let plans = 0;
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    return response(result, {
+      assignments:
+        ++plans === 1
+          ? [{ ...job('dev'), readFiles: ['sum.ts', 'sum.ts'] }]
+          : [job('dev'), job('ops')],
+    });
+  });
+  const { run, graph } = await runWithBudget(f, 4);
+  assert.equal(run.status, 'failed');
+  assert.equal(graph.turns, 2);
+  assert.deepEqual(
+    run.events.flatMap((e) => e.attempt?.role ?? []),
+    ['lead', 'lead'],
+  );
+});
+
+test('배정 오류 직후 원본이 바뀌면 두 번째 지시를 전송하지 않는다', async (t) => {
+  let sent = 0;
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    sent++;
+    writeFileSync(join(f.path, 'sum.ts'), 'const changed = true');
+    return response(result, { assignments: [{ ...job('dev'), readFiles: [] }] });
+  });
+  const { run, summary } = await runWithBudget(f, 4);
+  assert.equal(run.status, 'failed');
+  assert.match(summary, /변경/);
+  assert.equal(sent, 1);
+  assert.ok(!run.events.some((e) => e.attempt && e.attempt.role !== 'lead'));
+});
+
+test('두 개발자가 같은 파일을 맡으면 재배정 뒤 한 명만 격리 개발하고 원본과 승인 절차를 지킨다', async (t) => {
+  let plans = 0;
+  const implement = implementation();
+  const f = await fixture(t, async (req) => {
+    const result = await implement(req);
+    const { role } = autoContext(req);
+    if (role === 'qa') return response(result, { status: 'done' });
+    if (role !== 'lead') return result;
+    const jobs = [job('dev', [], ['sum.ts'])];
+    if (++plans === 1) jobs.push(job('front', [], ['sum.ts']));
+    return response(result, { assignments: jobs });
+  });
+  const head = repository(f.path);
+  const base = head();
+  const { run, summary } = await runWithBudget(f, 5, 'development');
+  assert.equal(run.status, 'succeeded', summary);
+  assert.deepEqual(
+    run.events.flatMap((e) => e.attempt?.role ?? []),
+    ['lead', 'lead', 'dev', 'qa'],
+  );
+  assert.equal(run.events.filter((e) => e.kind === 'integration.finished').length, 1);
+  assert.deepEqual(run.events.at(-1)?.changedFiles, ['sum.ts']);
+  assert.equal(f.store.detail(run.postId).approvalPending, true);
+  assert.equal(head(), base);
+  assert.equal(readFileSync(join(f.path, 'sum.ts'), 'utf8'), source);
 });
 
 test('자동 배정은 단순 지시를 3회에 마치고 예산 변경과 과거 형식의 키 재사용을 거부한다', async (t) => {

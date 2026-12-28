@@ -34,6 +34,7 @@ type Execute = (
 type Completed = { node: string; result: Submission };
 type Options = {
   plan: Submission;
+  leadNode: string;
   actor: (role: Role) => Member;
   execute: Execute;
   publish: (tick: Tick) => void;
@@ -49,6 +50,7 @@ type Options = {
 
 export async function runAutomatic({
   plan,
+  leadNode,
   actor,
   execute,
   publish,
@@ -124,7 +126,7 @@ export async function runAutomatic({
     const employee = actor(job.role);
     const label = job.files.length ? '개발 및 검사안 작성' : '자료 검토';
     const transfers: Transfer = {
-      L:
+      [leadNode]:
         plan.summary +
         '\n' +
         job.task +

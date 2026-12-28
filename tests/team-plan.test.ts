@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { setImmediate as flush } from 'node:timers/promises';
 import test from 'node:test';
 import type { Role } from '../packages/contracts/index.ts';
-import { runPlan, validatePlan, type Assignment } from '../apps/server/teamPlan.ts';
+import {
+  FileAssignmentError,
+  runPlan,
+  validatePlan,
+  type Assignment,
+} from '../apps/server/teamPlan.ts';
 
 const roles: Role[] = ['pm', 'pl', 'front', 'dev', 'design', 'security', 'ops', 'skills'];
 const job = (role: Role, after: Role[] = [], files: string[] = []): Assignment => ({
@@ -126,6 +131,28 @@ test('읽기 배정은 기존 공유 파일만 허용하고 여러 파일일 때
     () => validatePlan([{ ...job('dev'), channel: 'C1' }], 'dev', roles, 3, []),
     /채널/,
   );
+});
+
+test('잘못된 파일과 함께 권한·채널·선행 관계 오류가 있으면 파일 보완 대상으로 처리하지 않는다', () => {
+  const invalid = { ...job('dev'), readFiles: ['private.ts'] };
+  const check = (jobs: Assignment[]) => validatePlan(jobs, 'dev', roles, 5, ['allowed.ts']);
+  assert.throws(
+    () => check([invalid]),
+    (err) =>
+      err instanceof FileAssignmentError &&
+      err.role === 'dev' &&
+      !err.message.includes('private.ts'),
+  );
+  for (const jobs of [
+    [invalid, job('qa')],
+    [invalid, { ...job('ops'), channel: 'C99' }],
+    [invalid, job('front', ['ops']), job('ops', ['front'])],
+  ]) {
+    assert.throws(
+      () => check(jobs),
+      (err) => err instanceof Error && !(err instanceof FileAssignmentError) && 'statusCode' in err,
+    );
+  }
 });
 
 test('선행 거절 뒤 후속 업무는 시작하지 않고 진행 중인 동료의 늦은 결과불명 오류를 우선 보존한다', async () => {

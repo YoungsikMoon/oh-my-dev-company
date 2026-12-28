@@ -280,9 +280,7 @@ function automaticTeam(
   tasks: TaskView[],
   employee: (role: string) => Member | undefined,
 ) {
-  const roles =
-    events.find((e) => e.activity?.node === 'L' && e.activity.state === '업무 배정 완료')?.activity
-      ?.names ?? [];
+  const roles = events.find((e) => e.activity?.state === '업무 배정 완료')?.activity?.names ?? [];
   const assigned = new Set(roles);
   const people = tasks.filter((task) => task.role !== 'owner' && task.role !== 'system');
   for (const task of people) if (/^(D|W\d+)$/.test(task.id)) assigned.add(task.role);

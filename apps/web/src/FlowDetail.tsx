@@ -465,9 +465,11 @@ export function FlowDetail({
                     <FileText size={16} />
                     {resultTitle}
                   </h3>
-                  {task.id === 'L' && !!view.team?.workers.length && (
-                    <p>담당 직원 · {view.team.workers.map((worker) => worker.name).join(', ')}</p>
-                  )}
+                  {task.role === 'lead' &&
+                    task.state === 'passed' &&
+                    !!view.team?.workers.length && (
+                      <p>담당 직원 · {view.team.workers.map((worker) => worker.name).join(', ')}</p>
+                    )}
                   {evidence(false)}
                 </>
               ) : (

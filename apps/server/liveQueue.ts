@@ -154,7 +154,7 @@ export class LiveQueue {
             (status === 'failed' ? '검토 미완료' : '중단') +
             '] ' +
             reason +
-            '\n원본 변경 없음 · 자동 재실행 없음',
+            '\n원본 변경 없음 · 추가 자동 재실행 없음',
         },
       },
       status,
