@@ -102,6 +102,13 @@ async fn lookup(o: &Arc<Office>, auth: &Access, op: &str, args: &Value) -> Resul
         if op == "capabilities" {
             result["writes"] = json!(writes::OPS);
             result["goalReads"] = json!(["task.goal", "task.goal-history", "task.goal-draft"]);
+            result["contextReads"] = json!([
+                "project.knowledge",
+                "project.sources",
+                "task.impact",
+                "task.usage"
+            ]);
+            result["taskQuery"] = true.into();
             result["maxWaitSeconds"] = 20.into();
         }
         if matches!(op, "doctor" | "status") {

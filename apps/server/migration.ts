@@ -70,7 +70,13 @@ export function migrateWorkspace(db: DatabaseSync) {
     new URL('../../packages/contracts/task-routes.sql', import.meta.url),
     'utf8',
   );
-  const extensions = ['task-completion', 'director-messages', 'report-addenda', 'task-goals']
+  const extensions = [
+    'task-completion',
+    'director-messages',
+    'report-addenda',
+    'task-goals',
+    'knowledge',
+  ]
     .map((name) =>
       readFileSync(new URL(`../../packages/contracts/${name}.sql`, import.meta.url), 'utf8'),
     )

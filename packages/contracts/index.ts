@@ -273,7 +273,14 @@ export interface FlowNode {
   parents: string[];
   state: string;
 }
-export interface ExecutionDetail {
+export interface CallUsage {
+  // Model-reported cumulative totals for one call. Cached input is included in input.
+  tokens?: number;
+  tokenSplit?: { input: number; output: number; cachedInput?: number };
+  // UTF-8 text only. Excludes tool schemas, system messages, images and billing overhead.
+  promptBytes?: number;
+}
+export interface ExecutionDetail extends CallUsage {
   readFiles?: string[];
   changedFiles?: string[];
   skillReasons?: string[];
@@ -284,8 +291,18 @@ export interface ExecutionDetail {
   skills: string[];
   skipped: string[];
   guides: string[];
-  tokens?: number;
-  tokenSplit?: { input: number; output: number };
+  contextUse?: {
+    sourceCount: number;
+    sourceBytes: number;
+    excludedSourceCount?: number;
+    excludedSourceBytes?: number;
+    memoryCount: number;
+    memorySources?: { owner: number; verified: number; inferred: number; domain: number };
+    handoffCount: number;
+    savedBytes: number;
+  };
+  // Supplemental model calls, never included in the main attempt's token counters.
+  toolCalls?: (CallUsage & { kind: 'review' | 'search' })[];
   elapsedMs?: number;
   confirmed?: boolean;
 }

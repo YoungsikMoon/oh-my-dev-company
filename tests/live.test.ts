@@ -227,6 +227,33 @@ test('도메인 개발 승인 대기 중 이동·지식 등록을 차단하고 �
   assert.equal(readFileSync(join(path, 'sum.ts'), 'utf8'), source);
   assert.equal(head(), base);
 });
+test('지식 이력은 최근 QA와 원본 반영을 함께 확인하고 색인 초기화 이후 근거를 자동으로 재사용하지 않는다', async (t) => {
+  const { run, input, route, http, store, base } = await develop(t, implementation(), 5, true);
+  const knowledge = (body: object) => store.knowledge(input.projectId, randomUUID(), body);
+  const inspect = () => knowledge({ op: 'read' });
+  const proof = () => inspect().history.find((item) => item.postId === run.postId)!;
+  const data = {
+    op: 'save',
+    text: '합계 계산에서는 취소 건을 제외한다.',
+    shareAI: true,
+    shareAgent: false,
+    sourcePostId: run.postId,
+  };
+  assert.equal(proof().verified, false);
+  const d = await http<Delivery>(route + '/delivery');
+  await http(route + '/apply', { base, tree: d.tree, commit: d.commit, reportId: d.reportId });
+  assert.equal(proof().verified, true);
+  assert.throws(() => knowledge({ ...data, revision: 0 }), /소스 구조/);
+  const indexed = knowledge({ op: 'refresh', revision: 0 });
+  assert.ok(proof().files?.includes('sum.ts'));
+  const shared = knowledge({ ...data, revision: indexed.revision });
+  assert.equal(shared.memories[0].stale, false);
+  assert.equal(shared.memories[0].shareAI, true);
+  const cleared = knowledge({ op: 'reset', revision: shared.revision });
+  const restored = knowledge({ op: 'refresh', revision: cleared.revision });
+  assert.equal(restored.memories[0].stale, true);
+  assert.equal(restored.memories[0].shareAI, false);
+});
 test('개발 배정부터 QA 반려·보완과 단일 최종 보고까지 격리하고 대표가 확인한 결과만 한 번 반영한다', async (t) => {
   const { run, report, route, http, calls, base, head, path, store } = await develop(
     t,

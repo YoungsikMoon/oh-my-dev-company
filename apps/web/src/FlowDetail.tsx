@@ -1,4 +1,6 @@
 import { executionLabel } from './execution';
+import { ExecutionUsage } from './UsageReport';
+import { executionMetrics, usageTotals } from './runMetrics';
 import { executionLog } from './executionLog';
 import { checkTone } from './reviewDiff';
 import { useId, useState, type ReactNode } from 'react';
@@ -175,11 +177,15 @@ export function FlowDetail({
     start = task.id === 'S';
   const member = task.member;
   const events = run.events.filter((e) => e.seq <= (view.last?.seq ?? 0));
-  const details = events.findLast((e) => e.execution?.node === task.id)?.execution;
+  const attempt = executionMetrics(events).rows.findLast((row) => row.node === task.id);
+  const details =
+    attempt?.detail ?? events.findLast((e) => e.execution?.node === task.id)?.execution;
   const evaluation = events.findLast((e) => e.goalStep?.node === task.id)?.goalStep;
   const goal = run.settings?.goal;
   const activity = events.flatMap((e) => (e.activity?.node === task.id ? [e.activity] : []));
-  const tokens = details?.tokens ?? activity.findLast((a) => a.tokens !== undefined)?.tokens;
+  const tokens = attempt
+    ? usageTotals([attempt]).tokens
+    : (details?.tokens ?? activity.findLast((a) => a.tokens !== undefined)?.tokens);
   const { sentAt, calls } = executionLog(events, task.id);
   const find = (id: string) => view.nodes.find((n) => n.id === id);
   const previous = view.edges.filter((edge) => edge.target === task.id);
@@ -381,15 +387,7 @@ export function FlowDetail({
                 </div>
                 <div>
                   <dt>사용 토큰</dt>
-                  <dd>
-                    {tokens?.toLocaleString('ko-KR') ?? '미확인'}
-                    {details.tokenSplit && (
-                      <div>
-                        입력 {details.tokenSplit.input.toLocaleString('ko-KR')} · 출력{' '}
-                        {details.tokenSplit.output.toLocaleString('ko-KR')}
-                      </div>
-                    )}
-                  </dd>
+                  <dd>{tokens?.toLocaleString('ko-KR') ?? '미확인'}</dd>
                 </div>
                 <div>
                   <dt>소요 시간</dt>
@@ -403,6 +401,7 @@ export function FlowDetail({
                 </div>
               </dl>
             )}
+            {attempt && details && <ExecutionUsage attempt={attempt} />}
             {evaluation && (
               <section className="fd-assignment">
                 <h4>

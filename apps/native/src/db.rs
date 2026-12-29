@@ -138,6 +138,9 @@ fn verify(source: &Connection, path: &Path) -> Result<()> {
         "goal_control",
         "goal_steps",
         "goal_dispatch",
+        "project_memory",
+        "project_knowledge",
+        "knowledge_requests",
         "director_messages",
         "report_addenda",
         "github_settings",
@@ -330,6 +333,7 @@ pub fn open(path: &Path, seed: bool) -> Result<Connection> {
     }
     tx.execute_batch(include_str!("../../../packages/contracts/task-routes.sql"))?;
     tx.execute_batch(include_str!("../../../packages/contracts/task-goals.sql"))?;
+    tx.execute_batch(include_str!("../../../packages/contracts/knowledge.sql"))?;
     tx.execute_batch(include_str!(
         "../../../packages/contracts/task-completion.sql"
     ))?;

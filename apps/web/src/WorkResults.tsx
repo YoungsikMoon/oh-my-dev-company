@@ -39,6 +39,7 @@ import {
 import './workResults.css';
 import { GitHubDelivery } from './GitHubDelivery';
 import { useGitHubRun } from './GitHubRun';
+import { UsageReport } from './UsageReport';
 import { GoalReport } from './GoalResults';
 
 type Tab = 'artifacts' | 'changes' | 'report';
@@ -461,20 +462,7 @@ function FinalReport({
         </dd>
         <dt>사용량</dt>
         <dd>
-          {report.actual ? (
-            <>
-              {usage.attempts > 0 && <span>{usage.attempts}회 실행 · </span>}
-              {usage.tokens === undefined
-                ? '토큰 수 미확인'
-                : usage.tokens.toLocaleString('ko-KR') + ' 토큰'}
-              {usage.known > 0 && usage.known < usage.attempts && (
-                <span className="wr-secondary"> ({usage.known}회만 확인)</span>
-              )}
-              <span className="wr-secondary"> · AI 단가와 실청구액 미확인</span>
-            </>
-          ) : (
-            '모의 실행 · 실제 사용량 없음'
-          )}
+          {report.actual ? <UsageReport metrics={data.metrics} /> : '모의 실행 · 실제 사용량 없음'}
         </dd>
       </dl>
       {!!work.length && (

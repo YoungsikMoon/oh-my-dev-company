@@ -1,0 +1,208 @@
+.mg .mg-settings-tabs {
+  max-width: 100%;
+}
+.know {
+  container-type: inline-size;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  padding: 20px 0;
+}
+.know-head,
+.know-meta,
+.know-controls,
+.know-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.know-head,
+.know-meta {
+  justify-content: space-between;
+}
+.know-head > div:first-child {
+  flex: 1 1 270px;
+  min-width: 0;
+}
+.know h2 {
+  margin-bottom: 4px;
+}
+.know-meta,
+.know summary,
+.know-notice {
+  font-size: 13px;
+  color: var(--muted);
+}
+.know-notice {
+  margin: 12px 0;
+}
+.know-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(270px, 1fr);
+  gap: 24px;
+  margin-top: 18px;
+}
+.know-history {
+  padding-left: 24px;
+  border-left: 1px solid var(--line);
+}
+.know-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.know-list > li {
+  padding: 12px 0;
+}
+.know-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.know-list p {
+  white-space: pre-wrap;
+  margin: 6px 0;
+}
+.know-meta b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.know-controls {
+  gap: 4px 12px;
+}
+.know .link,
+.know .plain,
+.know summary {
+  min-height: 32px;
+}
+.know summary {
+  cursor: pointer;
+  padding-block: 5px;
+}
+.know summary:hover {
+  color: var(--ink);
+}
+.know .plain {
+  padding: 4px 8px;
+}
+.know input[type='search'] {
+  width: 100%;
+  min-height: 36px;
+  padding-block: 7px;
+  font-size: 13px;
+}
+.know .know-title {
+  display: block;
+  text-align: left;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.know-history .know-title {
+  font-size: 14px;
+  color: var(--ink);
+}
+.know-history .know-title:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.know-history details ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.know .know-stale {
+  color: var(--warning);
+  font-size: 13px;
+}
+.know-empty,
+.mg .know-files,
+.know-copy {
+  background: var(--soft);
+  padding: 16px;
+  border-radius: 8px;
+}
+.know-copy {
+  white-space: pre-wrap;
+}
+.know-empty {
+  margin: 0;
+  color: var(--muted);
+}
+.know-files {
+  margin-top: 20px;
+}
+.know-more {
+  margin-top: 10px;
+}
+.know-more > summary {
+  color: var(--ink);
+  font-weight: 600;
+}
+.know-file {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+.know-file summary {
+  font-size: 14px;
+  color: var(--ink);
+}
+.know-file p,
+.know-file small {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 4px 0 4px 12px;
+}
+.know-reset {
+  margin-top: 8px;
+  color: var(--danger);
+}
+.know-access legend {
+  font-weight: 600;
+}
+.know .mg-text,
+.know-copy,
+.know-access .mg-text,
+.know-list > li > p {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.know-access .mg-text {
+  padding-left: 25px;
+  max-width: 100%;
+}
+.know-access .mg-text + p {
+  margin-top: 8px;
+}
+.know-access .know-local {
+  font-size: 13px;
+  color: var(--muted);
+}
+@container (max-width:660px) {
+  .know-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .know-history {
+    padding: 14px 0 0;
+    border-top: 1px solid var(--line);
+    border-left: none;
+  }
+}
+@media (max-width: 560px) {
+  .mg-settings-tabs .MuiTab-root {
+    min-width: 0;
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+  .know .link,
+  .know .plain,
+  .know .outline,
+  .know .primary,
+  .know summary {
+    min-height: 44px;
+  }
+  .know summary {
+    padding-block: 10px;
+  }
+}

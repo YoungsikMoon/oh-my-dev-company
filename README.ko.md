@@ -1,6 +1,6 @@
 # Oh My Dev Company
 
-[English](README.md) · [공개판 v0.8.0 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.8.0) · [화면 둘러보기](docs/tour.md) · [MIT 라이선스](LICENSE)
+[English](README.md) · [공개판 v0.9.0 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.9.0) · [화면 둘러보기](docs/tour.md) · [MIT 라이선스](LICENSE)
 
 **오마이데브컴퍼니(OMDC)는 한 사람이 AI 개발팀에 업무를 맡기고, 근거를 검토한 뒤 결과를 반영하는 Windows 앱입니다.**
 
@@ -8,11 +8,29 @@
 
 AI 기술이사와 지시문을 다듬으면 개발자가 격리된 Git 작업본에서 수정하고, 품질 검증 담당자가 별도로 확인합니다. 대표는 **프로젝트 → 도메인 → 채널**에서 업무를 찾고 **대표 확인**에서 검토할 결과를 모아 봅니다. 원본 반영과 GitHub 푸시는 각각 승인이 필요합니다.
 
-[![예시 상점의 주문 관리 도메인에서 검색 조건 유지 업무에 참여한 AI 직원들의 대화와 재검증 결과](docs/images/domain-workspace-080.jpg)](docs/tour.md)
+[![예시 상점의 주문 관리 도메인에서 검색 조건 유지 업무에 참여한 AI 직원들의 대화와 재검증 결과](docs/images/domain-workspace-090.jpg)](docs/tour.md)
 
 예시 업무에서는 목록으로 돌아왔을 때 검색 조건이 유지되는지 확인합니다. 기준별 근거를 보고, 미달·미확인 항목부터 다시 살피도록 후속 지시를 준비할 수 있습니다.
 
-## v0.8.0 · 목표를 정하고 검증 결과 받기
+## v0.9.0에서 달라진 점
+
+### 다음 업무에도 적용할 규칙을 남기세요
+
+**프로젝트 설정 → 프로젝트 지식**에서 “취소한 주문은 결제 합계에서 제외한다”는 규칙을 주문 관리 도메인에 저장해 보세요. 기본값은 **이 PC만**입니다. AI 직원이 참고할 기억과 외부 AI가 조회할 기억을 따로 선택합니다. **파일과 참조 관계 보기**에서 함수 이름을 검색하면 허용한 범위 안에서 관련 파일과 테스트 후보를 찾을 수 있습니다.
+
+[![주문 관리 규칙의 공유 대상과 calculateTotals를 참조하는 파일을 찾은 예시](docs/images/knowledge-090.jpg)](docs/knowledge.md)
+
+### 누가 어떤 자료를 받았는지 확인하세요
+
+**최종 보고 → 직원별 사용량과 전달 자료**를 펼치면 직원별로 전달한 파일·기억·인계 건수와 확인된 입력·출력 토큰이 보입니다. 캐시 입력은 입력 토큰에 포함됩니다. 아래는 모의 응답과 예시 수치로 구성한 화면입니다.
+
+[![기술이사, 개발자, 독립 검토자의 전달 자료와 토큰 사용량을 보여 주는 오프라인 예시](docs/images/usage-090.jpg)](docs/tour.md)
+
+실제 Codex로 같은 세 업무를 두 버전에서 한 번씩 실행했습니다. 합산 토큰은 v0.8.0의 148,753개에서 v0.9.0의 105,309개로 **29.21% 줄었습니다**. 병렬 개발 업무는 시간이 더 걸렸고 청구액은 측정하지 않았습니다. [비교 조건과 한계](docs/verification-0-9-0.md)
+
+[프로젝트 지식과 공유 범위](docs/knowledge.md) · [CLI·MCP의 새 조회 기능](docs/agent-tools.md) · [앱 정보와 변경 이력](docs/images/version-090.jpg)
+
+## 목표를 정하고 검증 결과 받기
 
 1. **새 업무 지시**에서 원하는 결과를 적고 초안을 만듭니다. **첫 회차부터 목표 추적**을 켜고 완료 기준과 추가 실행 한도를 확인합니다.
 2. 실제 자동 배정 업무에서 **이번 실행에서 자동 보완 허용**을 선택할 수 있습니다. 미달한 조건이 있으면 기술이사가 원인을 검토하고 다른 방법으로 수정한 뒤 독립 QA에 다시 맡깁니다. 근거가 부족하거나 한도가 모자라면 멈춥니다.
@@ -31,13 +49,13 @@ AI 기술이사와 지시문을 다듬으면 개발자가 격리된 Git 작업�
 
 </details>
 
-[기존 업무에 목표 추가하기](docs/goal-mode.md) · [CLI·스킬·MCP에서 조회하기](docs/agent-tools.md) · [검증 결과와 지원 범위](docs/verification-0-8-0.md)
+[기존 업무에 목표 추가하기](docs/goal-mode.md) · [CLI·스킬·MCP에서 조회하기](docs/agent-tools.md) · [목표 모드 검증 결과](docs/verification-0-8-0.md)
 
 [로그인 없이 체험](#모의-업무로-시작하기) · [프로젝트 설정](#프로젝트-도메인-채널-관리) · [협업 흐름](#지시부터-검토까지-한눈에-보기) · [GitHub와 CI](#github-반영과-ci-확인) · [변경 기록](CHANGELOG.md) · [보안](SECURITY.md) · [오픈소스 고지](THIRD_PARTY_NOTICES.md)
 
 ## Windows에서 실행하기
 
-1. [v0.8.0 릴리스](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.8.0)에서 [Windows x64 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.8.0/OMDC-0.8.0-windows-x64.zip)과 [SHA-256 체크섬](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.8.0/OMDC-0.8.0-windows-x64.zip.sha256)을 받는다. 코드 서명이 없어 Windows 경고가 표시될 수 있다.
+1. [v0.9.0 릴리스](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.9.0)에서 [Windows x64 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.9.0/OMDC-0.9.0-windows-x64.zip)과 [SHA-256 체크섬](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.9.0/OMDC-0.9.0-windows-x64.zip.sha256)을 받아 해시가 일치하는지 확인한다. 코드 서명이 없어 Windows 경고가 표시될 수 있다.
 2. ZIP 전체를 새 로컬 폴더에 풀고 **omdc.exe**를 더블클릭한다. 함께 들어 있는 폴더와 파일도 필요하다. Node.js는 포함되어 있다. [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)가 필요하며 개발 업무에는 Git, 실제 AI 연동에는 지원하는 Microsoft Store용 Codex 앱과 로그인이 필요하다.
 3. 로그인 없이 체험하려면 압축을 푼 폴더에서 `.\omdc.exe --demo`로 실행한다. [대표실부터 검토까지 화면으로 보기](docs/tour.md)
 
@@ -54,6 +72,8 @@ AI 기술이사와 지시문을 다듬으면 개발자가 격리된 Git 작업�
 일반 모드에서 **전역 설정 → 외부 AI 연동 → 프로젝트 연결**을 연다. 필요한 프로젝트만 **조회만**으로 연결하고 같은 화면에서 스킬과 MCP 서버를 등록한다. Codex를 다시 연 뒤 아래처럼 요청할 수 있다.
 
 > OMDC에서 내가 검토할 업무를 찾아줘. 미확인 사항과 다음 결정만 요약해 줘.
+
+v0.9.0의 CLI와 MCP로 **공유한 프로젝트 기억, 과거 업무의 파일 경로, 변경 범위, 토큰 사용량**을 따로 조회할 수 있다. 과거 파일 경로는 실행 당시의 기록이다. 기존 연결을 쓴다면 스킬과 MCP 실행 경로를 새 버전으로 맞추고 Codex를 다시 시작한다.
 
 외부 연결은 기본으로 꺼져 있다. **대화·업무 관리**까지 허용하면 업무 실행과 취소도 요청할 수 있다. 자동 보완 허용, 업무 완료와 완료 취소, 원본 반영과 GitHub 승인은 대표가 앱에서 직접 한다. ZIP을 옮겼다면 연결 진단에서 키와 설치 경로도 확인한다. [권한별 차이와 CLI 명령](docs/agent-tools.md)
 
@@ -214,7 +234,7 @@ npm.cmd start
 
 - 등록 후 **간단하게 시작하기**를 선택하면 기본 채널에서 바로 시작한다. **직접 구성하기**로 채널을 정리하거나 **AI 추천으로 구성하기**로 전송할 자료와 제안을 차례로 검토한다.
 - **도메인 설정 → AI 작업 환경**에서 추가 지침과 담당 직원, 스킬을 설정한다. 공유는 기본적으로 꺼져 있다. 최종 보고에서 재사용할 내용을 확인한 뒤 **도메인 지식에 추가**할 수 있다.
-- [도메인과 업무 지식 사용법](docs/domains.md) · [업무 화면](docs/images/domain-workspace-080.jpg) · [도메인 및 채널 관리 화면](docs/images/domain-management.jpg)
+- [도메인과 업무 지식 사용법](docs/domains.md) · [업무 화면](docs/images/domain-workspace-090.jpg) · [도메인 및 채널 관리 화면](docs/images/domain-management.jpg)
 
 - **전체 업무**는 보관된 프로젝트와 채널을 제외한다. 프로젝트 이름을 누르면 보관한 채널까지 그 프로젝트의 기록을 함께 볼 수 있다. 보관한 프로젝트는 **보관함**에서 확인한다.
 - **프로젝트 옆 ⋯ → 즐겨찾기에 추가**를 누르면 해당 프로젝트가 상단 즐겨찾기로 이동한다. 그 자리에서 채널을 펼치고 설정을 열 수 있다. **⋯ → 즐겨찾기 해제**로 일반 목록에 돌려놓는다. 즐겨찾기는 브라우저와 데스크톱 앱에 각각 저장된다.

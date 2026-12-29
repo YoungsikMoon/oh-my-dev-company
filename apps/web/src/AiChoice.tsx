@@ -172,7 +172,10 @@ export function useAiChoice(
                 지시 내용, 적용할 지침과 스킬, 아래 자료를 OpenAI에 전송합니다. 계정 사용량이 발생할
                 수 있습니다.
                 {domain && (
-                  <div>‘{domain.name}’ 도메인 지침과 관련 지식 최대 3건을 포함합니다.</div>
+                  <div>
+                    ‘{domain.name}’ 도메인 지침과 관련 지식 최대 3건을 포함합니다. 기술이사에게는 AI
+                    직원용으로 공유한 기억도 최대 3건 보낼 수 있습니다.
+                  </div>
                 )}
                 <div>
                   {!!lookups.length && (

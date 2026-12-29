@@ -53,8 +53,10 @@ pub async fn request(
     // The shared worker validates the goal and inserts it in the same transaction
     // as a synthetic first round. A demo must never admit a live dispatch.
     let demo_goal = op == "create" && body.get("live").is_none() && body.get("goal").is_some();
+    let demo_knowledge = op == "knowledge" && body["op"] != "refresh";
     if office.demo
         && !demo_goal
+        && !demo_knowledge
         && !matches!(
             op,
             "inspect" | "save" | "chat-images" | "domains" | "delete-post" | "task-goal"

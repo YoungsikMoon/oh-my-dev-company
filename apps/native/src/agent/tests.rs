@@ -593,7 +593,31 @@ async fn live_cli_development() -> Result<()> {
         .map(String::from)
         .collect())
     .await;
-    println!("live CLI result {brief} matched {}", step["matched"]);
+    let usage = cli([
+        "task",
+        "usage",
+        task,
+        "--fields",
+        "live,calls,known,tokens,input,output,cachedInput",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect())
+    .await;
+    let impact = cli(["task", "impact", task]
+        .into_iter()
+        .map(String::from)
+        .collect())
+    .await;
+    println!(
+        "live CLI status {} QA {} matched {} usage {usage} selected {} sent {} changed {}",
+        brief["status"],
+        brief["qa"],
+        step["matched"],
+        impact["selected"],
+        impact["read"],
+        impact["changed"]
+    );
     stop.send_replace(true);
     ticker.await.unwrap();
     server.abort();
@@ -607,6 +631,17 @@ async fn live_cli_development() -> Result<()> {
     }
     assert_eq!(brief["status"], "approval_pending");
     assert_eq!(brief["qa"], "passed");
+    assert_eq!(usage["live"], true);
+    assert!(
+        usage["calls"]
+            .as_u64()
+            .is_some_and(|n| (3..=5).contains(&n))
+    );
+    assert_eq!(usage["calls"], usage["known"]);
+    assert!(usage["tokens"].as_u64().is_some_and(|n| n > 0));
+    assert_eq!(impact["selected"], 1);
+    assert_eq!(impact["read"], 1);
+    assert_eq!(impact["changed"], 1);
     Ok(())
 }
 async fn http_profile(office: &Arc<Office>, project: &str) -> Result<Value> {

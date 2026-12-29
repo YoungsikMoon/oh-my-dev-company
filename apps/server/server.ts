@@ -249,6 +249,11 @@ export function createOffice(opts: Options) {
     const projectId = id(req);
     return chooseSource(store.projects().find((project) => project.id === projectId));
   });
+  app.post(api + '/projects/:id/knowledge', async (req) => {
+    if (demo && (req.body as { op?: string })?.op === 'refresh')
+      invalid('실제 프로젝트에서만 소스를 분석할 수 있습니다.');
+    return store.knowledge(id(req), key(req), req.body);
+  });
   app.post(api + '/projects/:id/source-preview', async (req) => {
     if (demo) invalid('실제 업무에서만 자동 탐색할 수 있습니다.');
     key(req);

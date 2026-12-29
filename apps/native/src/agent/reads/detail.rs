@@ -307,6 +307,8 @@ pub(super) fn get(
         "task.report" | "task.report-history" => {
             reports(db, id, round, &base, page, op == "task.report-history")
         }
+        "task.impact" => context::impact(db, &base, &run, page),
+        "task.usage" => usage::read_usage(db, &base, &run, page),
         "task.events" => events(db, &base, &run, page, args),
         "task.changes" => {
             let revision = number(args, "sinceRevision")?.ok_or_else(invalid)?;

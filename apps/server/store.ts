@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { dirname } from 'node:path';
+import { knowledge } from './knowledge.ts';
 import { runSkill, reserveSkillRequest } from './skillRun.ts';
 import { director } from './director.ts';
 import { acceptSupplement } from './reportAddenda.ts';
@@ -164,6 +165,15 @@ function now() {
 }
 
 export class Store {
+  knowledge(projectId: string, key: string, body: unknown) {
+    return knowledge(
+      this.db,
+      (work, readOnly) => this.transaction(work, readOnly),
+      projectId,
+      key,
+      body,
+    );
+  }
   private readonly db: DatabaseSync;
 
   readonly live: LiveQueue;
@@ -353,7 +363,8 @@ export class Store {
     }, true);
     if (data.version !== version || !data.project.discoveryFolders?.length)
       reject('프로젝트의 자동 탐색 설정을 다시 확인하세요.', 409);
-    return selectSources(root, data, title, instruction, [], paths).preview;
+    return selectSources(root, data, title, instruction, [], paths, { db: this.db, projectId: id })
+      .preview;
   }
   globalAi() {
     return this.transaction(() => globalAiSettings(this.db), true);

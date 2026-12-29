@@ -5,7 +5,8 @@ import { checkedPath, invalidFile, localRoot, readSources, reserved } from './in
 
 type Source = { path: string; text: string };
 type Selection = { path: string; bytes: number; reason: string };
-const normalize = (path: string) => (process.platform === 'win32' ? path.toLowerCase() : path);
+export const normalize = (path: string) =>
+  process.platform === 'win32' ? path.toLowerCase() : path;
 // Compare already approved Git paths. A domain hint is never passed to the filesystem.
 export function matchesDomainPath(path: string, hints: string[]) {
   const key = normalize(path);
@@ -135,12 +136,12 @@ const stem = (path: string) =>
     .basename(path)
     .replace(code, '')
     .replace(/(?:[._-](?:spec|test)|^test_)/gi, '');
-const isTest = (path: string) =>
+export const isTest = (path: string) =>
   /(?:^|\/)(?:tests?\/|__tests__\/|test_)|[._-](?:spec|test)\./i.test(path);
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 // Import text is only a lookup key into the approved Git file list. Never open a path from source.
-function imports(file: Source, available: Map<string, string>) {
+export function imports(file: Source, available: Map<string, string>) {
   const paths = new Set<string>();
   const re =
     /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["'](\.\.?\/[^"'\r\n\\]{1,300})["']/g;
@@ -173,6 +174,8 @@ export function discoverSources(
   task: string,
   pinned: string[] = [],
   domainPaths: string[] = [],
+  index: import('../../packages/contracts/knowledge.ts').KnowledgeFile[] = [],
+  fresh?: ReadonlyMap<string, Source>,
 ) {
   const scopes = validateDiscoveryFolders(root, folders);
   const direct = readSources(root, pinned);
@@ -230,6 +233,18 @@ export function discoverSources(
     const domain = matchesDomainPath(path, domainPaths);
     entries.push({ path, domain, score: score + (recent?.has(path) ? 1000 : 0) });
   }
+  // Index data is only a ranking hint. Re-open every candidate under today's allowlist.
+  const indexed = new Map(index.map((file) => [file.path, file]));
+  const bySymbol = new Set<string>();
+  for (const e of entries) {
+    const symbols = indexed.get(e.path)?.symbols;
+    if (!symbols) continue;
+    const found = hits(symbols.join(' '));
+    if (found) {
+      e.score += found * 9;
+      bySymbol.add(e.path);
+    }
+  }
   const pending = new Map<string, { score: number; reason: string; depth: number }>();
   function offer(path: string, score: number, reason: string, depth: number) {
     if (selected.has(normalize(path)) || score <= (pending.get(path)?.score ?? 0)) return;
@@ -245,7 +260,7 @@ export function discoverSources(
     }
     let file: Source | null = null;
     try {
-      file = readSources(root, [path])[0];
+      file = fresh?.get(path) ?? readSources(root, [path])[0];
       budget -= Buffer.byteLength(file.text);
       scanned++;
     } catch {
@@ -290,18 +305,31 @@ export function discoverSources(
         score + count * 3 + (domain ? 15 : 0),
         recent?.has(path)
           ? '최근 커밋에서 변경'
-          : domain
-            ? '도메인·업무 일치'
-            : score
-              ? count
-                ? '경로·본문 일치'
-                : '경로 일치'
-              : '본문 일치',
+          : bySymbol.has(path)
+            ? '선언 심볼 일치'
+            : domain
+              ? '도메인·업무 일치'
+              : score
+                ? count
+                  ? '경로·본문 일치'
+                  : '경로 일치'
+                : '본문 일치',
         0,
       );
     for (const target of imports(file, available)) {
       const linked = callers.get(target) ?? [];
       linked.push(path);
+      callers.set(target, linked);
+    }
+  }
+  // Include likely affected callers and tests even when the normal text scan
+  // ran out of its per-request read budget. No new file permissions are granted.
+  for (const file of index) {
+    if (!available.has(normalize(file.path))) continue;
+    for (const target of file.imports) {
+      if (!available.has(normalize(target))) continue;
+      const linked = callers.get(target) ?? [];
+      if (!linked.includes(file.path)) linked.push(file.path);
       callers.set(target, linked);
     }
   }

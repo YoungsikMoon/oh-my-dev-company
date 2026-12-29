@@ -410,6 +410,46 @@ test('동일 턴의 최종 제출만 읽고 중복·역순 누적 사용량을 �
   assert.equal(f.closed(), true);
 });
 
+test('캐시 입력은 보고된 입력의 일부로만 전달하고 비정상 값은 미확인으로 둔다', async () => {
+  for (const cachedInputTokens of [0, 5, 6, -1, 0.8, '1']) {
+    const f = fake({
+      start(id, send) {
+        send(
+          { id, result: { turn: { id: 'a' } } },
+          {
+            ...usage(7),
+            params: {
+              ...ids,
+              tokenUsage: {
+                total: {
+                  totalTokens: 7,
+                  inputTokens: 5,
+                  outputTokens: 2,
+                  cachedInputTokens,
+                },
+              },
+            },
+          },
+          message(),
+          end(),
+        );
+      },
+    });
+    await f.client.runCodex(f.input);
+    assert.deepEqual(f.events.at(-1), {
+      kind: 'usage',
+      tokens: 7,
+      split: {
+        input: 5,
+        output: 2,
+        ...((cachedInputTokens === 0 || cachedInputTokens === 5) && {
+          cachedInput: cachedInputTokens,
+        }),
+      },
+    });
+  }
+});
+
 test('최종 답변 조각만 해당 스레드와 턴의 요청자에게 전달하며 업무 이벤트에는 남기지 않는다', async () => {
   const start = (item: object) => ({ method: 'item/started', params: { ...ids, item } });
   const delta = (text: string, extra: object = {}) => ({

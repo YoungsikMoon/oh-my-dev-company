@@ -21,6 +21,9 @@ const positive = { name: '양수를 유지한다', expression: 'load("due.ts").d
 const objective = '청구액의 최솟값은 0원이다';
 
 type Scenario = {
+  independent?: boolean;
+  advisory?: boolean;
+  advisoryRace?: 'deleted' | 'changed';
   automatic?: boolean;
   remaining?: number;
   turns?: number;
@@ -66,6 +69,10 @@ async function run(t: TestContext, opts: Scenario = {}) {
   git('init', '--template=', '--initial-branch=trunk', '-q');
   writeFileSync(join(root, 'due.ts'), original);
   git('add', '--', 'due.ts');
+  if (opts.independent) {
+    writeFileSync(join(root, 'calendar.ts'), 'export {};\n' + '// calendar data\n'.repeat(300));
+    git('add', '--', 'calendar.ts');
+  }
   if (opts.tamper) {
     writeFileSync(join(root, 'due.test.ts'), original);
     git('add', '--', 'due.test.ts');
@@ -78,11 +85,12 @@ async function run(t: TestContext, opts: Scenario = {}) {
     postId: 'post',
     projectId: 'p',
     title: '청구액 고치기',
-    instruction: '기존 할인 규칙은 유지해주세요.',
+    instruction:
+      (opts.independent ? 'due.ts를 수정하세요. ' : '') + '기존 할인 규칙은 유지해주세요.',
     settings: {
       workflow: 'development',
       collaboration: '',
-      criteria: '',
+      criteria: opts.advisory ? '양수 유지\n음수 제외' : '',
       restrictions: '',
       boardId: 'b',
       boardName: '계산',
@@ -124,13 +132,53 @@ async function run(t: TestContext, opts: Scenario = {}) {
   const result = await analyze(ticket, {
     root,
     workspace,
+    scope: opts.advisory
+      ? {
+          domain: {
+            id: 'money',
+            name: '계산',
+            projectId: 'p',
+            position: 0,
+            color: '',
+            icon: '',
+            description: '',
+            archived: false,
+            share: true,
+            memories: [],
+            instructions: '',
+            paths: [],
+            tables: [],
+            relatedIds: [],
+            roles: [],
+            skills: [],
+          },
+          related: [],
+          channel: '계산',
+          collaboration: '',
+        }
+      : undefined,
+    advisory: (task, paths) => {
+      assert.ok(opts.advisory);
+      assert.ok(task.includes('청구'));
+      assert.deepEqual(paths, ['due.ts']);
+      if (prompts.length && opts.advisoryRace === 'deleted') return [];
+      const text =
+        prompts.length && opts.advisoryRace === 'changed'
+          ? '다른 청구 규칙'
+          : '지난 청구 예외 처리';
+      return [{ id: 'local-only-id', source: 'owner', scope: 'project', text }];
+    },
     data: {
       version: 1,
       system: defaults,
       project: {
         ...defaults,
         enabled: true,
-        sources: opts.tamper ? ['due.ts', 'due.test.ts'] : ['due.ts'],
+        sources: opts.independent
+          ? ['due.ts', 'calendar.ts']
+          : opts.tamper
+            ? ['due.ts', 'due.test.ts']
+            : ['due.ts'],
         useGuides: false,
       },
       members: {},
@@ -171,6 +219,7 @@ async function run(t: TestContext, opts: Scenario = {}) {
       prompts.push(prompt);
       if (!opts.manualGoal) assert.ok(prompt.includes(objective));
       onEvent({ kind: 'thread', id: 't' });
+      if (opts.advisoryRace) assert.fail('근거가 바뀐 요청이 전송 단계까지 진행됐습니다.');
       const fields = schema.properties as object;
       const response = (value: object) => ({
         text: JSON.stringify(value),
@@ -190,7 +239,7 @@ async function run(t: TestContext, opts: Scenario = {}) {
               role: 'dev',
               task: '할인 계산을 고치고 검증',
               files: opts.analysis ? [] : opts.tamper ? ['due.test.ts'] : ['due.ts'],
-              readFiles: ['due.ts'],
+              readFiles: opts.independent ? ['due.ts', 'calendar.ts'] : ['due.ts'],
               after: [],
             },
             ...(opts.peers
@@ -316,8 +365,38 @@ async function run(t: TestContext, opts: Scenario = {}) {
   };
 }
 
+// UTF-8 bytes captured from these same scripted responses on the public
+// 0.8.0 tree c8d0c188e28e73131a591023ffa57ddb3df6153d. Not API token counts.
+function checkBudget(t: TestContext, prompts: string[], baseline: number) {
+  const bytes = prompts.reduce((n, p) => n + Buffer.byteLength(p), 0);
+  t.diagnostic('모의 실행 입력 UTF-8 바이트 · 0.8.0 ' + baseline + ' → 현재 ' + bytes);
+  assert.ok(bytes < baseline);
+}
+
+test('명시한 모듈 개발과 독립 QA는 전체 수정본·검사·diff를 받고 독립 자료 본문은 제외한다', async (t) => {
+  const { result, events, prompts } = await run(t, { firstSuccess: true, independent: true });
+  assert.ok(result.ok);
+  assert.match(result.summary, /읽기 전용 파일 1개의 경로만/);
+  for (const prompt of prompts.slice(1)) {
+    assert.ok(prompt.includes('"omittedReadOnly":["calendar.ts"]'));
+    assert.ok(!prompt.includes('// calendar data'));
+  }
+  assert.ok(prompts[1].includes(original));
+  assert.ok(prompts[2].includes(fixed));
+  assert.match(prompts[2], /"diff":/);
+  assert.match(prompts[2], /"checks":/);
+  assert.match(prompts[2], /"tests":/);
+  const counts = events.filter((e) => e.finish && e.execution?.contextUse?.excludedSourceCount);
+  assert.equal(counts.length, 2);
+  for (const event of counts) {
+    assert.deepEqual(event.execution?.readFiles, ['due.ts']);
+    assert.equal(event.execution?.contextUse?.excludedSourceBytes, 5111);
+  }
+});
+
 test('자동 보완은 같은 격리 작업본에서 목표 미달 원인을 기술이사가 재계획하고 QA가 모든 기준을 재검증한다', async (t) => {
-  const { result, history, reserved, events, changed } = await run(t);
+  const { result, history, reserved, events, changed, prompts } = await run(t);
+  checkBudget(t, prompts, 24634);
   assert.equal(result.ok, true);
   assert.ok(result.delivery);
   assert.equal(changed, fixed);
@@ -345,10 +424,57 @@ test('자동 보완은 같은 격리 작업본에서 목표 미달 원인을 기
 
 test('잘 해결된 업무는 여유가 있어도 추가 호출하지 않는다', async (t) => {
   const { result, reserved, prompts, history } = await run(t, { firstSuccess: true });
+  checkBudget(t, prompts, 12222);
   assert.ok(result.delivery);
   assert.deepEqual(reserved, []);
   assert.equal(prompts.length, 3);
   assert.equal(history.at(-1)?.outcome, 'verified');
+});
+
+test('스레드 준비 중 근거가 삭제·수정되면 같은 프로젝트 버전에서도 전송을 중단한다', async (t) => {
+  for (const advisoryRace of ['deleted', 'changed'] as const)
+    await assert.rejects(
+      run(t, { analysis: true, advisory: true, advisoryRace }),
+      /근거 업무가 변경되어 전송을 중단/,
+    );
+});
+
+test('승인한 기억은 최초 기술이사만 받으며 요건·제약과 재검증 근거는 줄이지 않는다', async (t) => {
+  const { prompts, events } = await run(t, { advisory: true });
+  assert.equal(prompts.length, 6);
+  assert.match(prompts[0], /과거 참고 정보/);
+  assert.match(prompts[0], /지난 청구 예외 처리/);
+  assert.doesNotMatch(prompts.slice(1).join('\n'), /지난 청구 예외 처리/);
+  assert.doesNotMatch(prompts.join('\n'), /local-only-id/);
+  assert.doesNotMatch(JSON.stringify(events), /지난 청구 예외 처리|local-only-id/);
+  const finals = events.flatMap((e) => (e.finish && e.execution ? [e.execution] : []));
+  assert.deepEqual(
+    finals.map((x) => x.promptBytes),
+    prompts.map((p) => Buffer.byteLength(p)),
+  );
+  assert.deepEqual(
+    finals.map((e) => e.contextUse?.sourceCount),
+    [0, 1, 1, 0, 1, 1],
+  );
+  assert.deepEqual(
+    finals.map((e) => e.contextUse?.memoryCount),
+    [1, 0, 0, 0, 0, 0],
+  );
+  assert.equal(finals[0].contextUse?.memorySources?.owner, 1);
+  assert.ok(finals.every((e) => e.contextUse && e.contextUse.savedBytes > 0));
+  for (const prompt of prompts) {
+    assert.ok(prompt.includes('기존 할인 규칙은 유지해주세요.'));
+    const context = JSON.parse(prompt.split('\n').find((line) => line.startsWith('{'))!);
+    assert.match(context.ownerGoal, /1\. 양수 유지\n2\. 음수 제외/);
+    assert.equal(context.criteria, undefined);
+  }
+  const latest = prompts.at(-1)!;
+  assert.ok(
+    latest.includes(fixed) &&
+      latest.includes('diff --git') &&
+      latest.includes('음수를 제외한다') &&
+      latest.includes('양수를 유지한다'),
+  );
 });
 
 test('초기 인수 검사 실패를 수정하고 기존 검사와 새 검사를 함께 통과한 후보만 독립 QA에 보낸다', async (t) => {
@@ -395,7 +521,11 @@ test('한도 부족, 권한 회수, 미허용, 외부 근거 부재, 허용되�
 });
 
 test('미달 항목이 줄면 기존 담당자 중에서 다시 배정하고 보완별 실행 기록과 QA를 분리한다', async (t) => {
-  const { history, events, result, reserved } = await run(t, { analysis: true, peers: true });
+  const { history, events, result, reserved, prompts } = await run(t, {
+    analysis: true,
+    peers: true,
+  });
+  checkBudget(t, prompts, 31080);
   assert.equal(result.ok, true);
   assert.deepEqual(reserved, [1, 2]);
   assert.deepEqual(

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ProjectKnowledge } from './ProjectKnowledge';
 import { GitHubSettings } from './GitHubSettings';
 import { Tab, Tabs } from '@mui/material';
 import {
@@ -27,7 +28,7 @@ import AiSettings from './AiSettings';
 import type { AiDrafts } from './aiWorkspace';
 import type { StartActions } from './AiStart';
 
-export type SettingsTab = 'settings' | 'ai';
+export type SettingsTab = 'settings' | 'ai' | 'knowledge';
 export type Panel = {
   kind: 'new' | 'organization' | 'boards' | SettingsTab;
   projectId?: string;
@@ -35,7 +36,7 @@ export type Panel = {
 };
 
 export function managementSection(kind: Exclude<Panel['kind'], 'new'>) {
-  return kind === 'ai' ? 'settings' : kind;
+  return kind === 'ai' || kind === 'knowledge' ? 'settings' : kind;
 }
 
 interface Props extends Actions {
@@ -117,6 +118,7 @@ export default function Management({
               className="mg-settings-tabs"
               value={panel.kind}
               onChange={(_, tab: SettingsTab) => selectSettingsTab(tab)}
+              variant="scrollable"
               aria-label="프로젝트 설정"
             >
               <Tab
@@ -126,6 +128,12 @@ export default function Management({
                 aria-controls="general-panel"
               />
               <Tab label="AI 작업 환경" value="ai" id="ai-tab" aria-controls="ai-panel" />
+              <Tab
+                label="프로젝트 지식"
+                value="knowledge"
+                id="knowledge-tab"
+                aria-controls="knowledge-panel"
+              />
             </Tabs>
           </div>
           <div
@@ -140,6 +148,24 @@ export default function Management({
                 requestArchive={requestArchive}
                 requestDelete={requestDelete}
                 {...actions}
+              />
+            )}
+          </div>
+          <div
+            role="tabpanel"
+            id="knowledge-panel"
+            aria-labelledby="knowledge-tab"
+            hidden={panel.kind !== 'knowledge'}
+          >
+            {panel.kind === 'knowledge' && (
+              <ProjectKnowledge
+                key={project.id}
+                project={project}
+                blocked={startActions.blocked}
+                demo={startActions.demo}
+                openPost={openPost}
+                openEditor={openEditor}
+                openAi={() => selectSettingsTab('ai')}
               />
             )}
           </div>

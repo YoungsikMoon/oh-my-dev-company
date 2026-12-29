@@ -14,6 +14,24 @@ function run(command, args, environment = process.env) {
 }
 
 const mode = process.argv[2];
+if (mode === 'cli-test' && process.argv[3] === '--live-codex' && process.env.OMDC_QA_DIR) {
+  run(
+    cargo,
+    [
+      'test',
+      '--locked',
+      '--manifest-path',
+      'apps/native/Cargo.toml',
+      'agent::tests::live_cli_development',
+      '--',
+      '--ignored',
+      '--exact',
+      '--nocapture',
+    ],
+    env,
+  );
+  process.exit(0);
+}
 if (mode === 'director-test' && process.argv[3] === '--live-codex' && process.env.OMDC_QA_DIR) {
   run(
     cargo,

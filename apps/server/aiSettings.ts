@@ -270,6 +270,16 @@ function persistSettings(
     'INSERT INTO ai_global(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',
   ).run(JSON.stringify(shared));
   if (current) {
+    const scope = (p: Local['project']) =>
+      JSON.stringify([p.enabled, p.sources, p.discoveryFolders ?? []]);
+    if (scope(localSettings(db, id).project) !== scope(current.project)) {
+      db.prepare(
+        'UPDATE project_knowledge SET snapshot=NULL,revision=revision+1 WHERE projectId=?',
+      ).run(id);
+      db.prepare(
+        'UPDATE project_memory SET evidence=NULL,shareAI=0 WHERE projectId=? AND sourcePostId IS NOT NULL',
+      ).run(id);
+    }
     db.prepare(
       'INSERT INTO ai_profiles(projectId,data) VALUES(?,?) ON CONFLICT(projectId) DO UPDATE SET data=excluded.data',
     ).run(id, JSON.stringify(current));

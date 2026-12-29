@@ -1,0 +1,68 @@
+.usage-report,
+.usage-node {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.usage-report summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--accent);
+  min-height: 34px;
+  list-style: none;
+}
+.usage-report summary::-webkit-details-marker {
+  display: none;
+}
+.usage-report details[open] > summary svg {
+  transform: rotate(180deg);
+}
+.usage-report ol,
+.usage-tools {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.usage-report ol > li {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  padding: 12px 0;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+.usage-report ol > li > div {
+  display: flex;
+  gap: 4px 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  color: var(--ink);
+}
+.usage-report ol > li > div > span {
+  margin-left: auto;
+  text-align: right;
+}
+.usage-node {
+  margin: -8px 0 16px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.usage-report small,
+.usage-node small,
+.usage-tools span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.usage-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.usage-tools {
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+}

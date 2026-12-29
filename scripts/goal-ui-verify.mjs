@@ -144,7 +144,7 @@ export async function browserTest(url, scenario) {
     await send('Page.enable');
     await scenario({ url, send, snap, ...controls(send) });
     assert.deepEqual(errors, [], 'Uncaught browser exceptions');
-    console.log('Goal UI passed');
+    console.log('UI passed · ' + scenario.name);
   } catch (error) {
     console.error(error.message, errors);
     await snap('failure');
@@ -580,7 +580,7 @@ async function verify({
   assert.equal((await post(createdId)).runId, created.runId);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+export async function verifyNativeDemo(scenario) {
   const server = spawn(join(target, build, 'oh-my-dev-company' + suffix), ['--demo'], {
     env,
     cwd: root,
@@ -589,11 +589,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   });
   const closed = once(server, 'close');
   try {
-    await browserTest(await demo(server), verify);
+    await browserTest(await demo(server), scenario);
   } finally {
     server.stdin.end();
     await stop(server, closed);
   }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await verifyNativeDemo(verify);
   if (screens) {
     console.log('Screenshots in ' + qa + ' for 60 seconds before QA cleanup');
     await delay(60000);

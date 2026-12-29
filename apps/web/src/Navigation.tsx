@@ -92,7 +92,8 @@ function locationView(params = new URLSearchParams(location.search)): View {
     domain: project && !get('board') ? get('domain') : undefined,
     board: get('board'),
     // Employee settings also open this URL in a separate desktop window.
-    panel: panel === 'ai' ? 'ai' : management.find((m) => m.id === panel)?.id,
+    panel:
+      panel === 'ai' || panel === 'knowledge' ? panel : management.find((m) => m.id === panel)?.id,
     edit: get('edit'),
     status: visibleStatuses.find((s) => s === get('status')),
     sort: get('sort') === 'created' ? 'created' : undefined,

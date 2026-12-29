@@ -125,6 +125,7 @@ async function fixture(
       req.onEvent({ kind: 'turn', id: 'c' + calls.length });
       const props = req.schema.properties as object;
       if ('result' in props) {
+        req.onEvent({ kind: 'usage', tokens: 3, split: { input: 2, output: 1, cachedInput: 1 } });
         if (req.webSearch && !opts.fakeSearch)
           req.onEvent({ kind: 'tool', id: 'w', name: 'web_search', state: 'completed' });
         return {
@@ -200,6 +201,23 @@ test(
     );
     assert.equal(calls.length, 4);
     assert.ok(calls[1].webSearch);
+    const main = events.find((e) => e.finish && e.execution?.node === 'D')!.execution!;
+    assert.equal(main.tokens, 5);
+    assert.equal(main.promptBytes, Buffer.byteLength(calls[2].prompt));
+    assert.deepEqual(main.toolCalls, [
+      {
+        kind: 'search',
+        tokens: 3,
+        tokenSplit: { input: 2, output: 1, cachedInput: 1 },
+        promptBytes: Buffer.byteLength(calls[1].prompt),
+      },
+    ]);
+    assert.deepEqual(
+      events.find((e) => e.kind === 'context.sent' && e.execution?.node === 'D')?.execution
+        ?.toolCalls,
+      main.toolCalls,
+    );
+    assert.ok(!events.find((e) => e.attempt?.node === 'D')?.execution?.toolCalls);
     assert.doesNotMatch(calls[1].prompt, /프로젝트별 내부문구|검증한 지침|주 담당자 배정/);
     assert.match(calls[2].prompt, /검증한 웹 자료/);
     assert.match(calls[3].prompt, /https:\/\/react.dev/);

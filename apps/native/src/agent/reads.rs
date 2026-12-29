@@ -5,12 +5,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 mod catalog;
+mod context;
 mod detail;
 mod flow;
 mod goals;
 mod safe;
 #[cfg(test)]
 mod tests;
+mod usage;
 pub(super) use safe::diff;
 pub(super) fn sanitize(raw: &str, limit: usize) -> String {
     text(raw, limit)
@@ -192,8 +194,10 @@ fn tasks(db: &Connection, args: &Value, grants: &Value, page: &Page) -> Result<V
     ) {
         return Err(invalid());
     }
+    let matches = context::search(db, args, project.as_deref())?;
     let query=format!("WITH inbox AS ({BOARD} WHERE owner.archived=0 AND p.projectId IN (SELECT value FROM json_each(?1))
         AND (?2 IS NULL OR p.projectId=?2)
+        AND (?8 IS NULL OR p.id IN (SELECT value FROM json_each(?8)))
         AND ((?3 IS NULL AND ?4 IS NULL) OR EXISTS(
             SELECT 1 FROM task_channels t JOIN boards b ON b.id=t.boardId AND b.projectId=p.projectId
             WHERE t.postId=p.id AND (?3 IS NULL OR b.domainId=?3) AND (?4 IS NULL OR b.id=?4)))),
@@ -210,7 +214,10 @@ fn tasks(db: &Connection, args: &Value, grants: &Value, page: &Page) -> Result<V
         channel,
         filter,
         page.limit,
-        page.offset
+        page.offset,
+        matches
+            .as_ref()
+            .map(|m| json!(m.items.keys().collect::<Vec<_>>()).to_string())
     ])?;
     let mut items = Vec::new();
     let mut total = 0;
@@ -226,7 +233,21 @@ fn tasks(db: &Connection, args: &Value, grants: &Value, page: &Page) -> Result<V
     if items.is_empty() && page.offset > 0 {
         return Err(stale());
     }
-    Ok(page.window(items, total))
+    let mut result = page.window(items, total);
+    if let Some(m) = matches {
+        if page.full
+            && let Some(rows) = result["items"].as_array_mut()
+        {
+            for item in rows {
+                if let Some(info) = item["id"].as_str().and_then(|id| m.items.get(id)) {
+                    item["matched"] = info.clone();
+                }
+            }
+        }
+        result["recentOnly"] = m.recent_only.into();
+        result["scope"] = "visible_titles_and_reports".into();
+    }
+    Ok(result)
 }
 
 pub(super) fn read(db: &Connection, op: &str, args: &Value, grants: &Value) -> Result<Value> {
@@ -239,6 +260,11 @@ pub(super) fn read(db: &Connection, op: &str, args: &Value, grants: &Value) -> R
     let result = match op {
         "project.list" | "project.show" | "project.tree" | "domain.list" | "channel.list"
         | "employee.list" | "employee.show" => catalog::get(db, op, args, grants, &page)?,
+        "project.knowledge" | "project.sources" => {
+            selector(args, "project")?.ok_or_else(invalid)?;
+            let project = resolve_project(db, args, grants)?;
+            context::workspace(db, &project, op, args, &page)?
+        }
         "task.list" => tasks(db, args, grants, &page)?,
         "task.goal" | "task.goal-history" | "task.goal-draft" => {
             let (project, id) = resolve_task(db, args, grants)?;
@@ -250,6 +276,8 @@ pub(super) fn read(db: &Connection, op: &str, args: &Value, grants: &Value) -> R
         "task.show"
         | "task.brief"
         | "task.progress"
+        | "task.impact"
+        | "task.usage"
         | "task.workflow"
         | "task.nodes"
         | "task.node"

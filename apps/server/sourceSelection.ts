@@ -1,4 +1,5 @@
 import type { AiSettingsData, SourcePreview } from '../../packages/contracts/ai.ts';
+import { discoveryIndex, type IndexContext } from './knowledgeIndex.ts';
 import { digest } from './analysisPolicy.ts';
 import { readGuides, readSources } from './inventory-files.ts';
 import { discoverSources } from './sourceDiscovery.ts';
@@ -12,9 +13,12 @@ export function selectSources(
   instruction: string,
   excluded: number[] = [],
   domainPaths: string[] = [],
+  indexContext?: IndexContext,
 ) {
   const policy = data.project;
   const folders = policy.discoveryFolders;
+  // This call only. Re-read the final selection for permission checks and the approval stamp.
+  const fresh = new Map<string, ReturnType<typeof readSources>[number]>();
   const auto = folders?.length
     ? discoverSources(
         root,
@@ -22,6 +26,8 @@ export function selectSources(
         title.trim() + '\n' + instruction.trim(),
         policy.sources,
         domainPaths,
+        discoveryIndex(indexContext, root, policy, fresh),
+        fresh,
       )
     : undefined;
   const requested = auto?.paths ?? policy.sources;

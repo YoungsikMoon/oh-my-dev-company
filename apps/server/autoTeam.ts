@@ -87,12 +87,17 @@ export async function runAutomatic({
     questionSlots,
   );
   const questions = new Map<Role, string>();
-  function resultFor(role: Role, { node, result }: Completed) {
+  function resultFor(role: Role, { result }: Completed) {
     const job = byRole.get(role)!;
     const changed = new Set(result.proposal?.edits.map((e) => e.path));
+    // Distinguish assigned scope, proposed changes and checked references.
+    // Keep full source-line digests in the local record only. A predecessor's
+    // test proposal is not execution evidence or an approval.
+    const lines = result.references.map((ref) => ref.replace(/ · [0-9a-f]{10}$/, ''));
     return [
       actor(role).position + ' · ' + job.task,
-      evidence[node],
+      '결과 · ' + result.summary,
+      ...(lines.length ? ['근거 · ' + lines.join(', ')] : []),
       ...(changed.size ? ['수정안 · ' + [...changed].join(', ')] : []),
     ].join('\n');
   }
@@ -135,11 +140,7 @@ export async function runAutomatic({
     const employee = actor(job.role);
     const label = job.files.length ? '개발 및 검사안 작성' : '자료 검토';
     const transfers: Transfer = {
-      [leadNode]:
-        plan.summary +
-        '\n배정된 업무 · ' +
-        job.task +
-        (job.files.length ? '\n담당 파일 · ' + job.files.join(', ') : ''),
+      [leadNode]: plan.summary + '\n배정된 업무 · ' + job.task,
     };
     const parents: Submission[] = [];
     for (const parent of job.after) {

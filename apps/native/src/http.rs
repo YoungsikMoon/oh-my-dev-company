@@ -246,6 +246,8 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
         )
             .into_response());
     }
+    let knowledge_read =
+        matches!(route.as_slice(), ["projects", _, "knowledge"]) && data["op"] == "read";
     let value = post(&office, &route, key.to_owned(), data).await?;
     let notice = match route.as_slice() {
         ["projects", _, "delete"] => Some(("project.deleted", value["projectId"].to_string())),
@@ -254,19 +256,26 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
         }
         _ => None,
     };
-    if !matches!(
-        route.as_slice(),
-        [
-            "projects",
-            _,
-            "source-preview" | "choose-source" | "domain-assist"
-        ] | ["posts", _, "director" | "delete"]
-            | ["updates", "open"]
-            | [
-                "ai",
-                "login" | "logout" | "skill-run" | "skill-export" | "skill-local" | "skill-frames"
-            ]
-    ) {
+    if !knowledge_read
+        && !matches!(
+            route.as_slice(),
+            [
+                "projects",
+                _,
+                "source-preview" | "choose-source" | "domain-assist"
+            ] | ["posts", _, "director" | "delete"]
+                | ["updates", "open"]
+                | [
+                    "ai",
+                    "login"
+                        | "logout"
+                        | "skill-run"
+                        | "skill-export"
+                        | "skill-local"
+                        | "skill-frames"
+                ]
+        )
+    {
         let _ = office.changes.send(notice);
     }
     let code = if matches!(
@@ -505,6 +514,7 @@ pub(crate) async fn post(
             fields(&b, &[])?;
             bridge::request(office, "choose-source", &id, &key, &b).await
         }
+        ["projects", _, "knowledge"] => bridge::request(office, "knowledge", &id, &key, &b).await,
         ["projects", _, "source-preview"] => {
             bridge::request(office, "source-preview", &id, &key, &b).await
         }

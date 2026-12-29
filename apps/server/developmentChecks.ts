@@ -4,6 +4,7 @@ import ts from 'typescript';
 import type { Source } from './analysisPolicy.ts';
 import { sensitive } from './inventory-files.ts';
 import { reject } from './projects.ts';
+import { orderBenchmark, orderPreset, validOrderProbe } from './orderBenchmark.ts';
 
 export type Case = { name: string; expression: string };
 export function parseCases(raw: unknown): Case[] {
@@ -178,7 +179,11 @@ export async function runChecks(
   return { ok: ok && detectsChange, checks };
 }
 
-type Timing = { verdict: 'verified' | 'missing' | 'unknown'; reason: string };
+type Timing = {
+  verdict: 'verified' | 'missing' | 'unknown';
+  reason: string;
+  sample?: { batch: number; beforeMs: number[]; afterMs: number[] };
+};
 const notMeasured = (reason: string): Timing => ({ verdict: 'unknown', reason });
 const samples = 9;
 
@@ -189,6 +194,7 @@ function timingTarget(criterion: string) {
     );
   if (!match) return;
   const [, file, fn, inputs, target] = match;
+  if (inputs === orderPreset) return { file, fn, args: [], target: Number(target), orders: true };
   try {
     const args: unknown[] = JSON.parse('[' + inputs + ']', (_, value) => {
       // Do not silently benchmark null or zero in place of a supplied number.
@@ -196,7 +202,7 @@ function timingTarget(criterion: string) {
         throw Error();
       return value;
     });
-    return { file, fn, args, target: Number(target) };
+    return { file, fn, args, target: Number(target), orders: false };
   } catch {
     return;
   }
@@ -228,6 +234,7 @@ function timingOnly(
       try {
         const args: unknown[] = JSON.parse('[' + direct[4] + ']');
         const expected: unknown = JSON.parse(direct[5]);
+        if (target.orders) return validOrderProbe(args, expected);
         return (
           ['boolean', 'number', 'string'].includes(typeof expected) &&
           args.length === target.args.length &&
@@ -275,7 +282,22 @@ export function compareTiming(before: number[], after: number[], target: number)
 }
 
 // No model-chosen command or benchmark. The owner fixes the *same* source,
-// function and literal JSON inputs in a criterion. Execute only in QuickJS.
+// function and literal JSON inputs or a versioned fixture. Execute only in QuickJS.
+const orderSweep = `
+  const sweep = () => {
+    const data = parse(input), rows = data[0], queries = data[1];
+    freeze(rows);
+    for (let i=0; i<rows.length; i++) freeze(rows[i]);
+    let out = '[';
+    for (let i=0; i<queries.length; i++) {
+      const part = fn(rows, freeze(queries[i]));
+      if (typeof part !== 'string' || part.length > 2048) throw Error();
+      out += (i ? ',' : '') + stringify(part);
+    }
+    return out + ']';
+  };
+`;
+
 function workload(
   engine: QuickJSWASMModule,
   files: Source[],
@@ -283,6 +305,7 @@ function workload(
   fn: string,
   args: unknown[],
   deadline: number,
+  orders: boolean,
 ) {
   const vm = engine.newContext();
   try {
@@ -292,7 +315,7 @@ function workload(
     const init = vm.evalCode(
       bundle(files) +
         '\n;(() => {' +
-        'const stringify=JSON.stringify, parse=JSON.parse, finite=Number.isFinite, is=Object.is, own=Object.hasOwn, input=' +
+        'const stringify=JSON.stringify, parse=JSON.parse, finite=Number.isFinite, is=Object.is, own=Object.hasOwn, freeze=Object.freeze, input=' +
         JSON.stringify(JSON.stringify(args)) +
         ';' +
         'const exports=load(' +
@@ -300,9 +323,12 @@ function workload(
         '), name=' +
         JSON.stringify(fn) +
         ';if(!own(exports,name))throw Error();const fn=exports[name];' +
-        'return n=>{let first; for(let i=0;i<n;i++){const v=fn(...parse(input));' +
+        (orders ? orderSweep : '') +
+        'return n=>{let first; for(let i=0;i<n;i++){const v=' +
+        (orders ? 'sweep();' : 'fn(...parse(input));') +
         'const t=typeof v;if(t!=="boolean"&&t!=="string"&&!(t==="number"&&finite(v)))throw Error();' +
-        'const out=is(v,-0)?"-0":stringify(v); if(i===0) first=out;else if(first!==out)throw Error();}return first;};})()',
+        (orders ? 'const out=v;' : 'const out=is(v,-0)?"-0":stringify(v);') +
+        'if(i===0) first=out;else if(first!==out)throw Error();}return first;};})()',
     );
     if (init.error) {
       init.error.dispose();
@@ -350,16 +376,23 @@ export async function measureGoalTimings(
   for (const criterion of criteria) {
     const parsed = timingTarget(criterion);
     if (!parsed) continue;
-    const { file, fn, args, target } = parsed;
+    const { file, fn, target, orders } = parsed;
+    const fixture = orders ? orderBenchmark() : undefined;
+    const args = fixture?.args ?? parsed.args;
     if (!original.some((f) => f.path === file) || !current.some((f) => f.path === file)) continue;
     const deadline = Date.now() + 1200;
     let a: ReturnType<typeof workload> | undefined, b: ReturnType<typeof workload> | undefined;
     try {
       const engine = await newQuickJSWASMModuleFromVariant(variant);
-      a = workload(engine, original, file, fn, args, deadline);
-      b = workload(engine, current, file, fn, args, deadline);
+      a = workload(engine, original, file, fn, args, deadline, orders);
+      b = workload(engine, current, file, fn, args, deadline, orders);
       const expected = a.batch(1).value;
-      if (b.batch(1).value !== expected) {
+      const changed = b.batch(1).value;
+      if (fixture && (expected !== fixture.expected || changed !== fixture.expected)) {
+        result.set(criterion, notMeasured('합성 주문 검사 결과가 기대값과 다릅니다.'));
+        continue;
+      }
+      if (changed !== expected) {
         result.set(criterion, notMeasured('변경 전후의 함수 반환값이 다릅니다.'));
         continue;
       }
@@ -383,7 +416,17 @@ export async function measureGoalTimings(
         post.push(i % 2 ? left.ms : right.ms);
       }
       const timing = compareTiming(pre, post, target);
-      result.set(criterion, { ...timing, reason: '묶음당 ' + n + '회 · ' + timing.reason });
+      const reason = '묶음당 ' + n + '회 · ' + timing.reason;
+      result.set(
+        criterion,
+        fixture
+          ? {
+              ...timing,
+              reason: fixture.description + ' · ' + reason,
+              sample: { batch: n, beforeMs: pre, afterMs: post },
+            }
+          : { ...timing, reason },
+      );
     } catch {
       result.set(
         criterion,

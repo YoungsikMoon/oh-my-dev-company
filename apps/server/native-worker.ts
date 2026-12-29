@@ -26,6 +26,7 @@ type Command = { database: string; id: string; key: string } & (
         | 'skill-run'
         | 'director'
         | 'report-addenda'
+        | 'knowledge'
         | 'task-goal'
         | 'task-plan'
         | 'domain-assist'
@@ -90,6 +91,7 @@ async function dispatch(request: Request, signal?: AbortSignal) {
       'skill-run',
       'director',
       'report-addenda',
+      'knowledge',
       'task-goal',
       'task-plan',
       'domain-assist',
@@ -158,6 +160,8 @@ async function dispatch(request: Request, signal?: AbortSignal) {
         return await store.director(id, key, body, runCodex, signal!);
       case 'report-addenda':
         return store.acceptSupplement(id, key, body);
+      case 'knowledge':
+        return store.knowledge(id, key, body);
       case 'task-goal':
         return store.goal(key, id, body);
       case 'domain-assist':

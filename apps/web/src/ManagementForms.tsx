@@ -21,6 +21,7 @@ interface FormProps {
   close: () => void;
   submit: () => Promise<boolean>;
   closeOnSave?: boolean;
+  error?: string;
   disabled?: boolean;
   destructive?: boolean;
   stale?: boolean;
@@ -35,6 +36,7 @@ export function Editor({
   close,
   submit,
   closeOnSave = true,
+  error,
   disabled,
   destructive,
   stale,
@@ -81,9 +83,10 @@ export function Editor({
       ) : (
         failed && (
           <div className="problem" role="alert">
-            {destructive
-              ? '창을 닫고 삭제 결과를 확인해 주세요.'
-              : '저장 결과를 확인해 주세요. 작성한 내용은 그대로 남아 있습니다.'}
+            {error ||
+              (destructive
+                ? '창을 닫고 삭제 결과를 확인해 주세요.'
+                : '저장 결과를 확인해 주세요. 작성한 내용은 그대로 남아 있습니다.')}
           </div>
         )
       )}

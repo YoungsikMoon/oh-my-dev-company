@@ -70,6 +70,20 @@ export async function verifyReplay(database, postId, qa) {
       });
       await send('Page.navigate', { url });
       await field('.goal-report .goal-checks .verified');
+      await click('.usage-report details > summary');
+      await field('.usage-report details > ol > li');
+      await wait(() => document.querySelector('.usage-report')?.innerText.includes('입력 중 캐시'));
+      await wait(() => document.querySelector('.usage-report')?.innerText.includes('기억 전달'));
+      await wait(() => document.querySelector('.usage-report')?.innerText.includes('14,976 토큰'));
+      await click('button[aria-label="전체 화면 보기"]');
+      await size(1120, 688, 1.5);
+      await evaluate(() =>
+        document.querySelector('.usage-report').scrollIntoView({ block: 'start' }),
+      );
+      await snap('usage-090', true);
+      await size(1620, 900);
+      await click('button[aria-label="전체 화면 닫기"]');
+      await click('.usage-report details > summary');
       await click('.goal-report .goal-history > summary');
       const history = await evaluate(() =>
         [...document.querySelectorAll('.goal-report .goal-history > ol > li > strong')].map(
@@ -94,10 +108,14 @@ export async function verifyReplay(database, postId, qa) {
       await delay(450);
       await click(node('Q2'));
       await field('.flow-detail .goal-checks .verified');
+      await field('.flow-detail .usage-node');
+      await wait(() => document.querySelector('.usage-node')?.innerText.includes('인계'));
       await wait(() => document.querySelector('.flow-detail')?.innerText.includes('자동 보완 1회'));
       await send('Page.reload');
       await wait(() => performance.getEntriesByType('navigation')[0]?.type === 'reload');
       await field('.flow-detail .goal-checks .verified');
+      await field('.flow-detail .usage-node');
+      await wait(() => document.querySelector('.usage-node')?.innerText.includes('인계'));
       await field(node('P2'));
       await field(node('D2'));
       await field(node('Q2') + '[aria-pressed=true]');

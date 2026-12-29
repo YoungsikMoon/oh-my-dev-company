@@ -15,7 +15,11 @@ import {
 export type WireEvent =
   | { kind: 'thread' | 'turn'; id: string }
   | { kind: 'tool'; id: string; name: string; state: 'started' | 'completed' | 'failed' }
-  | { kind: 'usage'; tokens: number; split?: { input: number; output: number } };
+  | {
+      kind: 'usage';
+      tokens: number;
+      split?: import('../../packages/contracts/index.ts').CallUsage['tokenSplit'];
+    };
 
 export interface CodexInput {
   model: string;
@@ -617,6 +621,7 @@ class Session {
         totalTokens: total,
         inputTokens: input,
         outputTokens: output,
+        cachedInputTokens: cached,
       } = obj(obj(params.tokenUsage).total);
       ensure(typeof total === 'number' && Number.isSafeInteger(total) && total >= 0);
       if (this.tokens === undefined || total > this.tokens) {
@@ -630,7 +635,14 @@ class Session {
           input >= 0 &&
           output >= 0 &&
           input + output === total
-            ? { input, output }
+            ? {
+                input,
+                output,
+                ...(typeof cached === 'number' &&
+                  Number.isSafeInteger(cached) &&
+                  cached >= 0 &&
+                  cached <= input && { cachedInput: cached }),
+              }
             : undefined;
         this.input!.onEvent({ kind: 'usage', tokens: total, ...(split && { split }) });
       }

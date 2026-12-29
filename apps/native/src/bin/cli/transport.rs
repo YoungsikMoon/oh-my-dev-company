@@ -220,7 +220,19 @@ impl Endpoint {
         {
             return Err(Error::response());
         }
-        decode(&reply)
+        let data = decode(&reply)?;
+        // Older API 1 servers accept task.list and silently ignore a query.
+        // Never return an unfiltered inbox as if the search had matched it.
+        if cmd.op == "task.list"
+            && cmd.args.get("query").is_some()
+            && data["scope"] != "visible_titles_and_reports"
+        {
+            return Err(Error::new(
+                "incompatible",
+                "업무 검색을 지원하는 OMDC 데스크톱 앱이 필요합니다.",
+            ));
+        }
+        Ok(data)
     }
 }
 

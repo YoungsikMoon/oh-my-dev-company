@@ -123,6 +123,21 @@ try {
   // Use scripted initial failures only. Require the intended schema before any live repair call.
   const runner = async (request) => {
     const n = ++attempt;
+    if (simulated && process.argv[3] === '--screen') {
+      const result = await fixture.runner(request);
+      // Synthetic counters for the offline report and flow detail, never billable usage.
+      const [input, cachedInput, output] = [
+        [2150, 0, 342],
+        [1924, 1024, 458],
+        [2345, 1024, 270],
+        [1480, 0, 168],
+        [2497, 1536, 581],
+        [2451, 1024, 310],
+      ][n - 1];
+      const tokens = input + output;
+      request.onEvent({ kind: 'usage', tokens, split: { input, cachedInput, output } });
+      return { ...result, tokens };
+    }
     if (!liveRepair) return (simulated ? fixture.runner : runCodex)(request);
     if (n <= 3) {
       const result = await fixture.runner({ ...request, model: 'offline' });

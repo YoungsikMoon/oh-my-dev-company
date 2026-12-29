@@ -14,6 +14,7 @@ import { saveSkillFileIn } from './skillExport.ts';
 import { aiSettings, projectInfo } from './aiSettings.ts';
 import { digest, ready } from './analysisPolicy.ts';
 import { sharedDomain } from './domainContext.ts';
+import { advisoryMemory } from './knowledge.ts';
 import { destinations } from './teamRouting.ts';
 import { ciRevision } from './ciRevision.ts';
 import { canOfferRepair, repairRequest } from './ciRepair.ts';
@@ -297,6 +298,9 @@ export class LiveQueue {
       const result = await analyze(ticket, {
         ...config,
         scope,
+        indexContext: { db: this.db, projectId: ticket.projectId },
+        advisory: (task, paths) =>
+          advisoryMemory(this.db, ticket.projectId, ticket.postId, task, paths),
         revision: ciRevision(this.db, ticket),
         allowRepair:
           ticket.mode === 'development' &&

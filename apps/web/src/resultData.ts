@@ -7,6 +7,7 @@ import type {
 } from '../../../packages/contracts/index.ts';
 import type { Execution } from './execution.ts';
 import { projectFlow } from './graphLayout.ts';
+import { executionMetrics } from './runMetrics.ts';
 
 export type WorkScope = {
   post: PostDetail;
@@ -100,51 +101,14 @@ export function canComplete(scope: WorkScope, review: Delivery | undefined) {
   return true;
 }
 
-// A cumulative token update is a replacement, never an increment. A missing
-// count stays unknown even when we know how many other attempts completed.
 export function runUsage(run: Run) {
-  const attempts = new Map<string, number | undefined>();
-  const active = new Map<string, string>();
-  let first: string | undefined;
-  let closed: string | undefined;
-  for (const event of run.events) {
-    if (event.seq > run.seq) continue;
-    if (event.attempt) {
-      first ??= event.createdAt;
-      attempts.set(event.attempt.id, undefined);
-      active.set(event.attempt.node, event.attempt.id);
-    }
-    if (event.kind === 'round.closed') closed = event.createdAt;
-    const sample = event.execution ?? event.activity;
-    const id = sample && active.get(sample.node);
-    const tokens = sample?.tokens;
-    if (
-      id &&
-      (!event.finish || event.finish === id) &&
-      tokens !== undefined &&
-      Number.isSafeInteger(tokens) &&
-      tokens >= 0
-    ) {
-      attempts.set(id, tokens);
-    }
-    if (event.finish) {
-      for (const [node, key] of active) if (key === event.finish) active.delete(node);
-    }
-  }
-  // Wall time excludes queue time and does not double-count parallel staff.
-  const elapsed = first && closed ? Date.parse(closed) - Date.parse(first) : NaN;
-  const known = [...attempts.values()].filter((value) => value !== undefined);
-  return {
-    elapsed: elapsed >= 0 ? elapsed : undefined,
-    attempts: attempts.size,
-    known: known.length,
-    tokens: known.length ? known.reduce((sum, value) => sum + value, 0) : undefined,
-  };
+  return executionMetrics(run.events.filter((event) => event.seq <= run.seq)).usage;
 }
 
 export function resultData(run: Run) {
   const view = projectFlow(run, run.seq);
   const events = run.events.filter((e) => e.seq <= run.seq);
+  const metrics = executionMetrics(events);
   const started = new Set(events.flatMap((e) => (e.attempt ? [e.attempt.node] : [])));
   const people = new Map<string, { name: string; role: string; position: string }>();
   const documents = [];
@@ -177,7 +141,14 @@ export function resultData(run: Run) {
         task.id !== 'F' && task.id !== 'S' && ['changes_requested', 'failed'].includes(task.state),
     ),
     checks,
-    usage: runUsage(run),
+    usage: metrics.usage,
+    metrics: {
+      ...metrics,
+      rows: metrics.rows.map((row) => {
+        const task = view.nodes.find((item) => item.id === row.node);
+        return { ...row, name: task?.member?.name, title: task?.title ?? '업무 단계' };
+      }),
+    },
     report: view.report,
   };
 }

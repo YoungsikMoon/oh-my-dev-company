@@ -263,6 +263,9 @@ export function lastCommitPaths(root: string) {
   );
 }
 
+export function sourceCommit(root: string) {
+  return guarded(() => oid(query(repository(root), 'rev-parse', '--verify', 'HEAD').trim()));
+}
 export function trackedSources(root: string): string[] {
   return guarded(() => {
     const entries = query(repository(root), 'ls-tree', '-r', '-z', 'HEAD');

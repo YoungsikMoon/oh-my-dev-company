@@ -14,6 +14,8 @@ const WORKSPACE: &[&str] = &[
     "project.list",
     "project.show",
     "project.tree",
+    "project.knowledge",
+    "project.sources",
     "domain.list",
     "channel.list",
     "employee.list",
@@ -36,6 +38,8 @@ const READ: &[&str] = &[
     "goal",
     "goal-history",
     "goal-draft",
+    "usage",
+    "impact",
     "files",
     "diff",
     "commits",
@@ -89,7 +93,9 @@ fn writes(op: &str) -> bool {
 
 fn keys(op: &str) -> String {
     match op {
-        "task.list" => format!("{COMMON} status domain channel"),
+        "task.list" => format!("{COMMON} status domain channel query"),
+        "project.knowledge" | "project.sources" => format!("{COMMON} query"),
+        "task.usage" | "task.impact" => format!("{COMMON} task round"),
         "task.goal" => "project task round fields maxBytes timeout".into(),
         "task.goal-history" => format!("{COMMON} task round"),
         "task.goal-draft" => "project task text budget fields maxBytes timeout".into(),
@@ -108,6 +114,7 @@ fn schema(key: &str) -> Value {
     match key {
         "task" => json!({"oneOf":[{"type":"integer","minimum":1},{"type":"string","minLength":1}]}),
         "limit" => json!({"type":"integer","minimum":1,"maximum":100}),
+        "query" => json!({"type":"string","minLength":1,"maxLength":120}),
         "budget" => json!({"type":"integer","minimum":1,"maximum":5}),
         "maxBytes" => json!({"type":"integer","minimum":256,"maximum":262144}),
         "round" | "turns" => json!({"type":"integer","minimum":1}),
@@ -174,6 +181,9 @@ fn valid(k: &str, v: &Value) -> bool {
         "timeout" => integer(v, 1, 86400),
         "limit" => integer(v, 1, 100),
         "budget" => integer(v, 1, 5),
+        "query" => v.as_str().is_some_and(|s| {
+            !s.trim().is_empty() && s.chars().count() <= 120 && !s.contains(char::is_control)
+        }),
         "maxBytes" => integer(v, 256, 262144),
         "round" | "turns" => integer(v, 1, max),
         "cursor" | "after" | "sinceRevision" | "revision" => integer(v, 0, max),
@@ -213,7 +223,15 @@ fn validate(op: String, mut args: Value) -> Result<Command> {
         && !has("task")
         || op == "task.node" && !has("node")
         || op == "employee.show" && !has("employee")
-        || matches!(op.as_str(), "project.show" | "project.tree") && !has("project")
+        || (matches!(
+            op.as_str(),
+            "project.show" | "project.tree" | "project.sources" | "project.knowledge"
+        ) || has("query"))
+            && !has("project")
+        || op == "project.sources" && !has("query")
+        || op == "task.usage"
+            && (has("limit") || has("cursor"))
+            && map.get("full") != Some(&Value::Bool(true))
         || has("node") && op != "task.node"
         || has("file") && op != "task.diff"
         || op == "task.changes" && !has("sinceRevision")
@@ -315,9 +333,11 @@ fn help(path: &[String]) -> Result<Value> {
 
 fn position(op: &str, i: usize) -> Result<&'static str> {
     match (op, i) {
-        ("project.show" | "project.tree" | "domain.list" | "channel.list" | "github.status", 0) => {
-            Ok("project")
-        }
+        (
+            "project.show" | "project.tree" | "project.knowledge" | "project.sources"
+            | "domain.list" | "channel.list" | "github.status",
+            0,
+        ) => Ok("project"),
         ("employee.show", 0) => Ok("employee"),
         ("task.preview" | "task.discuss" | "task.draft" | "task.submit", 0) => Ok("text"),
         ("task.node", 1) => Ok("node"),
@@ -469,7 +489,7 @@ fn catalog() -> [Tool; 6] {
     [
         Tool {
             name: "omdc_status",
-            description: "Check local OMDC access and capabilities.",
+            description: "Local access and capabilities.",
             actions: SYSTEM,
             keys: String::new(),
             required: &[],
@@ -477,23 +497,23 @@ fn catalog() -> [Tool; 6] {
         },
         Tool {
             name: "omdc_workspace",
-            description: "List permitted projects, routes and staff.",
+            description: "Projects, staff, shared notes and past files (sources needs query).",
             actions: WORKSPACE,
-            keys: format!("{COMMON} domain employee"),
+            keys: format!("{COMMON} domain employee query"),
             required: &["action"],
             read_only: true,
         },
         Tool {
             name: "omdc_task_list",
-            description: "Find tasks by project or status. Page with cursor.",
+            description: "Search titles and reports with project + query.",
             actions: &[],
-            keys: format!("{COMMON} domain channel status"),
+            keys: format!("{COMMON} domain channel status query"),
             required: &[],
             read_only: true,
         },
         Tool {
             name: "omdc_task_read",
-            description: "Start with brief. goal-history for attempts. goal-draft validates text (objective + 1–6 checks, one per line) without saving or starting work.",
+            description: "Brief first. usage counts calls, impact lists files. goal-draft checks goal + 1–6 lines without saving.",
             actions: READ,
             keys: format!("{COMMON} {READ_ARGS} text budget"),
             required: &["task", "action"],
@@ -501,7 +521,7 @@ fn catalog() -> [Tool; 6] {
         },
         Tool {
             name: "omdc_task_wait",
-            description: "Wait for task or CI state. Select fields inside state. Task sinceRevision waits for any task update, including comments, even after review. Timeout stops waiting only.",
+            description: "Select state fields. Task sinceRevision includes comments. Timeout never cancels work.",
             actions: &["task", "ci"],
             keys: format!("{WAIT_ARGS} sinceRevision"),
             required: &["task"],
@@ -509,7 +529,7 @@ fn catalog() -> [Tool; 6] {
         },
         Tool {
             name: "omdc_task_write",
-            description: "Preview first. AI calls can incur costs. Use dryRun or consent with confirm + stable requestId. Pass revision for an existing task. Never approve git changes.",
+            description: "AI may cost. Preview or dryRun first. Require consent, confirm, stable requestId and existing task revision. No git approvals.",
             actions: WRITE,
             keys: WRITE_ARGS.into(),
             required: &["action", "project"],

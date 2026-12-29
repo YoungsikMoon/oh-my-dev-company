@@ -188,12 +188,16 @@ export function staffCapabilities(
   return members.flatMap((member) => {
     try {
       const { skills } = choose(data, member, task, false, ownerTask);
+      const pluginSkills = skills.filter((item) => item.pluginId).length;
+      const mcpReads = assignedLookups(data, member.role).length;
       return [
         {
           role: member.role,
-          skillModes: [...new Set(skills.map((item) => skillPlan(item).mode))],
-          pluginSkills: skills.filter((item) => item.pluginId).length,
-          mcpReads: assignedLookups(data, member.role).length,
+          ...(skills.length && {
+            skillModes: [...new Set(skills.map((item) => skillPlan(item).mode))],
+          }),
+          ...(pluginSkills && { pluginSkills }),
+          ...(mcpReads && { mcpReads }),
         },
       ];
     } catch (error) {

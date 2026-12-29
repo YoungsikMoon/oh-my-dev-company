@@ -5,6 +5,14 @@ fn fixture() -> Result<Connection> {
     snapshot(None, Value::Null, Value::Null)
 }
 fn snapshot(instruction: Option<&str>, goal: Value, review: Value) -> Result<Connection> {
+    snapshot_with_mode(instruction, goal, review, true)
+}
+fn snapshot_with_mode(
+    instruction: Option<&str>,
+    goal: Value,
+    review: Value,
+    live: bool,
+) -> Result<Connection> {
     let db = crate::db::open(Path::new(":memory:"), false)?;
     db.execute_batch(
         r#"
@@ -16,8 +24,8 @@ fn snapshot(instruction: Option<&str>, goal: Value, review: Value) -> Result<Con
     db.execute(r#"
         INSERT INTO runs(id,postId,round,instruction,mode,status,seq,createdAt,closedAt,settings)
         SELECT 'r',id,1,coalesce(?1,instruction),mode,'succeeded',2,'1','2',
-          json_object('boardId',boardId,'workflow','analysis','members',json_array(),'live',json_object(),'goal',json(?2))
-        FROM posts WHERE id='post'"#,params![instruction,goal.to_string()])?;
+          json_patch(json_object('boardId',boardId,'workflow','analysis','members',json_array(),'goal',json(?2)),?3)
+        FROM posts WHERE id='post'"#,params![instruction,goal.to_string(),if live {r#"{"live":{}}"#} else {"{}"}])?;
     db.execute_batch(
         r#"
         INSERT INTO comments VALUES ('c','post','r',NULL,'report','근거 확인 완료','2',NULL);
@@ -35,6 +43,231 @@ fn snapshot(instruction: Option<&str>, goal: Value, review: Value) -> Result<Con
 }
 fn grants() -> Value {
     json!({"p-demo":"read"})
+}
+
+#[test]
+fn context_reads_only_explicitly_shared_owner_memory() -> Result<()> {
+    let db = fixture()?;
+    db.execute_batch(r#"
+       INSERT INTO project_memory(id,projectId,text,source,shareAI,shareAgent,updatedAt,evidence) VALUES
+         ('shared','p-demo','지표 수집 기준','owner',0,1,'4','private evidence'),
+         ('a','p-demo','private model only','verified',1,0,'3',NULL),
+         ('b','p-demo','private inference','inferred',0,0,'2',NULL),
+         ('c','p-demo','private local','owner',0,0,'1',NULL);
+    "#)?;
+    let args = json!({"project":"p-demo","full":true});
+    let result = read(&db, "project.knowledge", &args, &grants())?;
+    assert_eq!(result["total"], 1);
+    assert_eq!(result["items"][0]["text"], "지표 수집 기준");
+    assert!(!result.to_string().contains("private"));
+    assert!(read(&db, "project.knowledge", &args, &json!({})).is_err());
+    let query = json!({"project":"p-demo","query":"private"});
+    assert_eq!(
+        read(&db, "project.knowledge", &query, &grants())?["total"],
+        0
+    );
+    db.execute("UPDATE project_memory SET shareAgent=0", [])?;
+    assert_eq!(
+        read(&db, "project.knowledge", &args, &grants())?["total"],
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn context_reads_search_only_visible_reports_and_titles() -> Result<()> {
+    let db = fixture()?;
+    let changes = db.total_changes();
+    let search = |term: &str| {
+        read(
+            &db,
+            "task.list",
+            &json!({"project":"p-demo","query":term}),
+            &grants(),
+        )
+    };
+    for term in ["설문", "근거", "범위"] {
+        assert_eq!(search(term)?["total"], 1);
+    }
+    let detail = read(
+        &db,
+        "task.list",
+        &json!({"project":"p-demo","query":"범위","full":true}),
+        &grants(),
+    )?;
+    assert_eq!(
+        detail["items"][0]["matched"],
+        json!({"field":"report","round":1,"version":2})
+    );
+    for term in ["privateKey", "local message", "%", "_"] {
+        assert_eq!(search(term)?["total"], 0);
+    }
+    db.execute(
+        "UPDATE comments SET body='password=maskedvalue' WHERE id='c'",
+        [],
+    )?;
+    assert_eq!(search("maskedvalue")?["total"], 0);
+    assert!(read(&db, "task.list", &json!({"query":"설문"}), &grants()).is_err());
+    assert!(
+        read(
+            &db,
+            "task.list",
+            &json!({"project":"p-demo","query":"설문"}),
+            &json!({})
+        )
+        .is_err()
+    );
+    assert_eq!(changes + 1, db.total_changes());
+    Ok(())
+}
+
+#[test]
+fn context_reads_separate_selection_from_observed_transmission() -> Result<()> {
+    let args = json!({"project":"p-demo","query":"src/"});
+    for live in [true, false] {
+        let db = snapshot_with_mode(None, Value::Null, Value::Null, live)?;
+        db.execute_batch(r#"
+        UPDATE runs SET seq=8;
+        UPDATE events SET seq=8,payload=json_remove(json_set(payload,'$.seq',8),'$.execution') WHERE seq=2;
+        INSERT INTO events(postId,runId,seq,kind,createdAt,payload) VALUES
+        ('post','r',2,'attempt.started','1','{"execution":{"node":"C","readFiles":["src/cancelled.ts"]}}'),
+        ('post','r',3,'attempt.started','1','{"execution":{"node":"S","readFiles":["src/sent.ts"]}}'),
+        ('post','r',4,'context.sent','1','{"execution":{"node":"S","readFiles":["src/sent.ts"]}}'),
+        ('post','r',5,'attempt.finished','1','{"execution":{"node":"S","readFiles":["src/sent.ts"],"confirmed":false}}'),
+        ('post','r',6,'attempt.finished','1','{"execution":{"node":"A","readFiles":["src/answer.ts"],"confirmed":true}}'),
+        ('post','r',7,'attempt.finished','1','{"execution":{"node":"N","readFiles":["src/unknown.ts"],"confirmed":false,"tokens":-1}}');
+    "#)?;
+        let impact = read(&db, "task.impact", &json!({"task":1}), &grants())?;
+        let hint = read(&db, "project.sources", &args, &grants())?;
+        assert_eq!(impact["live"], live);
+        assert_eq!(impact["selected"], 4);
+        assert_eq!(impact["read"], if live { 2 } else { 0 });
+        assert_eq!(hint["total"], 4);
+        for item in hint["items"].as_array().unwrap() {
+            assert_eq!(item["live"], live);
+            assert_eq!(item["selected"], true);
+            let sent =
+                live && matches!(item["file"].as_str(), Some("src/sent.ts" | "src/answer.ts"));
+            assert_eq!(item["read"], sent);
+            let detail = impact["files"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["file"] == item["file"])
+                .unwrap();
+            assert_eq!(detail["selected"], true);
+            assert_eq!(detail["read"], sent);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn context_reads_return_execution_paths_not_plans_or_content() -> Result<()> {
+    let db = fixture()?;
+    db.execute_batch(
+        r#"UPDATE events SET payload=json_set(payload,
+        '$.changedFiles',json('["app/menu.ts","../secret","C:/private","bad\\dir","src/.env"]'),
+        '$.execution.readFiles',json('["app/menu.ts","src/helper.ts"]'),
+        '$.execution.changedFiles',json('["proposed.ts"]')) WHERE seq=2"#,
+    )?;
+    let changes = db.total_changes();
+    let args = json!({"project":"p-demo","query":"menu"});
+    let hint = read(&db, "project.sources", &args, &grants())?;
+    assert_eq!(hint["total"], 1);
+    assert_eq!(hint["items"][0]["file"], "app/menu.ts");
+    assert_eq!(hint["items"][0]["number"], 1);
+    assert_eq!(hint["items"][0]["round"], 1);
+    let impact = read(&db, "task.impact", &json!({"task":1,"round":1}), &grants())?;
+    assert_eq!(impact["files"]["total"], 3);
+    assert_eq!(impact["changed"], 1);
+    assert_eq!(impact["read"], 2);
+    assert_eq!(impact["selected"], 2);
+    assert_eq!(impact["proposed"], 1);
+    for item in [hint, impact] {
+        for marker in ["private", "secret", "bad", ".env", "evidence"] {
+            assert!(!item.to_string().contains(marker));
+        }
+    }
+    assert!(read(&db, "project.sources", &args, &json!({})).is_err());
+    assert!(read(&db, "task.impact", &json!({"task":1}), &json!({})).is_err());
+    assert_eq!(changes, db.total_changes());
+    Ok(())
+}
+
+#[test]
+fn context_reads_impact_only_matches_changes_from_earlier_rounds() -> Result<()> {
+    let db = fixture()?;
+    db.execute_batch(r#"
+        UPDATE events SET payload=json_set(payload,'$.changedFiles',json('["search.ts"]')) WHERE seq=2;
+        INSERT INTO runs(id,postId,round,instruction,mode,status,seq,createdAt,closedAt,settings)
+        SELECT 'r2',postId,2,instruction,mode,status,1,'3','4',settings FROM runs WHERE id='r';
+        INSERT INTO events(postId,runId,seq,kind,createdAt,payload)
+        VALUES('post','r2',1,'round.closed','4','{"changedFiles":["search.ts"]}');
+    "#)?;
+    let impact = |round| {
+        read(
+            &db,
+            "task.impact",
+            &json!({"task":1,"round":round,"full":true}),
+            &grants(),
+        )
+    };
+    assert_eq!(
+        impact(2)?["priorChanges"],
+        json!([{"number":1,"round":1,"overlap":1}])
+    );
+    assert_eq!(impact(1)?["priorChanges"], json!([]));
+    Ok(())
+}
+
+#[test]
+fn context_reads_only_count_observed_calls_and_preserve_unknowns() -> Result<()> {
+    let db = fixture()?;
+    db.execute_batch(r#"UPDATE events SET payload=json_set(payload,'$.attempt',json('{"id":"first","node":"Q"}')) WHERE seq=1;
+        UPDATE events SET payload=json_set(payload,'$.finish','first','$.execution',json('{"node":"Q"}')) WHERE seq=2"#)?;
+    let args = json!({"task":1,"full":true});
+    let first = read(&db, "task.usage", &args, &grants())?;
+    assert_eq!(first["calls"], 0);
+    assert_eq!(first["attempts"], 1);
+    assert!(first["tokens"].is_null());
+    db.execute(r#"UPDATE events SET kind='context.sent',payload=json_set(payload,'$.execution',json('{"node":"Q"}')) WHERE seq=1"#,[])?;
+    let sent = read(&db, "task.usage", &args, &grants())?;
+    assert_eq!(sent["calls"], 1);
+    assert_eq!(sent["known"], 0);
+    assert!(sent["tokens"].is_null());
+    assert!(sent["cachedInput"].is_null());
+    Ok(())
+}
+
+#[test]
+fn context_reads_avoid_double_counting_ticks_and_partial_usage() -> Result<()> {
+    let db = fixture()?;
+    db.execute_batch(r#"UPDATE events SET payload=json_set(payload,'$.attempt',json('{"id":"one","node":"Q"}'),'$.execution',json('{"node":"Q","tokens":10}')) WHERE seq=1;
+    UPDATE events SET payload=json_set(payload,'$.finish','one','$.execution',json('{"node":"Q","model":"test","tokens":90,"tokenSplit":{"input":75,"output":15,"cachedInput":9},"promptBytes":1000,"contextUse":{"memoryCount":2,"savedBytes":77,"excludedSourceCount":3,"excludedSourceBytes":600,"secret":"private"},"toolCalls":[{"kind":"search","tokens":10,"tokenSplit":{"input":7,"output":3,"cachedInput":0},"promptBytes":400}]}')) WHERE seq=2;"#)?;
+    let args = json!({"task":1,"full":true});
+    let usage = read(&db, "task.usage", &args, &grants())?;
+    assert_eq!(usage["attempts"], 1);
+    assert_eq!(usage["calls"], 2);
+    assert_eq!(usage["tokens"], 100);
+    assert_eq!(usage["input"], 82);
+    assert_eq!(usage["output"], 18);
+    assert_eq!(usage["cachedInput"], 9);
+    assert_eq!(usage["promptBytes"], 1400);
+    assert_eq!(usage["memoryCount"], 2);
+    assert_eq!(usage["savedBytes"], 77);
+    let context = &usage["details"]["items"][0]["contextUse"];
+    assert_eq!(context["excludedSourceCount"], 3);
+    assert_eq!(context["excludedSourceBytes"], 600);
+    assert!(!usage.to_string().contains("private"));
+    db.execute_batch(r#"UPDATE events SET payload=json_remove(payload,'$.execution.toolCalls[0].tokens','$.execution.toolCalls[0].tokenSplit') WHERE seq=2"#)?;
+    let usage = read(&db, "task.usage", &args, &grants())?;
+    assert_eq!(usage["known"], 1);
+    assert_eq!(usage["knownTokens"], 90);
+    assert!(usage["tokens"].is_null());
+    assert!(usage["input"].is_null());
+    assert!(read(&db, "task.usage", &args, &json!({})).is_err());
+    Ok(())
 }
 
 #[test]
@@ -299,11 +532,15 @@ fn pages_and_events_are_bounded_and_resume_after_last_returned_item() -> Result<
 #[test]
 fn all_projections_are_scoped_and_keep_raw_payloads_private() -> Result<()> {
     let db = fixture()?;
-    let query = json!({"task":1,"project":"p-demo","node":"Q","employee":"lead","full":true});
+    let query = json!({"task":1,"project":"p-demo","node":"Q","employee":"lead","full":true,"query":"설문"});
     for op in [
         "project.list",
         "project.show",
         "project.tree",
+        "project.knowledge",
+        "project.sources",
+        "task.impact",
+        "task.usage",
         "domain.list",
         "channel.list",
         "employee.list",

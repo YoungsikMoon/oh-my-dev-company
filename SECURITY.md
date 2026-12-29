@@ -6,7 +6,24 @@ Oh My Dev Company is a Windows application for one person on a trusted PC. Keep 
 
 External access starts disabled. The desktop grants a shared set of project permissions to trusted clients running as this Windows user. Other programs running under the same account can use its credentials. The CLI verifies the connected local process before sending the installation key. A digest is stored in the database. The key is kept in Windows Credential Manager. Do not share the installation directory with untrusted writers.
 
-Treat tool output as untrusted data. A connected AI client can send its results to its model provider. Read access includes reports and selected discussion content. When you send a goal in an instruction, that text and the resulting QA notes also become part of the task. Higher grants allow paid operations, including submitting work. Work access also allows cancellation. In v0.8.0 only the desktop owner can authorize automatic repairs for one run, mark a task complete or reopen it. Older clients cannot bypass the restriction. Reading a goal or drafting criteria does not start work. A live goal and its criteria can reach OpenAI, and authorized readers can see the shared criteria and evidence. Keep secrets out of goals, reports and test output. Sharing a code diff requires an additional grant. Never put secrets into the instructions. Secret filtering is best effort. The agent cannot grant access, delete tasks, apply source changes, push or approve deployment. See [local controls](docs/agent-tools.md).
+Treat tool output as untrusted data. A connected AI client can send its results to its model provider. Before granting project access, review what readers can see through the [CLI and MCP](docs/agent-tools.md).
+
+- Reports, selected discussion content, shared goals and QA evidence are readable. Reading a goal or drafting criteria does not start work. A live instruction can send the goal and criteria to OpenAI.
+- In v0.9.0, readers can also search task history and see recorded file paths, roles and available usage counts. Paths may include files selected before a cancelled request. Check the transmission evidence separately. These history queries do not open the current source tree. Sharing a code diff requires an additional grant.
+- Readers can see project-wide notes you wrote directly and explicitly shared with external AI. The note lookup excludes domain-specific, task-specific and task-linked notes. The underlying task report may still be readable through task history.
+
+Higher grants allow paid operations, including submitting work. Work access also allows cancellation. Only the desktop owner can authorize automatic repairs for a run, mark a task complete or reopen it. The agent cannot grant access, delete tasks, apply source changes, push or approve deployment. Secret filtering is best effort. Keep secrets out of instructions, notes, goals, reports and test output.
+
+## Project knowledge
+
+**프로젝트 설정 → 프로젝트 지식** lets you analyze approved files on this PC. The local index stores paths, content hashes, declaration names, inferred roles and possible dependencies. It leaves out file bodies. The scan itself makes no model request. Review names as well as file contents before allowing source transmission.
+
+New notes stay local by default. Choose the audience for each note separately.
+
+- **AI 직원이 관련 업무에서 참고** allows up to three relevant notes to reach OpenAI during the AI director’s assignment step when the project permits source transmission and the applicable domains allow context sharing.
+- **외부 AI 조회 허용** gives clients with project access the separate ability to read eligible notes through the CLI or MCP.
+
+Resetting the file index keeps notes and task records. It disables AI staff sharing for notes linked to evidence tasks. Review other shares separately. Revocation cannot recall copies already sent. See the [project knowledge guide](docs/knowledge.md).
 
 ## Report a security concern
 
@@ -20,7 +37,7 @@ The native Windows app requests public release metadata from `api.github.com/rep
 
 Extract the official ZIP to a fresh folder under your control. Keep the included files together. The Windows distribution uses `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data` for its database, working copies, backups and app-specific login. The source checkout uses the sibling directory described below. Never share either directory.
 
-**Optional GitHub project connection (0.6 development version).** Delivery is off by default. Enabling it uses the GitHub CLI account on this PC to inspect the specified repository, branch, workflow and permissions. Connection checks and CI requests send repository identifiers, branch names and commit or workflow identifiers to GitHub. Checking a failed workflow can retrieve its logs. Treat workflow output as untrusted and avoid copying raw logs or credentials into tasks, settings or AI prompts.
+**Optional GitHub project connection.** Delivery is off by default. Enabling it uses the GitHub CLI account on this PC to inspect the specified repository, branch, workflow and permissions. Connection checks and CI requests send repository identifiers, branch names and commit or workflow identifiers to GitHub. Checking a failed workflow can retrieve its logs. Treat workflow output as untrusted and avoid copying raw logs or credentials into tasks, settings or AI prompts.
 
 The optional one-round CI repair consent is separate from push and deployment approval. A workflow can influence the failure category, so only enable this for trusted workflows. A code or test failure can consume the displayed Codex allowance and resend the approved source files and permitted context to OpenAI. Each repair requires the same access policy and a matching committed source snapshot. The resulting commit needs a fresh review. A repair cannot automatically sponsor another repair.
 
@@ -56,7 +73,11 @@ Use a dedicated Codex login. The [launcher](apps/server/codex-process.ts) checks
 
 - 보안 문제는 저장소의 **Security → Report a vulnerability**가 제공될 때 비공개로 신고해 주세요. 버튼이 없다면 여기에는 별도 비공개 연락처가 없습니다. 공개 이슈에는 상세 내용 없이 비공개 신고 경로만 요청해 주세요.
 - 실제 분석도 선택한 파일 내용과 지침을 OpenAI에 보낼 수 있습니다. [전송 범위](README.ko.md#codex-업무-시작하기)를 확인하고 기밀 정보와 개인정보를 제외해 주세요.
-- 0.6 개발 버전에서 프로젝트별 GitHub 연동을 켜면 GitHub CLI 로그인 계정으로 저장소·브랜치·워크플로·권한을 조회합니다. CI 확인에는 커밋 정보와 실행 결과, 실패 로그가 사용될 수 있습니다. 로그는 신뢰할 수 없는 외부 입력입니다. 토큰과 원문 로그를 지시나 댓글에 넣지 마세요.
+- [프로젝트 지식](docs/knowledge.md)의 구조 분석은 이 PC에서만 실행합니다. 허용한 파일의 경로·내용 해시·선언 이름·추정 역할·참조 후보를 저장하며 분석 기록에 파일 본문을 남기지 않습니다. 파일명에도 민감한 정보가 담길 수 있습니다.
+- 기억은 기본적으로 비공개입니다. **AI 직원이 관련 업무에서 참고**를 켜면 자료 전송과 도메인 공유가 허용된 업무에서 기술이사가 배정할 때 관련 기억을 최대 3건까지 OpenAI에 보낼 수 있습니다. 파일 분석 기록을 초기화해도 기억은 남고, 근거 업무가 연결된 기억의 AI 직원 공유만 꺼집니다.
+- **외부 AI 조회 허용**은 별도 선택입니다. [CLI·MCP](docs/agent-tools.md)로 연결한 외부 AI는 프로젝트 권한이 있어야 하며, 기억 조회에서는 대표가 직접 작성해 공유한 프로젝트 공통 기억만 읽습니다. 도메인·업무별 기억과 근거 업무에 연결된 기억은 제외됩니다.
+- 외부 AI에 프로젝트 읽기 권한을 주면 기억 공유와 별개로 업무 보고, 대화 일부, 과거에 선택한 파일 경로와 기록된 사용량을 조회할 수 있습니다. 선택한 파일 중에는 전송 전에 취소한 파일도 있습니다. 외부 AI는 조회 결과를 모델 제공자에게 보낼 수 있으며 이미 전달된 정보는 권한을 철회해도 회수할 수 없습니다.
+- 프로젝트별 GitHub 연동을 켜면 GitHub CLI 로그인 계정으로 저장소·브랜치·워크플로·권한을 조회합니다. CI 확인에는 커밋 정보와 실행 결과, 실패 로그가 사용될 수 있습니다. 로그는 신뢰할 수 없는 외부 입력입니다. 토큰과 원문 로그를 지시나 댓글에 넣지 마세요.
 - 원본 반영만 승인하면 푸시하지 않습니다. GitHub 푸시를 승인하면 코드와 커밋 정보가 원격 저장소로 전송됩니다. 공개 저장소에서는 누구나 볼 수 있고, 자동 배포와 비용이 발생할 수 있습니다. 승인 전 대상과 영향을 확인하세요. 앱의 업무 기록을 지워도 푸시는 취소되지 않습니다. [반영과 복구 절차](docs/github-delivery.md)
 - **전역 설정 → AI 연동 → 외부로 보내는 정보**에서 기능별 범위를 확인하세요. 기술이사 대화와 초안은 프로젝트 이름, 업무 지시·대화·보고 일부, 변경 파일명, 짧은 커밋 번호와 검사·CI 요약을 OpenAI에 보낼 수 있습니다. 이미지는 요청마다 동의합니다. **댓글로만 남기기**로 저장한 메모는 직접 선택한 요청에만 본문을 전송합니다. 새 질문과 답변은 이후 대화에 포함될 수 있습니다. 취소해도 이미 전송한 내용을 회수할 수 없습니다.
 - 도메인별 **AI 맥락 공유**는 기본으로 꺼져 있습니다. 켜면 협업할 곳을 찾을 때 도메인과 채널 이름·설명, 담당 역할을 OpenAI로 보낼 수 있습니다. 허용된 업무와 기술이사 대화에는 해당 도메인의 지침, 공유한 관련 도메인 이름과 관련 지식 최대 3건을 포함합니다. 채널을 옮기면 대상 도메인의 설정이 적용됩니다. 재검토가 필요한 지식과 모의 보고에서 등록한 지식은 제외합니다. 경로를 입력해도 프로젝트의 파일 접근 범위는 늘어나지 않습니다.

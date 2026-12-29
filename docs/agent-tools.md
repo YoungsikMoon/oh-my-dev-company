@@ -1,4 +1,4 @@
-# OMDC 0.8.0 외부 AI 연동
+# OMDC 0.9.0 외부 AI 연동
 
 ## 처음 연결하기
 
@@ -15,6 +15,33 @@
 | 대화·업무 관리 | 업무 실행, 취소와 보고서 보완을 요청한다. 변경 코드 본문은 프로젝트별 별도 허용이 필요하다. |
 
 **업무 완료와 완료 취소는 대표가 앱에서 결정한다.** v0.8.0부터 이전 클라이언트가 보내는 `task.complete`와 `task.reopen`도 서버에서 거부한다. 외부 AI는 목표 설정이나 자동 보완을 승인할 수 없고, 원본 반영·GitHub 푸시·배포 승인, 업무 삭제, 권한 변경도 할 수 없다. CI 조회는 OMDC에 기록된 결과를 보여 준다.
+
+## 이전 해결 사례와 사용량 찾기
+
+예를 들어 “지난번 검색 조건이 풀리던 문제를 어느 업무에서 고쳤고 어떤 파일이 바뀌었나요?”라고 묻는다. **조회만** 권한으로 가능한 작업이다. 먼저 적은 양을 검색한 뒤 해당 업무와 회차의 근거를 확인한다.
+
+```powershell
+.\omdc-cli.exe task list --project "예제" --query "검색 조건" --fields number,title,status --limit 3 --json
+.\omdc-cli.exe project knowledge "예제" --query "검색" --limit 2 --json
+.\omdc-cli.exe project sources "예제" --query "검색" --limit 3 --json
+.\omdc-cli.exe task impact 1 --project "예제" --round 1 --json
+.\omdc-cli.exe task usage 1 --project "예제" --fields calls,known,tokens,input,output,cachedInput --json
+.\omdc-cli.exe task usage 1 --project "예제" --round 1 --full --limit 2 --json
+```
+
+| 질문 | MCP 도구와 동작 | 범위 |
+| --- | --- | --- |
+| 비슷한 업무를 했나? | `omdc_task_list`의 `project`와 `query` | 최근 업무 최대 200건의 제목과 보고서·보완본 중 외부에 표시할 수 있는 내용에서 검색한다. 지시 원문과 댓글, 내부 로그는 검색하지 않는다. `full`의 `matched`에서 제목 일치 또는 일치한 최신 보고서의 회차와 버전을 확인한다. |
+| 대표가 공유한 지침이 있나? | `omdc_workspace`의 `project.knowledge` | 대표가 외부 AI에 공유한 프로젝트 공통 기억만 제공한다. AI 직원용 공유와는 별도다. 기본 120자 미리보기를 검색하고 `full`로 최대 420자까지 조회한다. |
+| 관련 파일의 후보는? | `omdc_workspace`의 `project.sources` | 최근 최대 50회차에서 업무 제목 또는 상대 경로에 검색어가 있는 파일을 찾는다. 일치하는 파일마다 가장 최근 기록의 업무 번호와 회차를 표시한다. |
+| 실제 변경 범위는? | `omdc_task_read`의 `impact` | 해당 회차의 전송 대상(`selected`), 전송 근거가 있는 파일(`read`), 수정 제안(`proposed`), 최종 기록(`changed`)을 구분한다. 한 파일에 여러 항목이 해당될 수 있다. `full`의 `priorChanges`는 이전 50회차 중 같은 경로를 실제로 변경한 최근 3건까지 표시한다. 경로가 같아도 현재 코드의 의존 관계는 추가로 확인해야 한다. |
+| AI 작업량은? | `omdc_task_read`의 `usage` | 해당 회차 실행 기록에서 주 호출과 보조 호출의 토큰을 집계한다. `full`로 개별 시도와 도구별 수치를 살펴본다. |
+
+조회할 프로젝트를 명시하고 검색어는 120자 이내로 입력한다. 검색은 부분 문자열 기준이며 `%`와 `_`는 그대로 찾는다. `recentOnly`가 참이면 더 오래된 기록은 검색에서 제외됐다. 파일 후보와 영향 범위는 이전 실행 당시의 기록이다. 두 조회 모두 `selected`에 전송 전 취소된 파일도 포함한다. `read`는 실제 실행(`live`)에서 자료 전송이나 모델 응답, 사용량이 확인된 파일만 센다. AI가 그 내용을 활용했는지는 알 수 없다. `read`가 거짓이면 전송 여부를 단정하지 않는다. 현재 폴더, 소스 본문과 로컬 색인을 열지 않는다. `closedChangesKnown`이 거짓이면 최종 변경 여부를 단정하지 않는다. 변경 기록과 원본 반영 여부는 각각 `task files`와 `task brief`로 대조한다.
+
+사용량에서 `attempts`는 작업 시도, `calls`는 전송 또는 모델 응답이 기록된 주 호출과 별도 보조 호출 수, `known`은 토큰이 확인된 호출 수다. 일부만 기록되면 전체 `tokens`는 `null`이고 `knownTokens`에 확인한 합계만 표시한다. `cachedInput`은 `input`에 포함된다. `memoryCount`는 전달한 기억 항목 수다. 모델이 실제로 채택했는지는 알 수 없다. `promptBytes`와 `savedBytes`는 각각 전송한 프롬프트 텍스트와 중복을 제거한 텍스트의 UTF-8 바이트 수다. 상세 보기의 `excludedSourceCount`와 `excludedSourceBytes`는 경로만 알리고 전달하지 않은 읽기 전용 파일 본문의 수와 크기다. 토큰 절감량이나 실제 청구액으로 환산하지 않는다. `live`로 모의 실행을 구분한다.
+
+앱과 CLI 버전이 다르면 `capabilities`의 `contextReads`와 `taskQuery`를 확인한다. 새 조회 명령은 0.9.0 이상에서 지원한다. 기존 API 1 명령과 여섯 MCP 도구의 이름은 유지한다.
 
 ## 목표를 검토하고 초안 제안하기
 

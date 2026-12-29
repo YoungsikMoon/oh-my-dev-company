@@ -61,7 +61,7 @@ export function forgetProject(id: string) {
 export function resetProjectQueries(id: string) {
   void client.resetQueries({
     predicate: ({ queryKey: [kind, key, scope], state }) => {
-      if (kind === 'ai') return key === id;
+      if (kind === 'ai' || kind === 'knowledge') return key === id;
       if (kind === 'list') return new URLSearchParams(String(key)).get('projectId') === id;
       if (kind === 'post' || kind === 'run' || kind === 'delivery') {
         const data = state.data;
@@ -110,6 +110,19 @@ export function useConnection(onPostDeleted: RefObject<(id: string) => void>) {
         };
         events.onmessage = (ev) => {
           const c: Change = JSON.parse(ev.data);
+          if (
+            [
+              'project.changed',
+              'round.created',
+              'round.closed',
+              'delivery.applied',
+              'post.completed',
+              'post.reopened',
+              'report.supplemented',
+              'comment.created',
+            ].includes(c.kind)
+          )
+            void client.invalidateQueries({ queryKey: ['knowledge', c.projectId] });
           if (c.kind === 'project.changed') {
             void client.invalidateQueries({ queryKey: ['ai'] });
             void client.invalidateQueries({ queryKey: ['delivery'] });
@@ -145,13 +158,17 @@ export function useConnection(onPostDeleted: RefObject<(id: string) => void>) {
         };
         events.addEventListener('ai.changed', () => {
           void client.invalidateQueries({ queryKey: ['ai'] });
+          void client.invalidateQueries({ queryKey: ['knowledge'] });
           void client.invalidateQueries({ queryKey: ['delivery'] });
         });
         events.addEventListener('project.deleted', (event) => {
           if (!disposed) forgetProject(JSON.parse(event.data));
         });
         events.addEventListener('post.deleted', (event) => {
-          if (!disposed) onPostDeleted.current(JSON.parse(event.data));
+          if (!disposed) {
+            void client.invalidateQueries({ queryKey: ['knowledge'] });
+            onPostDeleted.current(JSON.parse(event.data));
+          }
         });
         events.addEventListener('reset', later);
         events.onerror = later;

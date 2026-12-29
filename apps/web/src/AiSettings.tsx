@@ -99,6 +99,7 @@ function SharedSources({
       <p className="mg-text" id="ai-disclosure">
         실제 업무를 시작하면 지시, 첨부한 장면과 아래 파일의 내용, 적용한 지침과 스킬이 OpenAI에
         전송됩니다. AI 맥락 공유를 켠 도메인에서는 지침과 관련 지식 최대 3건도 함께 보냅니다.
+        기술이사에게는 AI 직원용으로 공유한 기억도 최대 3건 보낼 수 있습니다.
         {extended &&
           project.skillAutomation?.media &&
           ' 첨부 장면은 주 담당자·장면 분석 직원·QA에게만 보냅니다.'}

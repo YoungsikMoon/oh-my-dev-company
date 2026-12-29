@@ -265,9 +265,9 @@ export const goalSchema = {
 
 export function goalGuidance(count: number) {
   return (
-    '대표가 지정한 목표의 완료 기준 ' +
+    '대표의 완료 기준 ' +
     count +
-    '개를 적힌 순서로 각각 checks에 평가하세요. 현재 자료에서 근거를 직접 확인한 기준만 verified, 충족하지 못하면 missing, 외부 확인이 필요하거나 근거가 부족하면 unknown입니다. verified이면 인용한 소스 줄이 해당 기준을 직접 뒷받침할 때만 citation에 citations의 1부터 시작하는 번호를 적으세요. 그 외는 0입니다. 실행 증거가 없는 외부 상황은 파일로 입증할 수 없습니다. reason은 근거 또는 부족한 점을 140자 이내로 쓰세요. missing이면 needs_changes로 반려하고 summary에도 보완할 점을 적으세요. next는 최우선 조치 하나를 240자 이내로, 모두 확인했다면 빈 문자열로 쓰세요. 상태 판정과 근거 인용 규칙을 그대로 지키세요.\n'
+    '개를 순서대로 각각 checks에 평가하세요. 직접 입증한 기준만 verified(citation은 해당 citations의 1부터 시작하는 번호), 미달은 missing, 근거 부족·외부 확인 필요는 unknown(둘 다 citation=0). 소스로 외부 실행을 입증하지 마세요. reason은 근거·부족한 점 140자 이내입니다. missing은 needs_changes로 반려하고 summary에 보완점을 쓰세요. next는 최우선 조치 하나(240자 이내), 모두 확인하면 빈 문자열입니다.\n'
   );
 }
 

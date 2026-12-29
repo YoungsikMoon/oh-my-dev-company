@@ -2,6 +2,36 @@
 
 [한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
 
+## v0.9.0 · 업무에서 배운 규칙을 다음 업무에 쓰기
+
+아래는 가상 프로젝트의 실제 앱 화면입니다. 각 이미지를 누르면 원래 크기로 볼 수 있습니다.
+
+### 1. 대표가 지시하고 팀이 검토합니다 · Task and review
+
+**예시 상점 → 주문 관리 → 기능 개발**에서 주문 목록의 검색 조건을 복원해 달라고 요청했습니다. QA가 작업 취소 시나리오를 빠뜨린 점을 발견합니다. 개발자가 보완하고 QA가 다시 검토한 뒤, 기술이사가 보고하면 **검토 대기**가 됩니다. **업무 완료**는 대표가 직접 결정합니다.
+
+[![대표의 첫 지시부터 QA 보완과 기술이사의 최종 보고까지 · A simulated order search task awaiting owner review](images/domain-workspace-090.jpg)](images/domain-workspace-090.jpg)
+
+### 2. 프로젝트 규칙과 관련 파일을 찾습니다 · Project knowledge
+
+**프로젝트 설정 → 프로젝트 지식**에서 공유 범위를 확인하세요. 결제 합계 규칙은 AI 직원과 공유했고 검색 조건 유지는 이 PC에만 남겨 두었습니다. 아래에서 `calculateTotals`를 검색하면 함수가 있는 파일과 이 파일을 참조할 수 있는 목록 화면과 테스트가 나옵니다.
+
+[![기억 두 건의 공유 범위와 함수 검색 결과 · Sharing controls and related files](images/knowledge-090.jpg)](images/knowledge-090.jpg)
+
+### 3. 전달한 자료와 사용량을 확인합니다 · Usage and handoffs
+
+별도 개발 예시에서 **최종 보고 → 직원별 사용량과 전달 자료**를 열었습니다. 총 입력 12,847토큰 중 4,608토큰은 캐시에서 가져왔습니다. 출력 2,129토큰을 더하면 14,976토큰입니다. 이 화면의 토큰 수는 오프라인 모의 값입니다. 실제 측정값은 [Codex 비교 기록](verification-0-9-0.md)에서 확인할 수 있습니다.
+
+[![업무 배정부터 독립 검토까지 각 직원에게 전달한 자료와 모의 토큰 수 · Offline sample usage by role](images/usage-090.jpg)](images/usage-090.jpg)
+
+### 4. 버전과 변경 이력을 확인합니다 · Version and updates
+
+상단의 **v0.9.0**을 누르면 이전 버전에서 바뀐 내용을 읽고 최신 버전이나 오픈소스 고지를 확인할 수 있습니다.
+
+[![v0.9.0 앱 정보와 한국어 변경 이력 · Release history and update controls](images/version-090.jpg)](images/version-090.jpg)
+
+[프로젝트 지식 사용법](knowledge.md) · [외부 AI 연동](agent-tools.md) · [Windows에서 실행하기](../README.ko.md#windows에서-실행하기)
+
 ## v0.8.0 · 첫 업무에 목표 설정하기
 
 아래는 가상의 주문 검색 업무입니다. 대표실에서 **프로젝트 → 도메인 → 채널**을 열어 한 업무의 진행 상황과 필요한 결정을 확인하세요.

@@ -197,6 +197,23 @@ async function verify(origin, api) {
     tree,
   );
   assert.equal((await api.tool('omdc_task_list', { project }, 'MCP task list')).total, initial);
+  const capabilities = cli(['capabilities']);
+  assert(capabilities.contextReads.includes('task.usage') && capabilities.taskQuery);
+  for (const method of ['knowledge', 'sources']) {
+    const action = 'project.' + method;
+    const query = '설문';
+    const cliResult = cli(['project', method, project, '--query', query, '--limit', '2'], {
+      metric: 'CLI ' + action,
+    });
+    const toolResult = await api.tool(
+      'omdc_workspace',
+      { project, action, query, limit: 2 },
+      'MCP ' + action,
+    );
+    assert.deepEqual(toolResult, cliResult);
+    assert.equal(cliResult.projectId, project);
+    cli(['project', method, 'inaccessible', '--query', query], { fail: 'not_found' });
+  }
   const id = randomUUID();
   const create = ['task', 'submit', ...selected, '--draft', draft, '--request-id', id, '--confirm'];
   const submitted = cli(create, { metric: 'CLI submit draft' });
@@ -320,9 +337,34 @@ async function verify(origin, api) {
     ),
     report,
   );
+  const query = brief.title.trim().slice(0, 5);
+  const found = cli(['task', 'list', ...selected, '--query', query, '--fields', 'id'], {
+    metric: 'CLI task search',
+  });
+  assert(found.items.some((item) => item.id === task));
+  assert.deepEqual(
+    await api.tool('omdc_task_list', { project, query, fields: ['id'] }, 'MCP task search'),
+    found,
+  );
+  const counters = cli(['task', 'usage', ...scope, '--fields', 'attempts,calls,tokens,live'], {
+    metric: 'CLI usage --fields',
+  });
+  assert.deepEqual(
+    await api.tool(
+      'omdc_task_read',
+      { project, task, action: 'usage', fields: ['attempts', 'calls', 'tokens', 'live'] },
+      'MCP usage fields',
+    ),
+    counters,
+  );
+  assert.equal(counters.live, false);
+  assert.equal(counters.tokens, null);
+  assert.equal(counters.calls, 0);
   const first = cli(['task', 'events', ...scope, '--limit', '1']);
   for (const action of [
     'workflow',
+    'usage',
+    'impact',
     'review',
     'workers',
     'risks',

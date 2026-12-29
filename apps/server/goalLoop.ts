@@ -113,7 +113,7 @@ export function verifiedScope(
     const measured = dev?.timings.get(criterion);
     if (measured) {
       if (measured.verdict !== 'verified' || item.verdict === 'verified')
-        review.checks[i] = { ...item, ...measured };
+        review.checks[i] = { ...item, verdict: measured.verdict, reason: measured.reason };
       continue;
     }
     let reason = '';

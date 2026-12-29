@@ -13,6 +13,39 @@ fn parse(args: &[&str]) -> Result<Command> {
 }
 
 #[test]
+fn context_reads_require_specific_scope_and_match_cli_mcp() {
+    for action in ["knowledge", "sources"] {
+        let cli = parse(&["project", action, "예제", "--query", "설문", "--limit", "4"]).unwrap();
+        let mcp = commands::tool_call(&json!({"name":"omdc_workspace","arguments":{
+            "action":format!("project.{action}"),"project":"예제","query":"설문","limit":4
+        }}))
+        .unwrap();
+        assert_eq!(cli.op, mcp.op);
+        assert_eq!(cli.args, mcp.args);
+        assert!(parse(&["project", action, "--query", "설문"]).is_err());
+    }
+    for action in ["usage", "impact"] {
+        let cli = parse(&["task", action, "5", "--round", "3", "--full"]).unwrap();
+        let mcp = commands::tool_call(&json!({"name":"omdc_task_read","arguments":{
+            "action":action,"task":5,"round":3,"full":true
+        }}))
+        .unwrap();
+        assert_eq!(cli.args, mcp.args);
+        assert_eq!(cli.op, mcp.op);
+        assert!(parse(&["task", action, "5", "--confirm"]).is_err());
+    }
+    let cli = parse(&["task", "list", "--project", "예제", "--query", "설문"]).unwrap();
+    let mcp = commands::tool_call(
+        &json!({"name":"omdc_task_list","arguments":{"project":"예제","query":"설문"}}),
+    )
+    .unwrap();
+    assert_eq!(cli.args, mcp.args);
+    assert!(parse(&["task", "list", "--query", "설문"]).is_err());
+    assert!(parse(&["project", "sources", "예제"]).is_err());
+    assert!(parse(&["project", "knowledge", "예제", "--query", &"x".repeat(121)]).is_err());
+}
+
+#[test]
 fn cli_fields_ids_and_korean_stdin() {
     let cmd = parse(&[
         "task",
