@@ -233,6 +233,7 @@ export function Navigation({
     return ['p-demo'];
   });
   const [archived, setArchived] = useState(false);
+  const [showEmpty, setShowEmpty] = useState(false);
   const [menu, show] = useState<ProjectControl>();
   const [order, setOrder] = useState(() => readProjectIds(orderKey));
   const [favorites, setFavorites] = useState(() => readProjectIds(favoritesKey));
@@ -450,55 +451,79 @@ export function Navigation({
       </div>
     );
   }
+  const visible = filters.filter(
+    ({ id }) => id !== 'goals' || counts?.goals || view.status === 'goals',
+  );
+  const primary = visible.filter(
+    ({ id }) =>
+      ['all', 'attention', 'running', 'succeeded'].includes(id) ||
+      counts?.[id] ||
+      view.status === id,
+  );
   return (
     <nav ref={root} className="office-nav" aria-label="대표실 메뉴" onKeyDown={treeKeys}>
       <div className="nav-caption">
-        대표실
         <button
           type="button"
-          className="link"
-          aria-label="대표실 현황"
+          className="nav-overview"
+          aria-label="업무 현황"
           aria-current={view.owner ? 'page' : undefined}
           onClick={() => go({ owner: 'overview' })}
         >
+          <PanelsTopLeft size={17} />
           업무 현황
+          <ChevronRight size={15} />
         </button>
         <button className="close-nav" onClick={close} aria-label="메뉴 닫기">
           <X size={18} />
         </button>
       </div>
-      {filters
-        .filter(({ id }) => id !== 'goals' || counts?.goals || view.status === 'goals')
-        .map(({ id, title, Icon }) => (
-          <button
-            className="folder-filter"
-            key={id}
-            aria-current={
-              !view.owner && !view.project && !view.board && (view.status || 'all') === id
-                ? 'page'
-                : undefined
-            }
-            onClick={() => go({ status: id })}
-          >
-            <Icon size={17} />
-            {title}
-            <span className={id === 'unread' && counts?.unread ? 'badge' : ''}>
-              {counts?.[id] ?? '–'}
+      {(showEmpty ? visible : primary).map(({ id, title, Icon }) => (
+        <button
+          className="folder-filter"
+          key={id}
+          title={
+            id === 'attention' ? '원격 반영 결과, 승인 요청과 최종 보고를 확인합니다.' : undefined
+          }
+          aria-current={
+            !view.owner && !view.project && !view.board && (view.status || 'all') === id
+              ? 'page'
+              : undefined
+          }
+          onClick={() => go({ status: id })}
+        >
+          <Icon size={17} />
+          {title}
+          {!!counts?.[id] && (
+            <span className={id === 'unread' || id === 'attention' ? 'badge' : ''}>
+              {counts[id]}
             </span>
-          </button>
-        ))}
-      <div className="tree-separator" />
-      <section className="nav-favorites" aria-label="즐겨찾기">
-        <div className="nav-caption">
-          <Star size={15} aria-hidden="true" />
-          즐겨찾기 {pinned.length + tree.shortcuts.length}
-        </div>
-        {pinned.length === 0 && !tree.shortcuts.length && (
-          <p className="favorites-hint">더보기 메뉴에서 추가하세요.</p>
-        )}
-        {pinned.map(item)}
-        {tree.shortcuts}
-      </section>
+          )}
+        </button>
+      ))}
+      {primary.length < visible.length && (
+        <button
+          className="nav-more-status"
+          aria-expanded={showEmpty}
+          onClick={() => setShowEmpty(!showEmpty)}
+        >
+          <ChevronDown size={16} />
+          {showEmpty ? '빈 상태 숨기기' : '상태 더 보기'}
+        </button>
+      )}
+      {(pinned.length > 0 || tree.shortcuts.length > 0) && (
+        <>
+          <div className="tree-separator" />
+          <section className="nav-favorites" aria-label="즐겨찾기">
+            <div className="nav-caption">
+              <Star size={15} aria-hidden="true" />
+              즐겨찾기 {pinned.length + tree.shortcuts.length}
+            </div>
+            {pinned.map(item)}
+            {tree.shortcuts}
+          </section>
+        </>
+      )}
       <div className="tree-separator" />
       <section aria-label="프로젝트">
         <div className="nav-caption">

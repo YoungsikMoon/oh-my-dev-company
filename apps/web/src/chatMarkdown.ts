@@ -116,17 +116,32 @@ export function spans(line: string) {
   return pieces;
 }
 
+// A reply points back to the original message. Keep its first useful line short
+// and readable without turning Markdown (including links) into interactive HTML.
+export function quotePreview(text: string) {
+  for (const raw of text.split('\n', 12)) {
+    const line = raw.trim();
+    if (!line || rule.test(line) || fence.test(line)) continue;
+    const title = heading.exec(line)?.[2] ?? line.replace(quote, '');
+    return spans(title)
+      .map((part) => (part.kind === 'strike' ? '~~' + part.text + '~~' : part.text))
+      .join('');
+  }
+  return '';
+}
+
 // Work only on plain paragraphs after Markdown parsing. Keep code, links,
 // inline emphasis, filenames, versions and numeric values intact.
 export function reportParagraphs(text: string) {
   if (text.length < 100) return [text];
   return text.split('\n').flatMap((line) => {
-    if (line.length < 100 || /[\x60*~]|https?:\/\/|\]\(/.test(line)) return [line];
+    const prose = line.replace(/^\*\*[^*]+\*\*\s*/, '');
+    if (line.length < 100 || /[\x60*~]|https?:\/\/|\]\(/.test(prose)) return [line];
     const paragraphs: string[] = [];
     let start = 0;
     let sentences = 0;
-    for (const match of line.matchAll(/[가-힣][.!?] +(?=\S)/g)) {
-      const end = match.index + match[0].length;
+    for (const match of prose.matchAll(/[가-힣][.!?] +(?=\S)/g)) {
+      const end = line.length - prose.length + match.index + match[0].length;
       sentences++;
       if (start && sentences < 2 && end - start < 75 && line[end] !== '[') continue;
       paragraphs.push(line.slice(start, end).trimEnd());
@@ -148,4 +163,26 @@ export function previewText(text: string, prose = false) {
     if (boundary >= 0) return preview.slice(0, boundary + 2) + ' …';
   }
   return preview.trimEnd() + '…';
+}
+
+// Prefer a complete thought above the fold. Fall back to the standard preview
+// for code, tables and inline markup if there is no safe paragraph break.
+export function replyPreview(text: string) {
+  const first = text.split('\n', 9).join('\n');
+  if (first.length === text.length && text.length <= 520) return text;
+  const start = first.slice(0, 460);
+  const boundary = start.lastIndexOf('\n\n');
+  if (
+    boundary >= 60 &&
+    !start
+      .slice(0, boundary)
+      .split('\n')
+      .some((line) => fence.test(line))
+  )
+    return start.slice(0, boundary).trimEnd();
+  if (!/[\x60*~|]|https?:\/\/|\]\(/.test(start)) {
+    const end = start.search(/[가-힣][.!?](?=\s)[^.!?]*$/);
+    if (end >= 60) return start.slice(0, end + 2);
+  }
+  return previewText(text, true);
 }

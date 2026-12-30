@@ -148,9 +148,14 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
   } = commands;
   const { menu } = desk;
   const [globalOpen, setGlobalOpen] = useState<'connection' | 'about'>();
+  function addProject() {
+    menu(false);
+    setAdding(true);
+  }
   const nav = (
     <div className="rail-content">
       <WorkspaceActions
+        firstProject={choices.length ? undefined : addProject}
         compose={compose}
         search={() => {
           menu(false);
@@ -177,10 +182,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
           blocked={blocked}
           view={view}
           go={go}
-          add={() => {
-            menu(false);
-            setAdding(true);
-          }}
+          add={addProject}
           close={() => menu(false)}
         />
       </div>

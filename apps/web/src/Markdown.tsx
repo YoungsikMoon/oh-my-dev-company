@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy } from 'lucide-react';
 import type { Run } from '../../../packages/contracts/index.ts';
-import { blocks, previewText, reportParagraphs, spans } from './chatMarkdown';
+import { blocks, previewText, replyPreview, reportParagraphs, spans } from './chatMarkdown';
 import { linkedText, References, useSources } from './ChatFiles';
 import { reportFiles, reportOutline } from './chatFileLinks';
 import './chat.css';
@@ -43,12 +43,14 @@ export const Markdown = memo(function Markdown({
   collapsible = true,
   runId,
   report,
-  prose = !!report,
+  reply = false,
+  prose = !!report || reply,
 }: {
   text: string;
   collapsible?: boolean;
   runId?: string;
   report?: { title: string; lead?: string; run?: Run };
+  reply?: boolean;
   prose?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -70,7 +72,7 @@ export const Markdown = memo(function Markdown({
         review: strip(evidence?.Q2 || evidence?.Q),
       })
     : { main: source };
-  const preview = collapsible ? previewText(body, prose) : body;
+  const preview = !collapsible ? body : reply ? replyPreview(body) : previewText(body, prose);
   const long = preview !== body;
   const collapsed = long && !open;
   function inline(content: string) {
@@ -84,7 +86,10 @@ export const Markdown = memo(function Markdown({
     });
   }
   return (
-    <div className={prose ? 'om-markdown om-report-text' : 'om-markdown'}>
+    <div
+      className={prose ? 'om-markdown om-report-text' : 'om-markdown'}
+      data-reply={reply || undefined}
+    >
       {blocks(collapsed ? preview : body).map((b, i) => {
         switch (b.kind) {
           case 'code':
@@ -147,7 +152,8 @@ export const Markdown = memo(function Markdown({
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />} {open ? '접기' : '전체 보기'}
+          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          {open ? '접기' : reply ? '답변 전체 보기' : '전체 보기'}
         </button>
       )}
       {[

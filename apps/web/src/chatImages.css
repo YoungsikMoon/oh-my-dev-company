@@ -32,8 +32,8 @@
   position: absolute;
   top: -4px;
   right: -4px;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: #282932;
   color: white;
@@ -110,6 +110,9 @@
 .om-file > button:first-child:hover {
   background: var(--hover);
 }
+.om-thumb.om-file:has(.om-thumb-remove) > button:first-child {
+  padding-inline-end: 22px;
+}
 .om-file > button:first-child svg {
   color: var(--accent);
   flex: none;
@@ -146,11 +149,8 @@
   tab-size: 4;
   user-select: text;
 }
-.om-chat .om-image-add {
-  height: 30px;
-  width: 30px;
-  border-radius: 7px;
-  color: var(--muted);
+.plan-tools .om-attach-label {
+  display: none;
 }
 .plan-write[data-dragging='true'],
 .om-write[data-dragging='true'] {
@@ -176,19 +176,46 @@
   margin-inline-start: auto;
   white-space: nowrap;
 }
-.plan-write > .om-image-consent {
-  display: flex;
-  font-size: 12px;
-  font-weight: 500;
-}
+.plan-write > .om-image-consent,
 .om-image-consent {
+  display: flex;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   color: var(--ink);
-  width: fit-content;
+  padding: 8px 10px;
+  margin-inline: 0;
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--line));
+  background: color-mix(in srgb, var(--warning) 5%, var(--surface));
+  border-radius: 8px;
+}
+.om-image-consent:has(:checked) {
+  border-color: var(--line);
+  background: var(--surface);
+}
+.om-image-consent:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.om-image-consent > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  color: var(--muted);
+}
+.om-image-consent strong {
+  color: var(--ink);
+  font-weight: 600;
 }
 .om-image-consent input {
   accent-color: var(--accent);
+  cursor: pointer;
+  flex: none;
+  width: 17px;
+  height: 17px;
   margin: 0;
+  padding: 0;
 }
 .om-image-error {
   color: var(--danger);
@@ -204,13 +231,4 @@
   margin-inline-start: auto;
   min-width: 22px;
   min-height: 22px;
-}
-@container (max-width:380px) {
-  .om-compose-head .om-image-add {
-    width: 26px;
-    padding-inline: 3px;
-  }
-  .om-compose-head .om-prompt svg {
-    display: none;
-  }
 }

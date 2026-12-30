@@ -43,6 +43,27 @@ async function navigation({ url, send, field, wait, click, key, evaluate, size, 
   await snap('replay-' + label, true);
   if (!baseline) {
     await field('.flow-history');
+    await field('.flow-heading .flow-context');
+    assert(
+      await evaluate(() => {
+        const cards = [...document.querySelectorAll('.flow-task[aria-pressed]')];
+        return (
+          !document.querySelector('.flow-task .flow-route') &&
+          cards.every((card) =>
+            card.getAttribute('aria-label').includes(card.querySelector('strong').textContent),
+          ) &&
+          cards.some((card) => {
+            const title = card.querySelector('strong');
+            return title.offsetHeight > parseFloat(getComputedStyle(title).lineHeight) + 1;
+          }) &&
+          cards.every((card) => card.scrollHeight <= card.clientHeight + 1)
+        );
+      }),
+      '공통 채널은 한 번 표시하고 긴 작업명은 카드 안에서 두 줄로 읽을 수 있어야 합니다.',
+    );
+    await click('.flow-zoom');
+    await wait(() => document.querySelector('.flow-zoom')?.textContent === '100%');
+    await click('button[title="전체 맞춤"]');
     assert.match(
       await evaluate(() => document.querySelector('#flow-seek').getAttribute('aria-valuetext')),
       /개 중 \d+번째/,
@@ -92,6 +113,20 @@ async function navigation({ url, send, field, wait, click, key, evaluate, size, 
       const header = document.querySelector('.flow-heading');
       return header.scrollWidth <= header.clientWidth + 1;
     }),
+  );
+  await click('.flow-toggle');
+  await field('.flow-list strong');
+  assert(
+    await evaluate(() =>
+      [...document.querySelectorAll('.flow-list button')].every((button) => {
+        const title = button.querySelector('strong');
+        return (
+          title.clientWidth > button.clientWidth * 0.85 &&
+          button.scrollWidth <= button.clientWidth + 1
+        );
+      }),
+    ),
+    '좁은 창의 순서 보기에서는 작업명이 한 줄 너비를 모두 사용해야 합니다.',
   );
   await send('Page.navigate', { url: url + '?owner=projects' });
   await field('.owner-project');

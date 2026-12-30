@@ -1,6 +1,6 @@
 {
   "productName": "Oh My Dev Company",
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0-rc.3",
   "identifier": "local.aioffice.desktop",
   "app": {
     "windows": [],

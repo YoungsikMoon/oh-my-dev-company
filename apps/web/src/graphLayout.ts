@@ -30,6 +30,29 @@ export function routeName(task: TaskView) {
   return task.route ? task.route.domainName + ' / ' + task.route.boardName : '';
 }
 
+export function taskTitle(task: TaskView) {
+  return task.reworkNumber && !task.title.startsWith('자동 보완 ')
+    ? '보완 ' + task.reworkNumber + '차 · ' + task.title
+    : task.title;
+}
+
+// Compare the saved identities AND names. A transfer or renamed channel must
+// remain visible on each card, even if a repair group is later collapsed.
+function commonRoute(nodes: TaskView[]) {
+  const first = nodes[0]?.route;
+  if (!first || nodes.length < 2) return '';
+  return nodes.every(
+    ({ route }) =>
+      route &&
+      route.domainId === first.domainId &&
+      route.boardId === first.boardId &&
+      route.domainName === first.domainName &&
+      route.boardName === first.boardName,
+  )
+    ? routeName(nodes[0])
+    : '';
+}
+
 // The existing local approval remains independent of remote publishing.
 // Keep only the report for this exact round; never infer approval from a branch.
 export function deliveryHistory(
@@ -255,6 +278,7 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
   return {
     nodes,
     edges,
+    commonRoute: commonRoute(nodes),
     team: automatic
       ? automaticTeam(
           events,

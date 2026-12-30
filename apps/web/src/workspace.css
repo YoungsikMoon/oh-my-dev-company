@@ -113,13 +113,6 @@
   margin: 15px 8px 12px;
   border-top: 1px solid var(--line);
 }
-.favorites-hint {
-  margin: 0 11px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
 .tree-project {
   position: relative;
   margin-bottom: 3px;

@@ -39,6 +39,7 @@ import {
   foldRepairs,
   repairGroups,
   routeName,
+  taskTitle,
   timelineLength,
   type Snapshot,
   type TaskView,
@@ -55,7 +56,10 @@ type Props = {
   embedded?: boolean;
 };
 const { width, height, columnStep, rowStep } = graphSize;
-type CardNode = Node<{ task: TaskView; chosen: boolean; open: (id: string) => void }, 'task'>;
+type CardNode = Node<
+  { task: TaskView; chosen: boolean; showRoute: boolean; open: (id: string) => void },
+  'task'
+>;
 
 function TaskCard({ data }: NodeProps<CardNode>) {
   const { task, open, chosen } = data;
@@ -86,6 +90,8 @@ function TaskCard({ data }: NodeProps<CardNode>) {
       ? name
       : role;
   const route = routeName(task);
+  const title = taskTitle(task);
+  const messages = task.messages.length ? '대화 ' + task.messages.length + '건' : '';
   if (task.folded)
     return (
       <>
@@ -121,6 +127,18 @@ function TaskCard({ data }: NodeProps<CardNode>) {
         }}
         data-state={task.state}
         aria-pressed={chosen}
+        aria-label={[
+          title,
+          label,
+          route,
+          taskLabel(task),
+          task.waitReason,
+          messages,
+          '작업 상세 보기',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        title={title + ' · 작업 상세 보기'}
         onClick={() => open(task.id)}
       >
         <span className="flow-role">
@@ -128,27 +146,23 @@ function TaskCard({ data }: NodeProps<CardNode>) {
           <span className="flow-person" title={label}>
             {label}
           </span>
-          {task.messages.length > 0 && (
-            <span className="flow-bubble">
-              <MessageSquare size={13} />
-              {task.messages.length}
-            </span>
-          )}
         </span>
-        {route && (
+        {data.showRoute && route && (
           <span className="flow-route" title={route}>
             {route}
           </span>
         )}
-        <strong title={task.title}>
-          {task.reworkNumber &&
-            !task.title.startsWith('자동 보완 ') &&
-            '보완 ' + task.reworkNumber + '차 · '}
-          {task.title}
-        </strong>
+        <strong>{title}</strong>
         <span className="flow-task-foot" title={task.waitReason}>
           <Status state={task.state} task={task} />
           {task.waitReason && <small>{task.waitReason}</small>}
+          {messages && (
+            <span className="flow-bubble" title={messages}>
+              <MessageSquare size={13} />
+              {task.messages.length}
+            </span>
+          )}
+          <ChevronRight className="flow-open" size={15} aria-hidden="true" />
         </span>
       </button>
       {task.id !== 'F' && <Handle type="source" position={Position.Right} />}
@@ -171,7 +185,7 @@ function plot(view: Snapshot, chosen: TaskView | undefined, open: (id: string) =
     return {
       id: task.id,
       type: 'task',
-      data: { task, chosen: task === chosen, open },
+      data: { task, chosen: task === chosen, showRoute: !view.commonRoute, open },
       position: { x: columnStep * task.column, y: rowStep * (task.row - (count - 1) / 2) },
       width,
       height,
@@ -245,7 +259,7 @@ function Controls({
   rows: number;
   selectedRow?: number;
 }) {
-  const { zoomIn, zoomOut, getViewport, setCenter, viewportInitialized } = useReactFlow();
+  const { zoomIn, zoomOut, zoomTo, getViewport, setCenter, viewportInitialized } = useReactFlow();
   const w = useStore((store) => store.width);
   const h = useStore((store) => store.height);
   const scale = useStore((store) => Math.round(store.transform[2] * 100));
@@ -293,7 +307,18 @@ function Controls({
       >
         <Minus />
       </button>
-      <span>{scale}%</span>
+      <button
+        type="button"
+        className="flow-zoom"
+        title="100%로 보기"
+        aria-label={'현재 ' + scale + '%, 100%로 보기'}
+        onClick={() => {
+          setFollow(false);
+          void zoomTo(1);
+        }}
+      >
+        {scale}%
+      </button>
       <button
         title="확대"
         onClick={() => {
@@ -364,7 +389,7 @@ function TaskJump({ view, open }: { view: Snapshot; open: (id: string) => void }
         <optgroup key={key} label={routeName(tasks[0]) || '업무 흐름'}>
           {tasks.map((task) => (
             <option key={task.id} value={task.id}>
-              {task.title} · {task.member?.name ?? person(task)[0]} · {taskLabel(task)}
+              {taskTitle(task)} · {task.member?.name ?? person(task)[0]} · {taskLabel(task)}
             </option>
           ))}
         </optgroup>
@@ -466,11 +491,10 @@ function StepList({
             {task.member && ' · ' + task.member.name}
           </span>
           <strong>
-            {task.route && <small className="flow-route">{routeName(task)}</small>}
-            {task.reworkNumber &&
-              !task.title.startsWith('자동 보완 ') &&
-              '보완 ' + task.reworkNumber + '차 · '}
-            {task.title}
+            {task.route && !view.commonRoute && (
+              <small className="flow-route">{routeName(task)}</small>
+            )}
+            {taskTitle(task)}
             {task.waitReason && <small>{task.waitReason}</small>}
           </strong>
           <Status state={task.state} task={task} />
@@ -662,6 +686,11 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
             {run.settings && workflows[run.settings.workflow] + ' · '}
             {run.round}차 업무 흐름 · {executionLabel(!!run.settings?.live, run.mode)}
           </small>
+          {view.commonRoute && (
+            <span className="flow-context" title={view.commonRoute}>
+              {view.commonRoute}
+            </span>
+          )}
           {!embedded && <h1 title={run.title}>{run.title}</h1>}
         </div>
         <Status state={view.status ?? view.last.status} />

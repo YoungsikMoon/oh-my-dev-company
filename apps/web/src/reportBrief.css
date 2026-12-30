@@ -1,31 +1,69 @@
+.om-report .om-body {
+  flex: 1;
+}
+.om-report .om-text:has(.report-brief),
+.wr-content .wr-summary {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px 8px;
+}
 .report-brief {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 6px 14px;
   margin: 0;
   line-height: 1.6;
   font-size: 14px;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+.report-brief > div {
+  display: grid;
+  grid-template-columns: 5.2rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+}
+.report-brief > div + div {
+  margin-block-start: 6px;
+}
 .report-brief dt {
   color: var(--muted);
   font-size: 13px;
+  font-weight: 500;
 }
 .report-brief dd {
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
-.report-brief dd:first-of-type {
-  margin-bottom: 3px;
+.report-outcome strong {
+  font-size: 16px;
+  line-height: 1.5;
+}
+.report-outcome dt,
+.report-next dt {
+  color: var(--ink);
+  font-weight: 700;
+}
+.report-next dt {
+  color: var(--accent);
+}
+.report-brief > div + .report-description {
+  border-block-start: 1px solid var(--line);
+  margin-block-start: 11px;
+  padding-block-start: 10px;
 }
 .report-original > summary,
 .report-records > summary {
   width: fit-content;
+  max-width: 100%;
   font-size: 13px;
   font-weight: 600;
   color: var(--accent);
   cursor: pointer;
-  padding-block: 5px;
+  padding-block: 7px;
+}
+.report-original > summary:hover,
+.report-records > summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .report-original {
   margin-top: 6px;
@@ -34,12 +72,25 @@
 .report-records[open] > summary {
   margin-bottom: 8px;
 }
-@media (max-width: 540px) {
-  .report-brief {
-    gap: 8px;
-    font-size: 13px;
+.report-original[open] {
+  padding-block-end: 8px;
+}
+@container (max-width: 540px) {
+  .om-report .om-text:has(.report-brief),
+  .wr-content .wr-summary {
+    padding: 11px 12px 6px;
+  }
+  .report-brief > div {
+    grid-template-columns: 4.2rem minmax(0, 1fr);
+    gap: 6px;
   }
   .report-brief dt {
     font-size: 12px;
+  }
+}
+@container (max-width: 380px) {
+  .report-brief > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
   }
 }

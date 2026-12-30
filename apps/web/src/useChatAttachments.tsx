@@ -20,6 +20,7 @@ export function useChatAttachments(
   locked: boolean,
 ) {
   const input = useRef<HTMLInputElement>(null);
+  const consentInput = useRef<HTMLInputElement>(null);
   const controller = useRef<AbortController | null>(null);
   const [progress, report] = useState('');
   const [dragging, drag] = useState(false);
@@ -119,6 +120,7 @@ export function useChatAttachments(
     dragging,
     events,
     agreed,
+    focusConsent: () => consentInput.current?.focus(),
     reset,
     picker: (
       <>
@@ -142,7 +144,8 @@ export function useChatAttachments(
           title="파일 첨부 · 붙여넣기 또는 끌어놓기 (최대 6개)&#10;JPG·PNG·WebP, 텍스트·코드·CSV, PDF·DOCX·XLSX·PPTX&#10;문서는 텍스트만 첨부하며 합계 30,000자까지 가능합니다."
           onClick={() => input.current?.click()}
         >
-          <Paperclip size={17} />
+          <Paperclip size={18} />
+          <span className="om-attach-label">첨부</span>
         </button>
       </>
     ),
@@ -202,13 +205,19 @@ export function useChatAttachments(
     consent: (
       <label className="om-image-consent">
         <input
+          ref={consentInput}
           type="checkbox"
           checked={agreed}
           disabled={locked || reading}
           onChange={(e) => allow(e.target.checked ? { images, files } : undefined)}
         />
-        이번 요청에 {label}
-        {files?.length ? ' (이름·텍스트)' : ''} OpenAI로 전송
+        <span>
+          <strong>이번 요청에만 OpenAI로 전송</strong>
+          <span>
+            {label}
+            {files?.length ? ' (파일명·추출한 텍스트)' : ''}
+          </span>
+        </span>
       </label>
     ),
   };

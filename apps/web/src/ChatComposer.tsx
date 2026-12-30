@@ -19,6 +19,7 @@ import { localSaveChoice, sameConversation, type ConversationSnapshot } from './
 import type { DirectorResponse, DirectorRequest } from '../../../packages/contracts/director';
 import { FollowPrompt } from './FollowPrompt';
 import { reportFiles } from './chatFileLinks';
+import { quotePreview } from './chatMarkdown';
 import { DraftNotice, useOwnerDraft } from './DraftRecovery';
 
 const Review = lazy(() => import('./FollowReview'));
@@ -76,12 +77,14 @@ export function ChatComposer({
   onChoose: choose,
   updateDraft,
   send,
+  onSubmitted,
   showChanges,
   editor,
   director,
   setStop,
   openSettings,
 }: ChatComposerProps & {
+  onSubmitted: () => void;
   editor: React.RefObject<HTMLTextAreaElement | null>;
   director: ReturnType<typeof useDirector>;
 }) {
@@ -191,6 +194,12 @@ export function ChatComposer({
   const latestComment = post.comments.at(-1)?.id ?? null;
   const canAsk = director.ready && !work && !privateReply;
   const consentNeeded = hasAttachments && !work && ai && !attachments.agreed;
+  const nearLimit = draft.text.length > limit - 100;
+  const compactDraft =
+    !director.chat.uncertain &&
+    !nearLimit &&
+    (recovery.status.phase === 'dirty' || recovery.status.phase === 'saved');
+  const draftNote = <DraftNotice draft={recovery} disabled={busy || director.chat.uncertain} />;
   const cannotSend =
     !work &&
     (director.chat.uncertain ||
@@ -200,7 +209,7 @@ export function ChatComposer({
     setMore(null);
     check(undefined);
     attachments.reset();
-    void recovery.send((key) =>
+    void recovery.send((key) => {
       send(
         path + '/comments',
         {
@@ -208,8 +217,9 @@ export function ChatComposer({
           ...(reply && { parentId: target.target.id }),
         },
         key,
-      ),
-    );
+      );
+      onSubmitted();
+    });
   }
   function askDraft() {
     if (
@@ -229,7 +239,8 @@ export function ChatComposer({
     });
   }
   function submit() {
-    if (disabled || review || proposal || settings || more || cannotSend || consentNeeded) return;
+    if (disabled || review || proposal || settings || more || cannotSend) return;
+    if (consentNeeded) return attachments.focusConsent();
     if (intent && latest)
       check({
         report: latest,
@@ -254,6 +265,7 @@ export function ChatComposer({
         if (key) {
           attachments.reset();
           updateDraft({ outgoingKey: key });
+          onSubmitted();
         }
       });
     } else if (!work && !director.loading) {
@@ -278,10 +290,9 @@ export function ChatComposer({
     if (work) return '실행 전에 지시와 전송 자료를 검토하세요.';
     if (privateReply) return '이 답글은 이 PC에만 저장됩니다. AI에게는 전달되지 않습니다.';
     if (director.notice) return director.notice;
-    if (canAsk)
-      return draft.directorSent && message
-        ? '이전 요청은 이미 OpenAI에 전송됐습니다.'
-        : 'AI 기술이사가 답변합니다. 새 작업은 확인 후 시작합니다.';
+    if (canAsk && draft.directorSent && message) return '이전 요청은 이미 OpenAI에 전송됐습니다.';
+    if (consentNeeded) return '첨부 전송에 동의하거나 전송 옵션에서 이 PC에만 저장하세요.';
+    if (canAsk) return '새 작업은 확인 후 시작합니다.';
     if (execution === 'codex') return 'AI 대화를 켜거나 전송 옵션에서 댓글로 저장하세요.';
     return running ? '댓글은 진행 중인 업무에 전달되지 않습니다.' : '이 대화에만 저장됩니다.';
   }
@@ -306,7 +317,7 @@ export function ChatComposer({
   }, [draft.text, target, editor]);
   return (
     <div className="om-compose">
-      <DraftNotice draft={recovery} disabled={busy || director.chat.uncertain} />
+      {!compactDraft && draftNote}
       {!!pendingReplies.length && !target && !work && (
         <div className="owner-draft">
           <details>
@@ -336,7 +347,7 @@ export function ChatComposer({
               {target.target.round}차 {target.target.kind === 'report' ? '보고' : '댓글'}에{' '}
               {reply ? '답글' : '후속 작업'}
             </strong>
-            <span>{reportFiles(target.target.body).body}</span>
+            <span>{quotePreview(reportFiles(target.target.body).body)}</span>
             <button
               type="button"
               aria-label="대화로 돌아가기"
@@ -422,7 +433,7 @@ export function ChatComposer({
                 director.failed ? director.retry() : configure(true);
               }}
             >
-              <MessageCircle size={14} />
+              <MessageCircle size={16} />
               {director.failed
                 ? '설정 다시 불러오기'
                 : director.enabled
@@ -435,14 +446,17 @@ export function ChatComposer({
               type="button"
               className="om-prompt"
               aria-haspopup="dialog"
-              title="입력한 글과 업무 맥락을 OpenAI에 보내 후속 작업 초안 생성"
+              aria-label="후속 작업 프롬프트 작성"
+              title="입력한 글과 업무 맥락을 OpenAI에 보내 초안을 만듭니다. 업무는 시작하지 않습니다."
               disabled={
                 busy || recovery.locked || blocked || !director.ready || !online || consentNeeded
               }
               onClick={askDraft}
             >
-              <Sparkles size={14} />
-              후속 작업 프롬프트
+              <Sparkles size={16} />
+              <span>
+                후속 <span className="om-prompt-detail">작업 </span>프롬프트
+              </span>
             </button>
           )}
           {message && !work && !privateReply && execution === 'codex' && (
@@ -456,7 +470,7 @@ export function ChatComposer({
                 disabled={disabled || director.chat.uncertain}
                 onClick={(e) => setMore(e.currentTarget)}
               >
-                <Ellipsis size={16} />
+                <Ellipsis size={18} />
               </button>
               <Menu anchorEl={more} open={!!more} onClose={() => setMore(null)}>
                 <MenuItem onClick={comment} disabled={disabled} title={localSave.hint}>
@@ -514,11 +528,11 @@ export function ChatComposer({
               className="om-send"
               type="button"
               aria-label={action}
-              title={action + ' (Enter)'}
+              title={consentNeeded ? '첨부 전송에 동의해 주세요.' : action + ' (Enter)'}
               disabled={disabled || consentNeeded || cannotSend}
               onClick={submit}
             >
-              <ArrowUp size={18} />
+              <ArrowUp size={20} />
             </button>
           )}
         </div>
@@ -548,11 +562,11 @@ export function ChatComposer({
               확인 후 재시도
             </button>
           </>
+        ) : compactDraft ? (
+          draftNote
         ) : (
-          <span>
-            {draft.text.length > limit - 100
-              ? draft.text.length + ' / ' + limit
-              : 'Enter 전송 · Shift + Enter 줄바꿈'}
+          <span className={nearLimit ? 'om-length' : 'om-shortcuts'}>
+            {nearLimit ? draft.text.length + ' / ' + limit : 'Enter 전송 · Shift + Enter 줄바꿈'}
           </span>
         )}
       </div>
@@ -658,6 +672,7 @@ export function ChatComposer({
               check(undefined);
               attachments.reset();
               send(path + '/follow-ups', request);
+              onSubmitted();
             }}
           />
         </Suspense>

@@ -28,6 +28,10 @@
 }
 .fd-header {
   padding: 18px calc(var(--pad) - 10px) 14px var(--pad);
+  max-height: 45%;
+  align-items: safe center;
+  overflow-y: auto;
+  scrollbar-width: thin;
   gap: 0;
 }
 .fd-identity {
@@ -50,7 +54,9 @@
   row-gap: 3px;
 }
 .fd-heading h2 {
+  margin: 0;
   font-size: 18px;
+  text-wrap: pretty;
   line-height: 1.35;
   letter-spacing: -0.035em;
   color: var(--ink);

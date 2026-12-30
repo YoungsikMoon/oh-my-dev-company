@@ -1,10 +1,20 @@
 # 설치 전 둘러보기 · Product tour
 
-[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 출시 후보](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.2) · [최신 정식판](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
+[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 출시 후보](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.3) · [최신 정식판](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
 
-## v1.0.0-rc.2 · 첫 업무부터 완료까지
+## v1.0.0-rc.3 · 업무 찾기부터 최종 검토까지
 
 로그인 없이 체험하려면 ZIP을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. 아래는 가상 프로젝트를 사용한 출시 후보 화면입니다. 이미지를 누르면 크게 볼 수 있습니다.
+
+### 검토할 업무 찾기 · Find a task
+
+대표실에서 **업무 현황**을 열어 진행 상황을 확인하세요. 비어 있는 상태는 **상태 더 보기**로 펼칠 수 있습니다. 제목이나 대화 내용이 기억나면 업무 목록에서 검색하고, 담당자나 상태로 찾으려면 **필터 및 정렬**을 여세요.
+
+Open **업무 현황** for an overview. Search the task list by title or conversation, or open **필터 및 정렬** to filter by assignee and status.
+
+**대표 확인**에서 검토를 기다리는 업무를 선택하면 최종 보고가 열립니다. 보고를 읽은 뒤 **업무 완료**나 **보완 요청**을 선택하세요.
+
+[![검토 대기 중인 보고의 결론과 다음 결정 · Review a report before closing a task](images/decision-rc3.jpg)](images/decision-rc3.jpg)
 
 <a id="attachments"></a>
 
@@ -14,11 +24,11 @@
 
 > 이미지 속 출고 건수와 문서의 목표를 비교해 주세요. 어느 센터부터 지원하면 좋을까요?
 
-[![출고 현황 이미지와 검수 기준 문서를 첨부하고 전송 전에 확인하는 화면 · Two attachments before sending](images/attachments-rc2.jpg)](images/attachments-rc2.jpg)
+[![출고 현황 이미지와 검수 기준 문서를 첨부하고 전송 전에 확인하는 화면 · Two attachments before sending](images/attachments-rc3.jpg)](images/attachments-rc3.jpg)
 
-**출고 검수 기준.docx**를 누르면 OMDC가 읽은 본문을 확인할 수 있습니다. 필요한 항목이 빠졌거나 민감한 정보가 보이면 첨부를 빼고 자료를 수정하세요. 기술이사에게 전달할 때는 매번 전송 여부를 확인합니다.
+**출고 검수 기준.docx**를 눌러 이 PC에서 읽은 본문을 확인하세요. 필요한 항목이 빠졌거나 민감한 정보가 보이면 첨부를 빼고 자료를 수정하세요. 기술이사에게 보낼 때는 첨부 개수와 자료 종류를 확인한 뒤 **이번 요청에만 OpenAI로 전송**을 선택합니다.
 
-[![Word에서 추출한 센터별 목표와 집계 기준 · Preview the extracted text before sharing](images/attachment-preview-rc2.jpg)](images/attachment-preview-rc2.jpg)
+[![Word에서 추출한 센터별 목표와 집계 기준 · Preview the extracted text before sharing](images/attachment-preview-rc3.jpg)](images/attachment-preview-rc3.jpg)
 
 | 자료 | 한도 | 확인할 점 |
 | --- | --- | --- |
@@ -34,21 +44,27 @@ In a sample task, drop a shipment chart and a Word document into the composer. C
 
 프로젝트가 없는 화면에서 **업무 지시 연습**을 눌러 초안을 확인해 보세요. 연습을 닫으면 업무가 등록되지 않습니다. 이미 예시 프로젝트가 있다면 바로 **업무 흐름**을 열어보세요.
 
-[![첫 업무 연습과 데모 실행 안내 · Practice without signing in](images/first-run-rc2.jpg)](images/first-run-rc2.jpg)
+[![첫 업무 연습과 데모 실행 안내 · Practice without signing in](images/first-run-rc3.jpg)](images/first-run-rc3.jpg)
 
 ### 검토와 보완 · Review and rework
 
 예시 업무에서 두 직원이 나눠 작업한 뒤 QA가 보완을 요청했습니다. 수정과 재검증을 거쳐 보고를 준비하는 시점입니다. 상단은 현재 업무 상태, **기록 보기**는 선택한 과거 시점을 표시합니다. **현재로**를 누르면 최신 기록으로 돌아옵니다.
 
-[![두 직원의 작업이 독립 검증에서 합쳐지고 보완과 재검증으로 이어지는 화면 · Replay the QA handoff](images/replay-rc2.jpg)](images/replay-rc2.jpg)
+[![두 직원의 작업이 독립 검증에서 합쳐지고 보완과 재검증으로 이어지는 화면 · Replay the QA handoff](images/replay-rc3.jpg)](images/replay-rc3.jpg)
+
+이 예시의 모든 작업은 **기본 / 일반 업무**에서 진행해 상단에 경로가 한 번 표시됩니다. 채널이 다르면 각 카드에 경로가 보입니다. 작업 제목은 두 줄까지 표시합니다. 카드를 클릭하거나 키보드로 선택하고 Enter를 눌러 전체 제목과 담당자, 검토 근거를 확인하세요.
+
+Click the zoom percentage for a **100%** view, or switch to **순서 보기** for a list on smaller screens. Select a card and press Enter for details. In full screen, press Esc once to close the panel and again to exit full screen.
 
 ### 완료한 업무 다시 열기 · Completed tasks
 
 **업무 현황 → 프로젝트**에서 완료한 업무만 있는 프로젝트를 선택하면 **업무 완료** 목록이 열립니다. 업무 제목을 눌러 대표가 검토한 최종 보고를 다시 확인하세요.
 
-[![주문 관리 프로젝트의 완료 목록 · Reopen a finished task](images/owner-rc2.jpg)](images/owner-rc2.jpg)
+[![주문 관리 프로젝트의 완료 목록 · Reopen a finished task](images/owner-rc3.jpg)](images/owner-rc3.jpg)
 
-Try the sample workflow with `.\omdc.exe --demo` from the extracted ZIP folder. Review the parallel assignments, QA feedback and second review. Return to the latest step, or open a completed project to read its report. The following sections show earlier versions.
+**최종 보고**에서 결론과 대표가 결정할 일, 미확인 사항을 먼저 살펴보세요. 원문과 근거를 펼치면 검증 결과를 대조할 수 있습니다. 완료한 업무에서 질문해도 완료 상태가 유지됩니다.
+
+Open a finished project under **업무 현황 → 프로젝트** to see its completed tasks. Choose a title to read the conclusion, the owner’s decision and remaining risks. Expand the report to inspect the evidence. The following sections show earlier versions.
 
 ## v0.9.0 · 업무에서 배운 규칙을 다음 업무에 쓰기
 

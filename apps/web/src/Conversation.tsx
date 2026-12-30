@@ -35,6 +35,7 @@ import { api, refresh } from './api';
 import { executionLabel } from './execution';
 import { Avatar } from './Avatar';
 import { Markdown } from './Markdown';
+import { quotePreview } from './chatMarkdown';
 import { ChatReport } from './ChatChanges';
 import { CommentAttachments } from './ChatImages';
 import { person, taskLabel } from './FlowIdentity';
@@ -56,6 +57,7 @@ import { FollowPrompt } from './FollowPrompt';
 import { proposalFor, sameConversation } from './chatIntent';
 import { time } from './inboxModel';
 import './chat.css';
+import './reading.css';
 
 export type { Composer, Draft } from './ChatComposer';
 export { isClosed } from './chatTimeline';
@@ -115,7 +117,7 @@ function ProgressMessage({
             {topic}
           </button>
         </div>
-        <Markdown text={row.body} runId={row.runId} />
+        <Markdown text={row.body} runId={row.runId} reply />
         {delivery === 'question' && answer && (
           <button type="button" className="om-answer" onClick={answer}>
             <Reply size={13} />
@@ -239,6 +241,7 @@ export function Conversation(props: Props) {
     rows,
     previous,
     linkedComment,
+    progress?.requestKey,
   );
   const [inspect, setInspect] = useState('');
   useLayoutEffect(() => {
@@ -343,7 +346,7 @@ export function Conversation(props: Props) {
               <span>
                 {parent.round}차{' '}
                 {parent.kind === 'report' ? '보고' : parent.director ? '답변' : '댓글'} ·{' '}
-                {parent.body.split('\n', 1)[0]}
+                {quotePreview(parent.body) || '원문 보기'}
               </span>
             </button>
           )}
@@ -362,7 +365,7 @@ export function Conversation(props: Props) {
             ) : (
               <Markdown
                 runId={row.runId}
-                prose={!!(report || director)}
+                reply={director}
                 report={
                   report ? { title: post.title, lead: c.leadName, run: matchedRun } : undefined
                 }
@@ -468,12 +471,15 @@ export function Conversation(props: Props) {
                 최종 보고
               </button>
             )}
-            {report && c.mode === 'development' && actual && !matchedRun && (
-              <button type="button" onClick={() => showChanges(row.runId)}>
-                <GitCompareArrows size={14} />
-                {c.appliedAt ? '변경 보기' : '변경 검토'}
-              </button>
-            )}
+            {report &&
+              c.mode === 'development' &&
+              actual &&
+              (!matchedRun || matchedRun.status === 'succeeded') && (
+                <button type="button" onClick={() => showChanges(row.runId)}>
+                  <GitCompareArrows size={14} />
+                  {c.appliedAt ? '변경 보기' : '변경 검토'}
+                </button>
+              )}
             {(report || instruction) && (
               <button type="button" onClick={() => graph(row.runId)}>
                 <GitFork size={13} />
@@ -588,6 +594,10 @@ export function Conversation(props: Props) {
         key={target ? target.type + target.target.id : 'chat'}
         {...props}
         onChoose={choose}
+        onSubmitted={() => {
+          setInspect('');
+          goTo();
+        }}
         editor={editor}
         director={controller}
       />

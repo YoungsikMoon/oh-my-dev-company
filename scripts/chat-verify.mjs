@@ -105,6 +105,34 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
       files,
     );
   const file = (name, area = '.om-write') => area + ' [aria-label="' + name + ' 미리보기"]';
+  const checkConsentFocus = async (area) => {
+    const before = calls.length;
+    await click(area + ' textarea');
+    await key('Enter', 13);
+    await wait((css) => {
+      const consent = document.querySelector(css + ' .om-image-consent input');
+      return consent && document.activeElement === consent && !consent.checked;
+    }, area);
+    assert.equal(calls.length, before, 'Enter must not grant consent or start an AI call');
+  };
+  const readEarlier = async () => {
+    const overflow = await evaluate(() => {
+      const box = document.querySelector('.om-scroll');
+      box.scrollTop = 0;
+      return box.scrollHeight - box.clientHeight > 28;
+    });
+    if (overflow) await field('.om-jump');
+    return overflow;
+  };
+  const atLatest = () =>
+    wait(() => {
+      const box = document.querySelector('.om-scroll');
+      return (
+        box &&
+        box.scrollHeight - box.clientHeight - box.scrollTop <= 28 &&
+        !document.querySelector('.om-jump')
+      );
+    });
   const checkText = async (name, text, area) => {
     await click(file(name, area));
     await field('.om-file-text');
@@ -172,20 +200,19 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
   }
   await size(1440, 930);
   await click('.om-write [aria-label="회의록.md 삭제"]');
+  await readEarlier();
   if (native) await click('.om-write .om-send');
   else {
     await click('.om-write [aria-label="전송 옵션"]');
     await click('[role=menuitem]', '댓글로만 남기기');
   }
-  // The native sample has a longer thread. Saved files load only when
-  // their message enters the scrollable conversation viewport.
+  // Saved files load only when visible. Sending must reveal the new message
+  // on its own even if the reader was looking at an earlier report.
   const showSavedMessage = async () => {
     await field('.om-saved-files');
-    await evaluate(() =>
-      document.querySelector('.om-saved-files').scrollIntoView({ block: 'center' }),
-    );
     await field(file(pdf.name, '.om-saved-files'));
     await field('.om-saved-files .om-thumb img');
+    await atLatest();
   };
   await showSavedMessage();
   assert.equal(calls.length, 0);
@@ -227,6 +254,8 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
   const consent = '.om-write .om-image-consent input';
   await field(consent);
   assert.equal(await evaluate(() => document.querySelector('.om-send').disabled), true);
+  assert.equal(await evaluate(() => document.querySelector('.om-prompt').disabled), true);
+  await checkConsentFocus('.om-write');
   await click(consent);
   await attach('drop', [note]);
   await field(file(note.name));
@@ -235,14 +264,25 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
     false,
   );
   await click(consent);
+  await size(1240, 680);
+  assert.ok(await readEarlier(), 'The fixture must have earlier messages to scroll to');
   await click('.om-write .om-send');
   await field(file(code.name, '.om-saved-files'));
   await wait(() => document.body.innerText.includes('문서 확인 테스트 응답'));
+  await atLatest();
+  // A reader who scrolls back up stays there when the editor changes height.
+  assert.ok(await readEarlier());
+  await size(1240, 640);
+  await field('.om-jump');
+  assert.equal(await evaluate(() => document.querySelector('.om-scroll').scrollTop), 0);
+  await click('.om-jump');
+  await atLatest();
+  await size(1440, 930);
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].payload.files, [code, note]);
   assert.doesNotMatch(JSON.stringify(calls[0].payload), /Report 2026|분기 요약\.pdf/);
   assert.equal(calls[0].images.length, 1);
-  console.log('Paste, consent reset, mixed AI request OK');
+  console.log('Paste, Enter consent, mixed AI request, auto-follow and manual scroll OK');
   await click('.nav-start button', '새 업무 지시');
   await field('.plan-write [aria-label="파일 첨부"]');
   const examples = officeExamples();
@@ -254,6 +294,7 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
   await field(file(examples.at(-1).name, '.plan-write'));
   for (const { name, expect } of examples) await checkText(name, expect, '.plan-write');
   assert.equal(await evaluate(() => document.querySelector('.plan-write .primary').disabled), true);
+  await checkConsentFocus('.plan-write');
   await click('.plan-write .om-image-consent input');
   await click('.plan-write .primary');
   await field('.plan-log .plan-director');
@@ -281,6 +322,11 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
   }
   await send('Page.navigate', { url: url + '?post=' + example.postId });
   await field('.om-write .om-prompt');
+  await field('.om-report .report-brief');
+  await wait(() => {
+    const box = document.querySelector('.om-scroll');
+    return box.scrollHeight - box.clientHeight - box.scrollTop <= 28;
+  });
   assert.equal(
     await evaluate(() => document.querySelector('.app-version')?.textContent?.trim()),
     'v' + productVersion,
@@ -332,6 +378,8 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
     '이미지 속 출고 건수와 문서의 목표를 비교해 주세요. 어느 센터부터 지원하면 좋을까요?',
   );
   assert.equal(await evaluate(() => document.querySelector('.om-send').disabled), true);
+  if (await evaluate(() => !!document.querySelector('.om-jump'))) await click('.om-jump');
+  await wait(() => !document.querySelector('.om-jump'));
   await snap('attachments', true);
   await click(file(name));
   await field('.om-file-text');

@@ -279,7 +279,7 @@
 .om-write {
   border: 1px solid color-mix(in srgb, var(--line) 82%, var(--muted));
   border-radius: 14px;
-  padding: 9px 11px 10px;
+  padding: 9px 10px;
   box-shadow: 0 2px 7px rgb(20 28 47 /0.04);
   transition:
     border-color 0.16s,
@@ -291,18 +291,32 @@
 }
 .om-compose-head {
   font-size: 13px;
-  gap: 3px;
+  gap: 2px;
   flex-wrap: wrap;
+  margin-top: 6px;
 }
-.om-compose-head {
-  margin-top: 5px;
+.om-compose-head button {
+  min-height: 36px;
+  min-width: 36px;
+  border-radius: 8px;
+  gap: 6px;
+}
+.om-compose-head .om-prompt {
+  color: var(--ink);
+}
+.om-compose-head .om-prompt svg {
+  color: var(--accent);
 }
 .om-chat .om-stop {
   color: var(--danger);
 }
 .om-compose-head .om-director-toggle[data-enabled='true'] {
   color: var(--accent);
-  background: var(--tint);
+  font-weight: 600;
+}
+.om-hint .owner-draft {
+  margin: 0;
+  margin-inline-start: auto;
 }
 .om-hint [role='status'] {
   display: flex;
@@ -368,6 +382,7 @@
   .om-compose-head .om-prompt {
     font-size: 12px;
     padding-inline: 5px;
+    gap: 4px;
   }
   .om-hint:has(.link) {
     flex-wrap: wrap;
@@ -380,7 +395,8 @@
   background: var(--soft);
   border-inline-start: 2px solid var(--accent);
   padding: 5px 8px;
-  margin-top: 8px;
+  margin-bottom: 5px;
+  border-radius: 0 7px 7px 0;
   line-height: 1.5;
   font-size: 13px;
 }
@@ -389,8 +405,8 @@
   flex: none;
 }
 .om-target button {
-  height: 24px;
-  min-width: 24px;
+  height: 30px;
+  min-width: 30px;
   margin-inline-start: auto;
   border-radius: 5px;
 }
@@ -508,8 +524,9 @@
 }
 .om-input textarea {
   border: 0;
-  padding: 5px 4px;
+  padding: 5px 6px;
   flex: 1;
+  font-size: 15px;
   line-height: 1.55;
   max-height: min(18dvh, 146px);
   min-height: 32px;
@@ -524,10 +541,8 @@
 }
 .om-chat .om-send {
   margin-inline-start: auto;
-  min-height: 33px;
-  min-width: 33px;
   border-radius: 50%;
-  color: white;
+  color: var(--on-primary);
   background: var(--accent);
   font-size: 13px;
   font-weight: 650;
@@ -538,16 +553,21 @@
   color: var(--muted);
 }
 .om-chat .om-send:not(:disabled):hover {
-  filter: brightness(0.94);
+  color: var(--on-primary);
+  background: color-mix(in srgb, var(--accent), var(--ink) 12%);
 }
 .om-hint {
   justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 2px;
   line-height: 1.55;
-  font-size: 11.5px;
+  font-size: 12px;
   padding: 6px 4px 0;
 }
-.om-hint span + span {
+.om-hint .om-length,
+.om-hint .om-shortcuts {
   white-space: nowrap;
+  margin-inline-start: auto;
 }
 
 /* Plain React text throughout. Wide code and tables scroll inside the message. */
@@ -686,7 +706,9 @@
   }
 }
 @container (max-width:540px) {
-  .om-hint span + span {
+  .om-hint .om-shortcuts,
+  .om-compose-head .om-prompt-detail,
+  .om-compose-head .om-attach-label {
     display: none;
   }
   .om-options .form-pair {
@@ -730,5 +752,11 @@
 
   .om-chat .om-compose-head {
     gap: 0;
+  }
+}
+@container (max-width: 360px) {
+  .om-compose-head .om-director-toggle svg,
+  .om-compose-head .om-prompt svg {
+    display: none;
   }
 }

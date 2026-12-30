@@ -8,6 +8,7 @@ import {
   Hash,
   MessageSquare,
   Network,
+  Plus,
   Search,
   Settings,
   SquarePen,
@@ -146,11 +147,13 @@ export function OfficeSearch({ projects, go, close }: NavActions & { close: () =
 }
 
 export function WorkspaceActions({
+  firstProject,
   compose,
   search,
   available,
   blocked,
 }: {
+  firstProject?: () => void;
   compose: () => void;
   search: () => void;
   available: boolean;
@@ -158,20 +161,27 @@ export function WorkspaceActions({
 }) {
   return (
     <div className="nav-start">
-      <button
-        className="primary"
-        disabled={!available || blocked}
-        title={
-          blocked
-            ? '연결 및 처리 중인 요청을 확인하세요.'
-            : available
-              ? '새 업무 작성'
-              : '활성 프로젝트와 채널이 필요합니다.'
-        }
-        onClick={compose}
-      >
-        <SquarePen size={16} />새 업무 지시
-      </button>
+      {firstProject ? (
+        <button className="primary" disabled={blocked} onClick={firstProject}>
+          <Plus size={17} />
+          프로젝트 추가
+        </button>
+      ) : (
+        <button
+          className="primary"
+          disabled={!available || blocked}
+          title={
+            blocked
+              ? '연결 및 처리 중인 요청을 확인하세요.'
+              : available
+                ? '새 업무 작성'
+                : '활성 프로젝트와 채널이 필요합니다.'
+          }
+          onClick={compose}
+        >
+          <SquarePen size={16} />새 업무 지시
+        </button>
+      )}
       <button className="nav-quick" onClick={search} aria-keyshortcuts="Control+k Meta+k">
         <Search size={16} />
         통합 검색<kbd>Ctrl K</kbd>

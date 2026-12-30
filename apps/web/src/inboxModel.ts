@@ -13,6 +13,31 @@ export function time(s: string) {
   );
 }
 
+// Compact list text only. Preserve the full message, paths and identifiers in the task.
+export function taskPreview(title: string, preview: string) {
+  const text = preview
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\[Codex (?:읽기 전용|격리 개발) · 검토 완료\]\s*/, '')
+    .replace(/(^| )#{1,6} /g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\d+차 최종 보고(?: 보완안)?(?:\s+[—·-]\s+|\s+|$)/, '');
+  const demo = '[합성 보고] 「' + title + '」';
+  if (text.startsWith(demo)) {
+    return (
+      '모의 실행 · ' +
+      text
+        .slice(demo.length)
+        .trim()
+        .replace(/^\d+차 \S+ 요청 /, '')
+    );
+  }
+  if (text === title) return '';
+  if (!text.startsWith(title + ' ')) return text;
+  return text.slice(title.length).replace(/^\s*(?:[—·-]\s+)?/, '');
+}
+
 // "done" is the legacy server query for any closed run, including failures.
 export const visibleStatuses = postStatuses.filter((status) => status !== 'done');
 

@@ -10,10 +10,28 @@ import {
   parseLayout,
   reviewState,
   decisionTarget,
+  taskPreview,
   stateLabel,
   visibleStatuses,
   withPinned,
 } from '../apps/web/src/inboxModel.ts';
+
+test('목록에서 반복된 제목과 보고 서식을 걷어내되 파일명, 번호, 수치는 유지한다', () => {
+  assert.equal(
+    taskPreview('정산 확인', '## 4차 최종 보고 보완안 — 정산 확인\n### **차액** 92원'),
+    '차액 92원',
+  );
+  assert.equal(taskPreview('검토', '[Codex 읽기 전용 · 검토 완료] 검토'), '');
+  assert.equal(
+    taskPreview('검토', '[합성 보고] 「검토」 1차 분석 요청 “결제 확인”'),
+    '모의 실행 · “결제 확인”',
+  );
+  assert.equal(
+    taskPreview('검토', '검토한 `src/foo.ts` #24 · C# 10'),
+    '검토한 src/foo.ts #24 · C# 10',
+  );
+  assert.equal(taskPreview('설계', '[추가 검증] **설계** 진행 중'), '[추가 검증] 설계 진행 중');
+});
 
 test('저장된 열 너비와 접힘 상태를 복원하고 손상된 설정만 기본값으로 되돌린다', () => {
   for (const data of [null, '', '{', 'null', '[]']) {

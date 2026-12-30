@@ -28,6 +28,7 @@ import {
   type DeliveryState,
 } from './DeliveryReview';
 import { Markdown } from './Markdown';
+import { quotePreview } from './chatMarkdown';
 import { ReportAddenda } from './ReportAddenda';
 import {
   canComplete,
@@ -489,7 +490,7 @@ function FinalReport({
               {work.map((doc) => (
                 <li key={doc.id}>
                   <b>{documentTitle(doc)}</b>
-                  <span>{doc.text.split('\n', 1)[0]}</span>
+                  <span>{quotePreview(doc.text)}</span>
                 </li>
               ))}
             </ul>
@@ -501,7 +502,7 @@ function FinalReport({
           {reviews.map(({ id, task, text }) => (
             <div className="wr-qa" key={id}>
               <b>{task.title}</b>
-              <Markdown text={text} />
+              <Markdown text={text} prose />
             </div>
           ))}
           <Checks {...context} />

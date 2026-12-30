@@ -3,7 +3,39 @@ import { test } from 'node:test';
 import { scenario } from '../apps/server/scenario.ts';
 import type { Comment, PostDetail, Run } from '../packages/contracts/index.ts';
 import { answerText, canFollow, sendWithEnter, timeline } from '../apps/web/src/chatTimeline.ts';
-import { blocks, spans, previewText, reportParagraphs } from '../apps/web/src/chatMarkdown.ts';
+import {
+  blocks,
+  spans,
+  previewText,
+  quotePreview,
+  replyPreview,
+  reportParagraphs,
+} from '../apps/web/src/chatMarkdown.ts';
+
+test('답글에서 제목 기호와 인라인 서식을 걷어 내고 첫 내용과 취소 표시는 보존한다', () => {
+  assert.equal(
+    quotePreview('\n---\n## **검증 결과** · `src/app.ts`\n확인했습니다.'),
+    '검증 결과 · src/app.ts',
+  );
+  assert.equal(quotePreview('> ~~기존 계획~~ 변경 안내'), '~~기존 계획~~ 변경 안내');
+  assert.equal(quotePreview(''), '');
+});
+
+test('긴 AI 답변은 문단이나 문장에서 접고 코드와 짧은 답변은 그대로 보존한다', () => {
+  const lead =
+    '**검토 결과** — 결제 취소 주문을 제외했습니다. 중복 신청을 막았습니다. 회귀 검사와 기존 동작을 확인했습니다.';
+  assert.equal(replyPreview(lead), lead);
+  const long = lead + '\n\n## 근거\n' + '추가 근거입니다. '.repeat(80);
+  assert.equal(replyPreview(long), lead);
+  const plain = '두 가지 조건을 모두 확인했습니다. '.repeat(40);
+  const preview = replyPreview(plain);
+  assert.ok(plain.startsWith(preview) && preview.endsWith('습니다.') && preview.length < 520);
+  const code = '  ~~~txt\n' + '행'.repeat(100) + '\n\n' + '하나입니다. '.repeat(60) + '\n~~~';
+  assert.equal(replyPreview(code), code);
+  const rich = reportParagraphs('**결론** — ' + plain.trim());
+  assert.equal(rich[0], '**결론** — 두 가지 조건을 모두 확인했습니다.');
+  assert.equal(rich.join(' '), '**결론** — ' + plain.trim());
+});
 
 test('긴 한국어 보고 문단은 문장 경계에서만 나누며 숫자와 파일명, 인라인 서식을 보존한다', () => {
   const prose = '사용량이 19.2% 줄었습니다. v1.2.3의 src/sample.ts 파일에서 결과를 확인했습니다. '

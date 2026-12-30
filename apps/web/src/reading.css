@@ -1,0 +1,47 @@
+/* Keep the answer and its controls together in both narrow and expanded task views. */
+.om-message .om-markdown[data-reply] {
+  max-inline-size: min(100%, 43rem);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.om-message .om-markdown[data-reply] > p + p {
+  margin-block-start: 0.55em;
+}
+.om-message .om-markdown[data-reply] > [role='heading'] {
+  text-wrap: balance;
+  font-size: 15px;
+}
+.om-message .om-markdown[data-reply] > [role='heading'] + :is(ul, ol, p) {
+  margin-block-start: 0.32em;
+}
+.om-message .om-markdown[data-reply] li::marker,
+.report-original .om-report-text li::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.om-message .om-markdown[data-reply] > .om-expand {
+  min-height: 32px;
+  margin-block-start: 4px;
+}
+.om-message .om-parent {
+  min-height: 28px;
+  padding-inline: 8px;
+  margin-block: 2px 6px;
+  background: var(--soft);
+  border-inline-start: 2px solid var(--border);
+}
+.om-message .om-parent svg {
+  flex-shrink: 0;
+}
+.om-message .om-parent:hover {
+  background: var(--hover);
+}
+.om-director .om-buttons {
+  margin-block-start: 8px;
+}
+@container (max-width: 540px) {
+  .om-message .om-parent,
+  .om-message .om-markdown[data-reply] > .om-expand {
+    min-height: 36px;
+  }
+}

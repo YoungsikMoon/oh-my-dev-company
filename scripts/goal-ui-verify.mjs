@@ -328,9 +328,14 @@ async function verify({
     )),
   );
   await field('.wr-scroll .report-brief');
+  await click('button[aria-label="라이트 모드"]');
+  await wait(() => document.documentElement.dataset.theme === 'light');
+  await snap('decision', true);
+  await click('button[aria-label="다크 모드"]');
+  await wait(() => document.documentElement.dataset.theme === 'dark');
   const reportLabels = () =>
     evaluate(() => [...document.querySelectorAll('.report-brief dt')].map((el) => el.innerText));
-  const expected = ['결론', '주요 변경', '검증 결과', '변경 파일', '미확인·위험', '대표 결정'];
+  const expected = ['결론', '대표 결정', '미확인·위험', '주요 내용', '검증 결과', '변경 파일'];
   assert.deepEqual(await reportLabels(), expected);
   assert(
     await evaluate(
@@ -339,9 +344,11 @@ async function verify({
         !document.querySelector('.report-original[open],.report-records[open]'),
     ),
   );
-  await click('.report-original > summary');
+  await evaluate(() => document.querySelector('.report-original > summary').focus());
+  await key(' ', 32);
   await field('.report-original[open] .om-markdown');
-  await click('.report-original > summary');
+  await key(' ', 32);
+  assert.equal(await evaluate(() => document.querySelector('.report-original').open), false);
   await click('.report-records > summary');
   await field('.wr-recap');
   assert.equal(

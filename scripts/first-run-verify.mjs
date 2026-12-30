@@ -87,6 +87,10 @@ async function firstRun({ url, send, size, wait, field, key, fill, evaluate, sna
     await send('Page.navigate', { url });
     await field('.aw-welcome');
     if (width === 1440)
+      await wait(() =>
+        document.querySelector('.nav-start .primary')?.innerText.includes('프로젝트 추가'),
+      );
+    if (width === 1440)
       assert.equal(
         await evaluate(() => document.querySelector('.app-version')?.textContent?.trim()),
         'v' + productVersion,

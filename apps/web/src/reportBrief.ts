@@ -1,4 +1,5 @@
 import type { Delivery, FlowEvent } from '../../../packages/contracts/index.ts';
+import { reportOutline } from './chatFileLinks.ts';
 import { isCurrent, matchesDelivery, matchesRound, type WorkScope } from './resultData.ts';
 
 type Changes = {
@@ -11,6 +12,7 @@ type Changes = {
 function leadSentence(text: string) {
   const lines = text.split(/\r?\n/, 12);
   for (const raw of lines) {
+    if (/^\s*(?:\x60{3}|~{3}|### (검증 범위|실행 기록))/.test(raw)) break;
     const line = raw
       .replace(/^(?:[-•] |\d+\. )/, '')
       .replaceAll('**', '')
@@ -88,7 +90,22 @@ export function briefReport(scope: WorkScope, delivery: Changes = {}) {
   else if (current && post.completedAt) conclusion = '대표가 업무를 완료했습니다.';
   if (!live) conclusion = passed ? '모의 실행을 마쳤습니다.' : '모의 실행을 완료하지 못했습니다.';
 
-  const description = leadSentence(latest?.body ?? report.body);
+  // Older reports start with the director's assignment. Show findings instead,
+  // only when we can match that assignment against the recorded evidence.
+  const members = run.settings?.members;
+  const main =
+    latest?.body ??
+    reportOutline(report.body, run.title, members?.find((m) => m.role === 'qa')?.name, {
+      lead: report.leadName || members?.find((m) => m.role === 'lead')?.name,
+      plan: run.evidence.L2 || run.evidence.L,
+      review: run.evidence.Q2 || run.evidence.Q,
+    }).main;
+  const demoIntro = '”에 대한 모의 실행입니다. ';
+  const description = leadSentence(
+    !live && !latest && main.startsWith('[합성 보고]') && main.includes(demoIntro)
+      ? main.slice(main.lastIndexOf(demoIntro) + demoIntro.length)
+      : main,
+  );
   const changes = latest
     ? '보완 v' + latest.version + ' · ' + (description ?? '대표가 확인한 보완 내용을 참고하세요.')
     : (description ?? '본문과 근거를 펼쳐 확인하세요.');
@@ -106,12 +123,12 @@ export function briefReport(scope: WorkScope, delivery: Changes = {}) {
       goals.length +
       '개 확인';
   if (github === 'succeeded') checks += ' · 원격 검사 성공';
-  if (!live) checks = '모의 검토로 실제 실행을 검증하지 않았습니다.';
+  if (!live) checks = '실제 검사는 실행하지 않았습니다.';
 
   const diff = valid && delivery.parsed;
   const paths = closed.changedFiles;
   let files = !live
-    ? '모의 실행 · 실제 변경 없음'
+    ? '변경 없음 · 원본 미반영'
     : !dev
       ? '읽기 전용 · 변경 없음'
       : '확정된 변경 내역 없음';
@@ -130,7 +147,7 @@ export function briefReport(scope: WorkScope, delivery: Changes = {}) {
   let risk = !live
     ? '실제 결과는 별도 확인이 필요합니다.'
     : !dev
-      ? '실행 결과와 실제 반영 여부는 정적 검토만으로 확인할 수 없습니다.'
+      ? '정적 검토만으로는 실행 결과와 실제 반영 여부를 확인할 수 없습니다.'
       : '기록된 검사 범위 밖의 동작과 배포 여부는 미확인입니다.';
   if (open) risk = leadSentence(open.reason) ?? '미확인 또는 미달인 목표 기준이 있습니다.';
   if (!passed) risk = '완료하지 못한 단계와 종료 사유를 확인하세요.';

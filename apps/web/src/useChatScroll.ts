@@ -30,6 +30,7 @@ export function useChatScroll(
   rows: ChatItem[],
   history: string,
   linkedComment?: string,
+  progressKey?: string,
 ) {
   const scroller = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
@@ -123,9 +124,11 @@ export function useChatScroll(
       if (positions.get(id)?.bottom) box.scrollTop = box.scrollHeight;
     });
     observer.observe(box);
-    // The delivery summary can finish loading after the surrounding report.
-    for (const card of box.querySelectorAll('.om-report')) observer.observe(card);
+    // Reports, streamed progress and saved attachments can grow after the row
+    // arrives. Keep following only while the reader is still at the bottom.
+    for (const card of box.querySelectorAll('.om-report, .om-progress, .om-saved-files'))
+      observer.observe(card);
     return () => observer.disconnect();
-  }, [id, rows]);
+  }, [id, rows, progressKey]);
   return { scroller, away, newCount, capture, goTo };
 }

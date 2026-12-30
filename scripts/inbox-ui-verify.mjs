@@ -14,7 +14,7 @@ async function summary({ url, send, field, wait, click, evaluate, size, snap }) 
     features: [{ name: 'prefers-color-scheme', value: 'dark' }],
   });
   await send('Page.navigate', { url });
-  await click('button[aria-label="대표실 현황"]');
+  await click('button[aria-label="업무 현황"]');
   const review = '.owner-task[data-reason=review]';
   await field(review);
   assert(

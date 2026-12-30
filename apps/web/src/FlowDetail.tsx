@@ -28,7 +28,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { workflows, type Run } from '../../../packages/contracts/index.ts';
-import { routeName, type Snapshot, type TaskView } from './graphLayout';
+import { routeName, taskTitle, type Snapshot, type TaskView } from './graphLayout';
 import { clock, person, Status } from './FlowIdentity';
 import { GitHubLink } from './GitHubRun';
 import { GoalChecks, GoalEvidence } from './GoalResults';
@@ -281,7 +281,7 @@ export function FlowDetail({
               task.route.boardId !== node.route.boardId &&
               ' · 채널 이관'}
           </small>
-          <b>{node.title}</b>
+          <b>{taskTitle(node)}</b>
           {node.route && <span>{routeName(node)}</span>}
           {node.member && <span>{node.member.name}</span>}
         </span>
@@ -315,7 +315,7 @@ export function FlowDetail({
         </span>
         <div className="fd-heading">
           <div>
-            <h2>{task.title}</h2>
+            <h2>{taskTitle(task)}</h2>
             <Status state={task.state} task={task} />
           </div>
           <span>

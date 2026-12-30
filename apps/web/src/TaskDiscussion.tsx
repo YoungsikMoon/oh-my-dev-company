@@ -131,14 +131,14 @@ export function TaskDiscussion({
     return '';
   }
   const notReady = setupMessage();
-  const available =
+  const readyToAsk =
     !resetting &&
     !recovery.locked &&
     !disabled &&
     !notReady &&
     !capacity.full &&
-    (demo || !query.isFetching) &&
-    (!hasAttachments || media.agreed);
+    (demo || !query.isFetching);
+  const available = readyToAsk && (!hasAttachments || media.agreed);
   const openDraft =
     d.hasDraft && !hasAttachments && (!input || !!notReady || blocked || capacity.full);
   useLayoutEffect(
@@ -236,6 +236,7 @@ export function TaskDiscussion({
     });
   }
   function ask(purpose: TaskPlanRequest['purpose']) {
+    if (readyToAsk && hasAttachments && !media.agreed) return media.focusConsent();
     if (!available || !project || (!input && (!hasChat || purpose === 'discuss'))) return;
     void perform('ask', async (job) => {
       const messages = planMessages(d, input);

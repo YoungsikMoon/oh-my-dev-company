@@ -144,6 +144,17 @@ test('결론부터 대표 결정까지 검증 기록으로 요약하고 경로·
   assert.equal(briefReport(s), undefined);
 });
 
+test('이전 보고의 업무 배정이나 코드 대신 근거와 일치하는 수행 결과를 요약한다', () => {
+  const s = sample();
+  s.report!.leadName = '기술이사';
+  s.run.evidence.L = '개발자에게 주문 검사를 맡깁니다.';
+  const header = '[Codex 격리 개발 · 검토 완료] 검토\n기술이사 · ' + s.run.evidence.L + '\n';
+  s.report!.body = header + '취소 주문을 합계에서 제외했습니다.\n### 검증 범위\n검사 결과';
+  assert.equal(briefReport(s)!.changes, '취소 주문을 합계에서 제외했습니다.');
+  s.report!.body = header + '~~~txt\n예제에만 쓰인 문장입니다.\n~~~\n### 검증 범위\n검사 결과';
+  assert.match(briefReport(s)!.changes, /본문과 근거/);
+});
+
 test('실패·모의·혼합 이력을 성공 판단에 쓰지 않고, 대표 보완 결과는 직접 검증과 구분한다', () => {
   const s = sample();
   s.report!.body = '실행했습니다.\n경로 D:\\secret\\hide.ts';
@@ -151,6 +162,10 @@ test('실패·모의·혼합 이력을 성공 판단에 쓰지 않고, 대표 �
   assert.match(briefReport(s)!.conclusion, /모의/);
   assert.doesNotMatch(briefReport(s)!.checks, /통과/);
   assert.doesNotMatch(JSON.stringify(briefReport(s)), /secret/);
+  s.report!.body =
+    '[합성 보고] 분석 요청 “검토”에 대한 모의 실행입니다. 예외를 보완하는 예시입니다.';
+  assert.equal(briefReport(s)!.changes, '예외를 보완하는 예시입니다.');
+  s.report!.body = '실행했습니다.';
   s.report!.actual = 1;
   s.run.status = s.run.events[0].status = s.post.status = 'failed';
   assert.match(briefReport(s)!.conclusion, /실패|완료하지 못/);

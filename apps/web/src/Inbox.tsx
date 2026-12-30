@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import {
-  ArrowDownWideNarrow,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -14,8 +13,8 @@ import {
   Pin,
   PinOff,
   Search,
+  SlidersHorizontal,
   SquarePen,
-  UserRound,
   X,
 } from 'lucide-react';
 import {
@@ -34,6 +33,7 @@ import {
   labels,
   reviewState,
   stateLabel,
+  taskPreview,
   visibleStatuses,
   withPinned,
 } from './inboxModel';
@@ -220,6 +220,20 @@ export function Inbox({
     ? '읽기 전용 공간입니다. 이전 기록을 확인할 수 있습니다.'
     : channel?.description || channel?.collaboration || domain?.description || group?.description;
   const filtered = !!(search || filter !== 'all' || view.assignee || view.sort);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersButton = useRef<HTMLButtonElement>(null);
+  const applied = [
+    filter !== 'all' && labels[filter] !== heading && labels[filter],
+    view.assignee &&
+      (projects.flatMap((p) => p.members).find((m) => m.id === view.assignee)?.name || '담당자'),
+    view.sort === 'created' && '최근 생성순',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  function resetList() {
+    setSearch('');
+    go({ project: view.project, domain: view.domain, board: view.board });
+  }
   const pages = Math.max(1, Math.ceil((list?.total ?? 0) / limit));
   const selectedRow = useRef<HTMLElement>(null);
   const selected = list?.items.find((item) => item.id === view.post)?.id;
@@ -260,20 +274,59 @@ export function Inbox({
             {intro}
           </div>
         )}
-        <label className="inbox-search">
-          <Search size={16} />
-          <input
-            type="search"
-            maxLength={200}
-            placeholder="제목, 본문, 대화 검색"
-            aria-label="업무 검색"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </label>
-        <div className="inbox-filters">
+        <div className="inbox-tools">
+          <label className="inbox-search">
+            <Search size={16} />
+            <input
+              type="search"
+              maxLength={200}
+              placeholder="제목, 본문, 대화 검색"
+              aria-label="업무 검색"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+          <button
+            ref={filtersButton}
+            className="inbox-toggle"
+            aria-label="필터 및 정렬"
+            title="필터 및 정렬"
+            aria-controls="inbox-filters"
+            aria-expanded={filtersOpen}
+            data-active={!!applied}
+            onClick={() => setFiltersOpen(!filtersOpen)}
+          >
+            <SlidersHorizontal size={16} />
+            필터
+          </button>
+        </div>
+        {!filtersOpen && applied && (
+          <div className="inbox-applied">
+            <span title={applied}>{applied}</span>
+            <button
+              className="filter-clear"
+              aria-label="필터 초기화"
+              title="필터 초기화"
+              onClick={resetList}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+        <div
+          className="inbox-filters"
+          id="inbox-filters"
+          hidden={!filtersOpen}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setFiltersOpen(false);
+              filtersButton.current?.focus();
+            }
+          }}
+        >
           <label className={filter !== 'all' ? 'chosen' : ''}>
-            <span>{filter === 'all' ? '전체 상태' : labels[filter]}</span>
+            상태
             <select
               value={filter}
               aria-label="상태별 필터"
@@ -281,17 +334,13 @@ export function Inbox({
             >
               {visibleStatuses.map((id) => (
                 <option key={id} value={id}>
-                  {labels[id]} {list?.statusCounts?.[id] ?? ''}
+                  {id === 'all' ? '전체 상태' : labels[id]} {list?.statusCounts?.[id] ?? ''}
                 </option>
               ))}
             </select>
           </label>
           <label className={view.assignee ? 'chosen' : ''}>
-            <UserRound size={14} />
-            <span>
-              {projects.flatMap((p) => p.members).find((m) => m.id === view.assignee)?.name ||
-                '담당자'}
-            </span>
+            담당자
             <select
               aria-label="담당자별 필터"
               value={view.assignee ?? ''}
@@ -310,11 +359,8 @@ export function Inbox({
               ))}
             </select>
           </label>
-          <label className="inbox-sort">
-            <ArrowDownWideNarrow size={14} />
-            <span>
-              {view.sort === 'created' ? '생성순' : filter === 'attention' ? '확인순' : '최신순'}
-            </span>
+          <label className={view.sort ? 'chosen' : ''}>
+            정렬
             <select
               aria-label="업무 정렬"
               value={view.sort ?? 'updated'}
@@ -333,12 +379,9 @@ export function Inbox({
               className="filter-clear"
               title="필터 초기화"
               aria-label="필터 초기화"
-              onClick={() => {
-                setSearch('');
-                go({ project: view.project, domain: view.domain, board: view.board });
-              }}
+              onClick={resetList}
             >
-              <X size={15} />
+              필터 초기화
             </button>
           )}
         </div>
@@ -382,13 +425,7 @@ export function Inbox({
                           : '아직 등록한 업무가 없습니다.'}
             </strong>
             {filtered || page > 1 ? (
-              <button
-                className="link"
-                onClick={() => {
-                  setSearch('');
-                  go({ project: view.project, domain: view.domain, board: view.board });
-                }}
-              >
+              <button className="link" onClick={resetList}>
                 목록 초기화
               </button>
             ) : available ? (
@@ -408,6 +445,7 @@ export function Inbox({
           const path = (participating ? '협업 · 최초 지시 ' : '') + boardPath(owner, row.boardId);
           const action = filter === 'attention' ? decisionTarget(row) : undefined;
           const pinned = pins.ids.includes(row.id);
+          const preview = action?.label || taskPreview(row.title, row.preview || row.instruction);
           return (
             <article
               ref={view.post === row.id ? selectedRow : undefined}
@@ -439,17 +477,21 @@ export function Inbox({
                 </span>
                 <span className="job-title">
                   {row.unread && <i role="img" aria-label="새 보고" />}
-                  <b>{row.title}</b>
+                  <b title={row.title}>{row.title}</b>
                 </span>
-                <span className="job-preview">
-                  {action?.label || row.preview || row.instruction}
-                </span>
+                {preview && (
+                  <span className="job-preview" title={preview}>
+                    {preview}
+                  </span>
+                )}
                 <span className="job-foot">
                   <Status post={row} />
-                  <span className="job-comments" aria-label={'댓글 ' + row.commentCount}>
-                    <MessageCircle size={12} />
-                    {row.commentCount}
-                  </span>
+                  {row.commentCount > 0 && (
+                    <span className="job-comments" aria-label={'댓글 ' + row.commentCount}>
+                      <MessageCircle size={12} />
+                      {row.commentCount}
+                    </span>
+                  )}
                   <People members={row.assignees} max={3} size={22} />
                 </span>
               </button>

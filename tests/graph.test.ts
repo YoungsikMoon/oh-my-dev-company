@@ -8,6 +8,7 @@ import {
   graphFrame,
   graphSize,
   routeName,
+  taskTitle,
   timelineLength,
   deliveryHistory,
 } from '../apps/web/src/graphLayout.ts';
@@ -313,6 +314,27 @@ test('자동 배정·실행·동료 답변 대기를 구분하고 통합 검사�
   assert.equal(projectFlow(run, 3).team?.workers.length, 0);
   assert.deepEqual(projectFlow(run, answering.last!.seq), answering);
   assert.equal(projectFlow(fixture(), 4).team, undefined);
+});
+
+test('같은 채널만 상단에 모으고 이관이나 명칭 변경이 처음 나타난 시점부터 개별 경로를 표시한다', () => {
+  const run = fixture();
+  assert.equal(projectFlow(run, run.seq).commonRoute, '');
+  const route = { domainId: 'design', domainName: '화면', boardId: 'review', boardName: '검토' };
+  run.settings = { ...designRound(1).settings, route };
+  const initial = projectFlow(run, run.seq);
+  assert.equal(initial.commonRoute, '화면 / 검토');
+  const repair = initial.nodes.find((node) => node.id === 'D2')!;
+  assert.equal(taskTitle(repair), '보완 1차 · ' + repair.title);
+  const automatic = '자동 보완 1회 · 수정';
+  assert.equal(taskTitle({ ...repair, title: automatic }), automatic);
+
+  const event = run.events.find((event) => event.add?.some((node) => node.id === 'D2'))!;
+  const added = event.add!.find((node) => node.id === 'D2')!;
+  for (const change of [{ boardId: 'other' }, { domainId: 'other' }, { boardName: '재검토' }]) {
+    added.route = { ...route, ...change };
+    assert.equal(projectFlow(run, event.seq - 1).commonRoute, '화면 / 검토');
+    assert.equal(projectFlow(run, event.seq).commonRoute, '');
+  }
 });
 
 test('도메인 간 병렬 경로와 보완 이력, 대표 승인, GitHub·CI를 시점별로 한 그래프에 복원한다', () => {

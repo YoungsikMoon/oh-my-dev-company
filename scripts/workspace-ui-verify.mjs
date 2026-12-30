@@ -34,6 +34,31 @@ await verifyNativeDemo(async function workspace({
   await size(1440, 940);
   await send('Page.navigate', { url: url + '?post=b26' });
   await field('.task-room');
+  // Opening b26 marks its only unread report as read. Wait for that update
+  // before comparing sidebar counts across expand/collapse.
+  await wait(() => {
+    const buttons = [...document.querySelectorAll('.folder-filter')];
+    return (
+      buttons.some((el) => el.innerText.includes('검토 대기')) &&
+      !buttons.some((el) => el.innerText.includes('새 보고'))
+    );
+  });
+  await field('.nav-more-status[aria-expanded=false]');
+  assert.equal(await evaluate(() => !!document.querySelector('.nav-favorites')), false);
+  const states = () => evaluate(() => document.querySelectorAll('.folder-filter').length);
+  const compact = await states();
+  await click('.nav-more-status');
+  await field('.nav-more-status[aria-expanded=true]');
+  assert.ok((await states()) > compact);
+  await click('.nav-more-status');
+  await field('.nav-more-status[aria-expanded=false]');
+  assert.equal(await states(), compact);
+  await click('.inbox-toggle');
+  await field('.inbox-filters select');
+  assert.equal(await evaluate(() => document.querySelectorAll('.inbox-filters select').length), 3);
+  await evaluate(() => document.querySelector('.inbox-filters select').focus());
+  await key('Escape', 27);
+  await wait(() => document.activeElement.matches('.inbox-toggle[aria-expanded=false]'));
   const modules = () =>
     evaluate(() =>
       performance
@@ -128,4 +153,24 @@ await verifyNativeDemo(async function workspace({
   await click('button[aria-label="전역 설정 닫기"]');
   await wait(() => !document.querySelector('[role=dialog]'));
   await size(390, 780, 1.5);
+  await click('button[aria-label="업무 목록으로"]');
+  await click('.inbox-toggle');
+  await field('.inbox-filters select');
+  assert.deepEqual(
+    await evaluate(() =>
+      [...document.querySelectorAll('.inbox-head,.inbox-tools,.inbox-filters,.job-line')]
+        .filter((e) => e.scrollWidth > e.clientWidth + 1)
+        .map((e) => e.className),
+    ),
+    [],
+  );
+  await evaluate(() => {
+    const select = document.querySelector('select[aria-label="업무 정렬"]');
+    select.value = 'created';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await click('.inbox-toggle');
+  await wait(() => document.querySelector('.inbox-applied')?.innerText.includes('최근 생성순'));
+  await click('.filter-clear');
+  await wait(() => !document.querySelector('.inbox-applied'));
 });
