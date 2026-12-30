@@ -27,6 +27,8 @@
 
 소스에서 Windows 실행용 ZIP을 만들려면 Windows x64에서 잠금 파일에 따라 의존성을 설치한 뒤 `npm.cmd run portable:build`, `npm.cmd run portable:package`를 차례로 실행합니다. 빌드는 일반 실행본과 분리된 경로를 사용합니다. 패키징은 임시 폴더에서 지정한 파일만 복사하고 작업기 실행을 확인한 뒤 `.runtime/releases/`에 ZIP과 SHA-256을 저장합니다. 같은 이름의 기존 파일은 덮어쓰지 않습니다.
 
+마지막으로 `npm.cmd run release:verify`를 실행합니다. 로컬 ZIP 검증과 두 번의 데모 실행이 성공하면 [Cargo 중간 파일을 자동 정리](release.md#빌드-중간-파일-자동-정리)합니다.
+
 ## 검증과 바이너리 배포 전 점검
 
 1. Windows x64에서 `npm.cmd ci --ignore-scripts`와 두 Rust 앱의 의존성 설치를 마친 후 `npm.cmd run notices:check`로 원문과 목록을 대조합니다. [CI](../.github/workflows/windows.yml)는 소스 고지의 기준인 GNU 도구 모음으로 검사하고 MSVC에서 별도로 컴파일합니다.

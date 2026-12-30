@@ -18,6 +18,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, inflateRawSync } from 'node:zlib';
 import { productVersion } from '../packages/contracts/product.ts';
+import { cleanVerifiedBuilds } from './release-cleanup.mjs';
 
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const runtime = join(root, '.runtime');
@@ -67,17 +68,15 @@ function load() {
   check(!readdirSync(base).length, 'fresh disposable directory required');
   const filename = name + '.zip';
   const path = join(runtime, 'releases', filename);
-  check(
-    ordinary(path).size <= 256 * 1024 * 1024 && ordinary(path + '.sha256').size < 256,
-    'package size',
-  );
+  const archive = ordinary(path);
+  check(archive.size <= 256 * 1024 * 1024 && ordinary(path + '.sha256').size < 256, 'package size');
   const zip = readFileSync(path);
   const signature = readFileSync(path + '.sha256', 'ascii');
   check(
     signature === createHash('sha256').update(zip).digest('hex') + '  ' + filename + '\n',
     'package checksum',
   );
-  return zip;
+  return { zip, packagedAt: archive.mtimeMs };
 }
 
 // Restricted to the single-disk, no-comment, stored/deflated ZIP produced by
@@ -552,7 +551,7 @@ function checkPortableFolders(env) {
 
 let phase = 'checksum';
 try {
-  const zip = load();
+  const { zip, packagedAt } = load();
   phase = 'archive validation and extraction';
   const files = unpack(zip);
   console.log('Portable ZIP verified', JSON.stringify({ productVersion, files }));
@@ -563,6 +562,7 @@ try {
     check(result.uiAutomation === 'verified', 'screen contents not confirmed by UI Automation');
   }
   console.log('Two fresh demos. Persistent office upgrade and account access were not tested.');
+  cleanVerifiedBuilds(packagedAt);
 } catch (error) {
   // Never print local paths, application contents, command lines or environment details.
   console.error(

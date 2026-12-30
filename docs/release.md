@@ -37,11 +37,23 @@
 
 1. [기여 안내](../CONTRIBUTING.md)에 따라 의존성 설치, 서식·타입·Rust 검사와 Windows 전체 테스트를 실행한다. [의존성 검토](dependency-review.md)에 따라 두 npm 의존성 목록과 두 Cargo 잠금 파일을 검사한다. 선택 실행을 생략한 경우 범위를 기록한다.
 2. 공개가 승인되면 버전과 날짜, 변경 이력의 공개 표시, 한·영 README와 릴리스 노트의 태그 링크를 맞춘다. `npm.cmd run portable:build`와 `npm.cmd run portable:package`로 공개용 ZIP과 SHA-256 파일을 새로 만든다. 로컬 전용 빌드와 구분하고 이전 패키지를 덮어쓰지 않는다.
-3. Windows x64에서 방금 직접 만든 ZIP에 한해 `npm.cmd run qa -- scripts/portable-smoke.mjs`를 실행한다. 체크섬은 출처를 보증하지 않는다. 검사기는 빌드와 대조한 뒤 빈 임시 폴더에 풀고 `omdc.exe --demo`로 새 프로필 두 개에서 창 응답, 버전과 예시 업무 표시, 변경 이력, 오픈소스 검색과 정상 종료를 확인한다. 같은 명령에 `--check-isolation`을 붙이면 포함된 런타임으로 빈 사용자 경로와 잘못된 상위 설정을 검사한다. 계정에 로그인하지 않으며 이 검사만으로 인증 성공을 확정할 수 없다. 화면 접근성 자동화가 불가능하면 미검증으로 남긴다. 예시 업무의 보고 화면과 고지문 본문은 `npm.cmd run qa -- scripts/workspace-ui-verify.mjs`로 별도 확인한다. `npm.cmd run qa -- scripts/first-run-verify.mjs`로 빈 데모에서 연습 지시의 초안 생성과 취소, 포커스 복귀와 기록이 남지 않는지 확인한다. 기존 버전에서 이관할 때에는 합성 업무로 보고·댓글·실행 이력과 재시작을 점검한다. 실제 대표실 데이터와 키를 사용하지 않는다.
+3. Windows x64에서 방금 직접 만든 ZIP에 한해 `npm.cmd run release:verify`를 실행한다. 체크섬만으로 출처를 확인할 수 없다. 검사기는 ZIP과 로컬 빌드를 대조하고 포함된 런타임으로 빈 사용자 경로와 잘못된 상위 설정을 검사한다. 새 프로필 두 개에서 `omdc.exe --demo`를 실행해 창 응답, 버전과 예시 업무 표시, 변경 이력, 오픈소스 검색과 정상 종료를 확인한다. 모두 통과하면 [중간 파일을 자동 정리](#빌드-중간-파일-자동-정리)한다.
+   - 화면 접근성 자동화가 불가능하면 미검증으로 남긴다. 계정 로그인은 별도 검증 대상이다. 예시 업무의 보고 화면과 고지문 본문은 `npm.cmd run qa -- scripts/workspace-ui-verify.mjs`로 확인한다.
+   - `npm.cmd run qa -- scripts/first-run-verify.mjs`로 빈 데모에서 연습 지시의 초안 생성과 취소, 포커스 복귀와 기록이 남지 않는지 확인한다. 기존 버전에서 이관할 때에는 합성 업무로 보고·댓글·실행 이력과 재시작을 점검한다. 실제 대표실 데이터와 키를 사용하지 않는다.
 4. 공개할 커밋을 확정하고 배포용 소스와 검증한 파일이 같은지 확인한다. 별도 작업 트리라면 각 트리가 깨끗한 상태에서 `git rev-parse 'HEAD^{tree}'` 결과를 비교한다. 게시 승인을 받은 커밋만 대상 브랜치에 반영한다.
 5. [Windows CI](../.github/workflows/windows.yml)에서 해당 SHA의 `audit`과 `verify`가 모두 성공했는지 확인한다. 릴리스 초안의 대상 커밋, 태그, 한·영 안내, ZIP과 체크섬을 대조한다. 실행 파일의 서명 여부와 업데이트 전 백업 방법을 명시한다.
 6. 게시 후 태그가 검증한 커밋을 가리키는지 확인한다. 공개 ZIP과 체크섬을 다시 내려받아 로컬 SHA-256과 대조한다. 정식판은 앱의 최신 버전 확인 대상인지도 점검한다.
 
+## 빌드 중간 파일 자동 정리
+
+`release:verify`는 기존 `npm.cmd run qa -- scripts/portable-smoke.mjs --check-isolation`과 같다. 정리 시점은 로컬 ZIP 검증을 통과한 직후다. 기존 검사 명령도 격리 검사 옵션 유무와 관계없이 성공하면 정리한다. 빌드와 패키징만 실행하거나 검증에 실패하면 정리하지 않는다. GitHub 게시는 별도 절차다.
+
+- [정리 스크립트](../scripts/release-cleanup.mjs)는 검증한 작업 트리의 `.runtime/rust-local/target/debug/build`와 `.runtime/portable-target/release/build`만 대상으로 한다. 실행 파일, ZIP과 SHA-256, 백업, 다른 작업 트리와 업무 데이터는 유지한다.
+- Cargo 잠금을 얻지 못하거나 경로에 정션이나 링크가 있거나 ZIP보다 새로운 파일이 있으면 해당 폴더를 건너뛴다. 결과와 여유 공간 변화를 로그에서 확인한다. 정리 경고는 검증 결과에 영향을 주지 않는다.
+- 다음 빌드는 중간 파일을 다시 생성하므로 시간이 더 걸릴 수 있다. 연속 빌드를 위해 한 번만 보존하려면 PowerShell에서 `cmd.exe /d /c "set OMDC_KEEP_BUILD_CACHE=1&& npm.cmd run release:verify"`를 실행한다.
+
 ## Release checklist for maintainers
 
 Review the exact commits and staged files, run the [Windows checks](../CONTRIBUTING.md) and verify the packaged demo in isolation. After approval, check both CI jobs on the intended commit. Match the draft tag, release notes, ZIP and checksum before publishing. Download the published assets and compare their hashes with the verified build.
+
+Run `npm.cmd run release:verify` on the Windows ZIP you built locally. After both demo runs pass, the verifier clears the two Cargo intermediate directories in this checkout. Set `OMDC_KEEP_BUILD_CACHE=1` to retain them for the next build.

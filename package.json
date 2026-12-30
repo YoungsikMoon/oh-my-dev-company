@@ -21,6 +21,7 @@
     "native:build": "node scripts/native.mjs build",
     "portable:build": "npm run build && node scripts/portable-build.mjs",
     "portable:package": "node scripts/qa.mjs scripts/portable-package.mjs",
+    "release:verify": "node scripts/qa.mjs scripts/portable-smoke.mjs --check-isolation",
     "native:test": "node scripts/qa.mjs scripts/native.mjs test",
     "native:check": "node scripts/qa.mjs scripts/native.mjs check",
     "typecheck": "tsc --noEmit",
