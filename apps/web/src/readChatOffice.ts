@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { chatFileCharacters } from '../../../packages/contracts/chatFiles.ts';
 import { invalidOffice, officeParts, type OfficeParts } from './officeParts.ts';
 
@@ -16,7 +17,7 @@ class OfficeProblem extends Error {}
 
 function checkLength(length: number) {
   if (length > chatFileCharacters)
-    throw new OfficeProblem('문서 본문이 30,000자를 넘습니다. 필요한 부분만 저장해 주세요.');
+    throw new OfficeProblem(tr('chat.documentExceeds30000CharactersSaveOnlyThe'));
 }
 
 function paragraphs(doc: Element, word: boolean, hidden = new Set<string>()) {
@@ -97,7 +98,7 @@ async function pages(parts: OfficeParts, slides: boolean) {
       }
     }
     const body = slides ? paragraphs(page, false) : worksheet(page, shared);
-    const title = slides ? '슬라이드 ' + (index + 1) : item.getAttribute('name');
+    const title = slides ? tr('chat.slide') + (index + 1) : item.getAttribute('name');
     if (body.trim()) result.push('[' + title + ']\n' + body);
     checkLength(result.join('\n\n').length);
   }
@@ -147,9 +148,7 @@ function worksheet(sheet: Element, shared: string[]) {
           ? cellText(find(cell, 'is')[0] ?? cell)
           : find(cell, 'v')[0]?.textContent;
       if (!value && find(cell, 'f').length)
-        throw new OfficeProblem(
-          '수식의 계산 결과가 없습니다. 값을 저장하거나 CSV로 변환해 주세요.',
-        );
+        throw new OfficeProblem(tr('chat.noCalculatedValueSaveTheValuesOrConvert'));
       if (!value) continue;
       if (type === 's') {
         if (!/^\d+$/.test(value) || shared[Number(value)] === undefined) invalidOffice();

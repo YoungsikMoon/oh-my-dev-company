@@ -8,7 +8,8 @@ Use the [source map](docs/03-architecture.md) to locate the desktop entry point,
 
 1. Work on a branch in a dedicated checkout. Two checkouts with the same parent share live data. Keep your development checkout separate from any live installation.
 2. Reproduce the behavior with synthetic data. Use `npm.cmd run demo` for UI work. Open the URL printed by the command and use its temporary `project` folder if you need to register a project. Leave live accounts, external tools and real project folders disconnected.
-3. Add a regression test for a behavior change. Use mock responses for Codex and local fixtures for integrations. Keep the Korean interface and both guides consistent when changing labels or commands.
+3. Add a regression test for a behavior change. Use mock responses for Codex and local fixtures for integrations. Update both [English](README.md) and [Korean](README.ko.md) guides when changing labels or commands.
+4. Follow the [language guide](docs/i18n.md) for visible text, accessibility labels, AI instructions and error messages. Check both interface languages with an existing task and a new sample. Keep stored content, protocol values and permissions intact.
 
 ## Run local checks
 
@@ -53,3 +54,4 @@ The runner creates a separate `.runtime/qa-*/` directory for each run and cleans
 1. 별도 개발 폴더에서 브랜치를 만들고 `npm.cmd run demo`가 출력하는 임시 주소와 폴더로 재현해 주세요. 실제 업무 데이터나 계정은 사용하지 마세요.
 2. 위의 로컬 검사를 실행하고 [테스트 폴더 정리 방법](README.ko.md#개발-테스트와-자동-정리)을 확인해 주세요. Windows 전체 검사는 웹 빌드 후 `npm.cmd run native:test`와 `npm.cmd run qa -- scripts/windows-tests.mjs`를 순서대로 실행합니다.
 3. 제출 전 변경 파일에 개인 경로와 인증 정보가 없는지 확인하고, 재현 방법과 통과·실패·건너뛴 검사를 구분해 적어 주세요. 보안 문제는 [비공개 신고 안내](SECURITY.md#한국어-핵심-안내)를 따라 주세요.
+4. 화면 문구·접근성 이름·AI 응답 지침을 바꿀 때는 [다국어 개발 안내](docs/i18n.md#한국어-안내)를 확인해 주세요. 한국어와 영어에서 새 업무와 기존 이력을 각각 확인하고 두 README의 안내도 함께 수정해 주세요.

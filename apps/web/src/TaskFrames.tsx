@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ImagePlus } from 'lucide-react';
 import type { LiveChoice } from '../../../packages/contracts/index.ts';
@@ -39,7 +40,7 @@ export function useTaskFrames(
     uploading.current = null;
     setPending('');
     setConsent(false);
-    setIssue('업무 내용이나 설정이 바뀌었습니다. 첨부 장면을 다시 확인하세요.');
+    setIssue(tr('tasks.taskOrSettingsChangedReviewAttachedFramesAgain'));
   }, [submission]);
 
   async function select(files: File[]) {
@@ -54,7 +55,7 @@ export function useTaskFrames(
       if (!controller.signal.aborted) setFrames(next);
     } catch (error) {
       if (!controller.signal.aborted)
-        setIssue(error instanceof Error ? error.message : '첨부할 자료를 확인하세요.');
+        setIssue(error instanceof Error ? error.message : tr('tasks.reviewAttachments'));
     } finally {
       if (reading.current === controller) {
         reading.current = null;
@@ -93,7 +94,7 @@ export function useTaskFrames(
     invalid: !!pending || (!!frames.length && !consent),
     uploading: pending === 'upload',
     control: version !== undefined && (
-      <section className="task-frames" aria-label="이미지와 영상 장면 첨부">
+      <section className="task-frames" aria-label={tr('tasks.attachImagesAndVideoFrames')}>
         <div>
           <input
             ref={input}
@@ -113,18 +114,15 @@ export function useTaskFrames(
             disabled={!!pending || frames.length >= runLimits.frames}
             onClick={() => input.current?.click()}
           >
-            <ImagePlus size={17} aria-hidden="true" /> 이미지·영상 첨부
+            <ImagePlus size={17} aria-hidden="true" /> {tr('tasks.attachMedia')}
           </button>
           <small role="status">
             {pending === 'read'
-              ? '이 PC에서 장면을 준비하고 있습니다.'
-              : frames.length + ' / ' + runLimits.frames + '장'}
+              ? tr('tasks.preparingFramesOnThisPc')
+              : tr('chat.frameUsage', { used: frames.length, limit: runLimits.frames })}
           </small>
         </div>
-        <small>
-          이미지는 한 장당 15MB, 영상은 한 번에 한 개씩 200MB까지 선택하세요. 영상에서 장면을
-          자동으로 추출합니다. 원본 파일과 음성은 보내지 않습니다.
-        </small>
+        <small>{tr('tasks.imagesUpTo15MbEachChooseOne')}</small>
         {!!frames.length && (
           <>
             <Frames
@@ -139,10 +137,7 @@ export function useTaskFrames(
                     }
               }
             />
-            <small>
-              장면을 눌러 확대하고 민감한 정보가 담긴 장면은 제외하세요. 등록한 장면은 이 업무가
-              끝나면 앱의 임시 저장 목록에서 삭제됩니다.
-            </small>
+            <small>{tr('tasks.zoomInToCheckForSensitiveDetailsAnd')}</small>
             <label>
               <input
                 type="checkbox"
@@ -151,7 +146,7 @@ export function useTaskFrames(
                 disabled={!!pending}
                 onChange={(e) => setConsent(e.target.checked)}
               />
-              이 업무에 첨부한 장면 {frames.length}장을 OpenAI에 전송하는 데 동의합니다.
+              {tr('chat.sendFramesConsent', { count: frames.length })}
             </label>
           </>
         )}

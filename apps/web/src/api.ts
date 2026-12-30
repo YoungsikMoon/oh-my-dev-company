@@ -1,5 +1,7 @@
+import { t as tr } from './i18n.ts';
 import { useEffect, useState, type RefObject } from 'react';
 import { QueryClient } from '@tanstack/react-query';
+import { languageHeaders, requestLanguage } from './i18n.ts';
 import { executionFor, type Execution, type Session } from './execution.ts';
 import type { Change, Project, Result } from '../../../packages/contracts/index.ts';
 
@@ -10,14 +12,31 @@ export const base = '/api/v1';
 type Payload = Record<string, unknown>;
 class Failure extends Error {
   status: number;
-  constructor(status: number, msg: string) {
+  readonly code?: string;
+  readonly params?: Record<string, unknown>;
+  readonly diagnostic?: string;
+  constructor(
+    status: number,
+    msg: string,
+    detail?: { code?: string; params?: Record<string, unknown>; diagnostic?: string },
+  ) {
     super(msg);
+    this.code = detail?.code;
+    this.params = detail?.params;
+    this.diagnostic = detail?.diagnostic;
     this.status = status;
   }
 }
 export async function api<T>(
   path: string,
-  opts: { signal?: AbortSignal; body?: Payload; key?: string; timeoutMs?: number } = {},
+  opts: {
+    signal?: AbortSignal;
+    body?: Payload;
+    key?: string;
+    timeoutMs?: number;
+    language?: Pending['language'];
+    languageProbe?: boolean;
+  } = {},
 ): Promise<T> {
   // Workspace verification may wait for the native Git worker (up to two minutes).
   const timeout = AbortSignal.timeout(
@@ -28,7 +47,9 @@ export async function api<T>(
     cache: 'no-store',
     signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
     headers: {
+      ...languageHeaders(opts.language),
       'X-Office-Client': 'board',
+      ...(path === '/session' && opts.languageProbe ? { 'X-OMDC-Language-Probe': '1' } : {}),
       ...(path === '/session' &&
       '__omdcDesktop' in window &&
       typeof window.__omdcDesktop === 'string'
@@ -40,7 +61,7 @@ export async function api<T>(
   });
   const data = await response.json();
   if (!response.ok)
-    throw new Failure(response.status, data.message || '요청을 처리하지 못했습니다.');
+    throw new Failure(response.status, data.message || tr('desk.couldntProcessTheRequest'), data);
   return data;
 }
 
@@ -222,6 +243,7 @@ export interface Pending {
   path: string;
   body: Payload;
   key: string;
+  language?: { display: 'ko' | 'en'; ai: import('./i18n.ts').AIResponse };
 }
 const pendingName = 'office.pending.v1';
 const demoPendingName = 'office.pending.demo.v1';
@@ -256,10 +278,15 @@ export function restorePending(execution: Execution): Pending | null {
 }
 
 export async function execute<T = Result>(command: Pending): Promise<T> {
-  const replay = storedPending()?.key === command.key;
-  sessionStorage.setItem(pendingName, JSON.stringify(command));
+  const saved = storedPending();
+  const replay = saved?.key === command.key;
+  const language = replay
+    ? (saved.language ?? { display: 'ko' as const, ai: 'display' as const })
+    : requestLanguage();
+  const request = { ...command, language };
+  sessionStorage.setItem(pendingName, JSON.stringify(request));
   try {
-    const result = await api<T>(command.path, command);
+    const result = await api<T>(command.path, request);
     sessionStorage.removeItem(pendingName);
     return result;
   } catch (err) {
@@ -274,4 +301,8 @@ export async function execute<T = Result>(command: Pending): Promise<T> {
   }
 }
 export const explain = (err: unknown) =>
-  err instanceof Failure ? err.message : '서버 연결을 확인하고 다시 시도해 주세요.';
+  err instanceof Failure
+    ? err.code?.startsWith('HTTP_4') && err.diagnostic && err.diagnostic !== err.message
+      ? err.message + ' · ' + err.diagnostic
+      : err.message
+    : tr('desk.checkTheServerConnectionAndTryAgain');

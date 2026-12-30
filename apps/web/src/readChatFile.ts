@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import {
   chatDocumentExtensions,
   chatFileExtension,
@@ -19,7 +20,7 @@ async function readPlainText(file: File) {
   try {
     return new TextDecoder(encoding, { fatal: true }).decode(bytes);
   } catch {
-    throw new Error('텍스트를 UTF-8 또는 BOM이 있는 UTF-16으로 저장한 뒤 다시 첨부하세요.');
+    throw new Error(tr('chat.saveAsUtf8OrUtf16With'));
   }
 }
 
@@ -27,12 +28,12 @@ export async function readChatFile(file: File, signal?: AbortSignal): Promise<Ch
   signal?.throwIfAborted();
   const extension = chatFileExtension(file.name);
   const document = chatDocumentExtensions.includes(extension);
-  if (!file.size) throw new Error('빈 파일은 첨부할 수 없습니다.');
+  if (!file.size) throw new Error(tr('chat.emptyFilesCantBeAttached'));
   if (file.size > (document ? 10 * 1024 * 1024 : 120 * 1024))
     throw new Error(
       document
-        ? '문서는 파일당 10 MiB까지 첨부할 수 있습니다.'
-        : '텍스트 파일은 파일당 120 KiB까지 첨부할 수 있습니다.',
+        ? tr('chat.documentsMustBe10MibOrSmaller')
+        : tr('chat.textFilesMustBe120KibOrSmaller'),
     );
   const text =
     extension === '.pdf'

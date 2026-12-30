@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { inboxId, type CatalogItem } from '../../../packages/contracts/ai.ts';
 import { matchesTool } from './catalogModel.ts';
 
@@ -15,15 +16,21 @@ export type GlobalCatalogInfo = {
 function serverState(item: CatalogItem, disabled: boolean) {
   const internal = item.id === inboxId;
   const unavailable = { canGrant: false, canVerify: false };
-  if (disabled || (internal && item.enabled !== true)) return { ...unavailable, status: '비활성' };
-  if (internal) return { canGrant: true, canVerify: false, status: '내장' };
-  if (!item.managed) return { ...unavailable, status: 'PC 설정만' };
-  if (!item.endpoint) return { ...unavailable, status: '등록만 지원' };
+  if (disabled || (internal && item.enabled !== true))
+    return { ...unavailable, status: t('tools.disabled') };
+  if (internal)
+    return { canGrant: true, canVerify: false, status: t('tools.globalCatalogModelBuiltIn') };
+  if (!item.managed) return { ...unavailable, status: t('tools.pcSettingsOnly') };
+  if (!item.endpoint) return { ...unavailable, status: t('tools.registrationOnly') };
   const canGrant = !!item.verified?.tools.length;
   return {
     canGrant,
     canVerify: true,
-    status: !item.verified ? '연결 확인 필요' : canGrant ? '확인됨' : '도구 없음',
+    status: !item.verified
+      ? t('tools.catalogModelCheckConnection')
+      : canGrant
+        ? t('tools.globalCatalogModelVerified')
+        : t('tools.noTools'),
   };
 }
 
@@ -59,14 +66,14 @@ export function globalCatalogInfo(items: CatalogItem[], allow: string[]) {
         children.some((child) => child.kind === 'mcp' && toolOwners.has(child.id));
       const status =
         item.enabled === false
-          ? '비활성'
+          ? t('tools.disabled')
           : allowedCount
-            ? allowedCount + ' / ' + total + '개 허용'
+            ? t('tools.globalCatalogModelAllowed', { allowed: allowedCount, total })
             : active
-              ? '이전 허용'
+              ? t('tools.previouslyAllowed')
               : total
-                ? '미허용'
-                : '설정 항목 없음';
+                ? t('tools.notAllowed')
+                : t('tools.noSettings');
       info.set(item.id, {
         children,
         allowedCount,

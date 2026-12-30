@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 // People keep the same initials and colour in the inbox, chat and reports.
 const roleHues: Record<string, number> = {
   lead: 248,
@@ -28,7 +29,10 @@ export function Avatar({
     role && Object.hasOwn(roleHues, role)
       ? roleHues[role]
       : Array.from(name).reduce((v, c) => (v * 31 + c.codePointAt(0)!) % 360, 0);
-  const initial = Array.from(name.trim())[0]?.toUpperCase() || '·';
+  const words = name.trim().split(/\s+/);
+  const first = Array.from(words[0])[0]?.toUpperCase() || '·';
+  const last = words.length > 1 ? Array.from(words.at(-1)!)[0]?.toUpperCase() : '';
+  const pair = size >= 24 && /^[A-Z]{2}$/.test(first + last);
   return (
     <span
       className="staff-avatar"
@@ -37,12 +41,12 @@ export function Avatar({
       style={{
         width: size,
         height: size,
-        fontSize: Math.max(11, Math.round(size * 0.43)),
+        fontSize: Math.max(pair ? 10 : 11, Math.round(size * (pair ? 0.36 : 0.43))),
         color: 'light-dark(hsl(' + hue + ' 53% 32%),hsl(' + hue + ' 70% 85%))',
         backgroundColor: 'light-dark(hsl(' + hue + ' 63% 92%),hsl(' + hue + ' 28% 25%))',
       }}
     >
-      {initial}
+      {pair ? first + last : first}
     </span>
   );
 }
@@ -59,7 +63,12 @@ export function People({
   if (!members?.length) return null;
   const names = members.map((m) => m.name + ' · ' + m.position).join(', ');
   return (
-    <span className="staff-group" role="img" aria-label={'참여 직원 ' + names} title={names}>
+    <span
+      className="staff-group"
+      role="img"
+      aria-label={tr('desk.teamMembers') + names}
+      title={names}
+    >
       {members.slice(0, max).map((m) => (
         <Avatar key={m.role} {...m} size={size} title={names} />
       ))}

@@ -92,6 +92,8 @@ fn project_color(body: &Value) -> Result<&str> {
 
 // Roles are stable across projects. Employee IDs and editable profiles are not shared.
 pub fn initialize(db: &Connection, id: &str, types: &[&str], parent: Option<&str>) -> Result<()> {
+    // No translations during the legacy v0 migration or on subsequent reads.
+    let english = parent.is_some() && crate::locale::current().language == "en";
     let team = crate::CONTRACT["defaultTeam"]
         .as_object()
         .expect("generated team profiles");
@@ -99,6 +101,12 @@ pub fn initialize(db: &Connection, id: &str, types: &[&str], parent: Option<&str
         db.prepare("INSERT INTO members(id,projectId,role,profile) VALUES(?,?,?,?)")?;
     for (role, defaults) in team {
         let mut profile = defaults.clone();
+        if parent.is_none() {
+            // An older task without a recorded roster used the historical aliases.
+            profile["name"] = crate::CONTRACT["legacyTeamNames"][role].clone();
+        } else if english {
+            crate::locale::localize_defaults(&mut profile);
+        }
         profile["instructions"] = "".into();
         profile["skills"] = json!([]);
         profile["active"] = true.into();
@@ -106,6 +114,10 @@ pub fn initialize(db: &Connection, id: &str, types: &[&str], parent: Option<&str
     }
     let mut board = db.prepare(if let Some(parent) = parent {
         db.execute(include_str!("../../../packages/contracts/default-domain.sql"), [parent, id])?;
+        if english {
+            db.execute("UPDATE domains SET name=? WHERE id=? AND projectId=?",
+               params![crate::locale::english("기본"),parent,id])?;
+        }
         "INSERT INTO boards(id,projectId,name,position,icon,workflow,collaboration,domainId) VALUES(?,?,?,?,?,?,?,?)"
     } else {
         // The legacy v0 -> v2 step precedes domains. v4 assigns these channels.
@@ -113,7 +125,10 @@ pub fn initialize(db: &Connection, id: &str, types: &[&str], parent: Option<&str
     })?;
     let count = board.parameter_count();
     for (index, &flow) in types.iter().enumerate() {
-        let preset = &presets()[flow];
+        let mut preset = presets()[flow].clone();
+        if english {
+            crate::locale::localize_defaults(&mut preset);
+        }
         board.execute(
             &params![
                 uuid(),
@@ -262,9 +277,15 @@ pub fn snapshot(
         &input["workflow"]
     })?;
     let collaboration = if board["workflow"] == flow {
-        &board["collaboration"]
+        // A saved collaboration description may have been edited. Keep it
+        // intact even if it looks exactly like a built-in label.
+        board["collaboration"].clone()
     } else {
-        &presets()[flow]["collaboration"]
+        let mut fallback = presets()[flow]["collaboration"].clone();
+        if crate::locale::current().language == "en" {
+            crate::locale::localize_defaults(&mut fallback);
+        }
+        fallback
     };
     let mut active = members(db, Some(project_id))?;
     active.retain(|member| member["active"] == true);

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useState, type DragEvent, type KeyboardEvent } from 'react';
 import { Menu, MenuItem } from '@mui/material';
 import {
@@ -85,13 +86,21 @@ function Activity({ running, unreadReports }: { running: number; unreadReports: 
   return (
     <>
       {!!running && (
-        <em className="project-running" aria-label={'진행 중 ' + running} title="진행 중">
+        <em
+          className="project-running"
+          aria-label={tr('projects.inProgress') + running}
+          title={tr('projects.inProgress2')}
+        >
           <CircleDashed size={12} />
           {running}
         </em>
       )}
       {!!unreadReports && (
-        <span className="badge" aria-label={'새 보고 ' + unreadReports} title="읽지 않은 보고">
+        <span
+          className="badge"
+          aria-label={tr('projects.newReports') + unreadReports}
+          title={tr('projects.unreadReports')}
+        >
           {unreadReports}
         </span>
       )}
@@ -211,10 +220,10 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
     if (p.archived) return null;
     const add = item.type === 'project';
     const label = add
-      ? '도메인 또는 채널 추가'
+      ? tr('projects.addDomainOrChannel')
       : item.type === 'domain'
-        ? '도메인 메뉴'
-        : '채널 메뉴';
+        ? tr('projects.domainMenu')
+        : tr('projects.channelMenu');
     return (
       <button
         className={add ? 'tree-add-channel' : 'tree-more'}
@@ -254,9 +263,9 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
         {favorite ? (
           <button
             className="channel-star"
-            title="즐겨찾기 해제"
+            title={tr('projects.removeFromFavorites')}
             aria-pressed="true"
-            aria-label={name + ' 즐겨찾기 해제'}
+            aria-label={name + tr('projects.removeFromFavorites2')}
             onClick={() => (isDomain ? domains : channels).toggle(item.id, false)}
           >
             <Star size={14} fill="currentColor" />
@@ -287,7 +296,9 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
                 <button
                   className="tree-expand"
                   aria-expanded={expanded}
-                  aria-label={domain.name + (expanded ? ' 접기' : ' 펼치기')}
+                  aria-label={
+                    domain.name + (expanded ? tr('projects.collapse') : tr('projects.expand'))
+                  }
                   onClick={() => expand(key, !expanded)}
                 >
                   {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -315,8 +326,8 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
                 {!p.archived && (
                   <button
                     className="tree-add-channel"
-                    aria-label={domain.name + ' 채널 추가'}
-                    title="채널 추가"
+                    aria-label={domain.name + tr('projects.addChannel')}
+                    title={tr('desk.addChannel')}
                     onClick={() => manage(p, 'new:' + domain.id)}
                   >
                     <Plus size={15} />
@@ -330,7 +341,7 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
                   {!boards.length && !p.archived && (
                     <button className="empty-domain" onClick={() => manage(p, 'new:' + domain.id)}>
                       <Plus size={14} />
-                      채널 추가
+                      {tr('desk.addChannel')}
                     </button>
                   )}
                 </div>
@@ -360,15 +371,15 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
       {selected.type === 'project' && [
         <MenuItem key="domain" onClick={() => manage(project, 'new-domain')}>
           <FolderPlus size={16} />
-          도메인 추가
+          {tr('projects.addDomain')}
         </MenuItem>,
         <MenuItem key="board" divider onClick={() => manage(project, 'new')}>
           <Plus size={16} />
-          채널 추가
+          {tr('desk.addChannel')}
         </MenuItem>,
         <MenuItem key="ai" onClick={() => manage(project, 'suggest-domains')}>
           <Sparkles size={16} />
-          AI로 도메인 구성하기
+          {tr('projects.planDomainsWithAi')}
         </MenuItem>,
       ]}
       {selected.type !== 'project' && (
@@ -380,19 +391,19 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
           }}
         >
           <Star size={16} fill={marked ? 'currentColor' : 'none'} />
-          {marked ? '즐겨찾기 해제' : '즐겨찾기에 추가'}
+          {marked ? tr('projects.removeFromFavorites') : tr('projects.addToFavorites')}
         </MenuItem>
       )}
       {group && (
         <MenuItem onClick={() => manage(project, 'new:' + group.id)}>
           <Plus size={16} />
-          채널 추가
+          {tr('desk.addChannel')}
         </MenuItem>
       )}
       {board && projectDomains(project).some((d) => !d.archived && d.id !== board.domainId) && (
         <MenuItem onClick={() => manage(project, 'move:' + board.id)}>
           <ArrowRightLeft size={16} />
-          채널 이동
+          {tr('projects.moveChannel')}
         </MenuItem>
       )}
       {selected.type !== 'project' &&
@@ -410,20 +421,20 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
               }}
             >
               <Icon size={16} />
-              {step < 0 ? '위로 이동' : '아래로 이동'}
+              {step < 0 ? tr('projects.moveUp') : tr('projects.moveDown')}
             </MenuItem>
           );
         })}
       {board && (
         <MenuItem onClick={() => manage(project, board.id)}>
           <Settings size={16} />
-          채널 설정
+          {tr('projects.channelSettings')}
         </MenuItem>
       )}
       {group && [
         <MenuItem key="settings" onClick={() => manage(project, 'domain:' + group.id)}>
           <Settings size={16} />
-          도메인 설정
+          {tr('projects.domainSettings')}
         </MenuItem>,
         <MenuItem
           key="archive"
@@ -431,7 +442,7 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
           onClick={() => manage(project, 'archive-domain:' + group.id)}
         >
           <Archive size={16} />
-          도메인 보관
+          {tr('projects.archiveDomain')}
         </MenuItem>,
         <MenuItem
           key="delete"
@@ -439,7 +450,7 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
           sx={{ color: 'error.main' }}
         >
           <Trash2 size={16} />
-          도메인 삭제
+          {tr('projects.deleteDomain')}
         </MenuItem>,
       ]}
     </Menu>

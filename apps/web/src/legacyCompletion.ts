@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useEffect } from 'react';
 import type { PostDetail, Run } from '../../../packages/contracts/index.ts';
 import { api, refresh } from './api.ts';
@@ -70,7 +71,7 @@ export function useLegacyCompletion(enabled: boolean, notify: (message: string) 
         const count = await restoreCompletions(window.localStorage, controller.signal);
         if (!controller.signal.aborted && count) {
           refresh();
-          notify('기존에 완료 표시한 업무 ' + count + '건을 저장했습니다.');
+          notify(tr('desk.restoredTasks', { count }));
         }
       } catch {
         // Storage may be unavailable. The server's completion state still works.

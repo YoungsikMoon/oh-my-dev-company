@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog, DialogContent, Snackbar } from '@mui/material';
@@ -42,7 +43,7 @@ function Problem({ retry, error }: { retry: () => unknown; error: unknown }) {
     <div className="problem" role="alert">
       {explain(error)}{' '}
       <button className="link" onClick={() => retry()}>
-        다시 시도
+        {tr('desk.retry')}
       </button>
     </div>
   );
@@ -68,14 +69,14 @@ function QueryRun({ id, back }: { id: string; back: (postId?: string) => void })
       <>
         <button className="plain" onClick={() => back()}>
           <ArrowLeft size={16} />
-          업무 목록
+          {tr('desk.taskList')}
         </button>
         <Problem error={run.error} retry={run.refetch} />
       </>
     );
-  if (!run.data) return <p className="wait">업무 흐름을 불러오고 있습니다.</p>;
+  if (!run.data) return <p className="wait">{tr('desk.loadingWorkflow')}</p>;
   return (
-    <Suspense fallback={<p className="wait">업무 흐름을 준비하고 있습니다.</p>}>
+    <Suspense fallback={<p className="wait">{tr('desk.preparingWorkflow')}</p>}>
       {run.isError && <Problem error={run.error} retry={run.refetch} />}
       <Flow run={run.data} post={post.data} onBack={() => back(run.data.postId)} />
     </Suspense>
@@ -277,7 +278,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
             <Suspense
               fallback={
                 <p className="wait" role="status">
-                  업무 현황을 불러오고 있습니다.
+                  {tr('desk.loadingDashboard')}
                 </p>
               }
             >
@@ -287,7 +288,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
             <Suspense
               fallback={
                 <p className="wait" role="status">
-                  시작 화면을 준비하고 있습니다.
+                  {tr('desk.preparingWelcomeScreen')}
                 </p>
               }
             >
@@ -302,7 +303,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
               <Suspense
                 fallback={
                   <p className="wait" role="status">
-                    관리 화면을 준비하고 있습니다.
+                    {tr('desk.openingManagement')}
                   </p>
                 }
               >
@@ -342,7 +343,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
               <div className="desk-empty">
                 <Problem error={detail.error} retry={detail.refetch} />
                 <button className="link" onClick={() => go({ project, domain, board })}>
-                  업무 목록으로
+                  {tr('desk.backToTasks')}
                 </button>
               </div>
             ) : post ? (
@@ -386,7 +387,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
               />
             ) : (
               <p className="wait" role="status">
-                업무 대화를 불러오고 있습니다.
+                {tr('desk.loadingConversation')}
               </p>
             )
           ) : (
@@ -394,14 +395,14 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
               <MessagesSquare size={30} />
               <h2>
                 {list.isPending
-                  ? '업무 목록을 확인하고 있습니다.'
+                  ? tr('desk.checkingTasks')
                   : list.data?.total
-                    ? '확인할 업무를 선택하세요.'
-                    : '열려 있는 업무가 없습니다.'}
+                    ? tr('desk.selectATaskToReview')
+                    : tr('desk.noOpenTasks')}
               </h2>
               {available ? (
                 <button className="link" onClick={compose} disabled={blocked}>
-                  새 업무 지시
+                  {tr('desk.newTask')}
                 </button>
               ) : area &&
                 !area.archived &&
@@ -412,12 +413,12 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
                   onClick={() => manage.openEditor('new:' + area.id)}
                   disabled={blocked}
                 >
-                  채널 추가
+                  {tr('desk.addChannel')}
                 </button>
               ) : (
                 !choices.length && (
                   <button className="link" onClick={() => setAdding(true)} disabled={blocked}>
-                    프로젝트 추가
+                    {tr('desk.addProject')}
                   </button>
                 )
               )}
@@ -430,7 +431,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
         <Suspense
           fallback={
             <LoadingDialog
-              message="프로젝트 추가 화면을 준비하고 있습니다."
+              message={tr('desk.preparingProjectSetup')}
               close={() => setAdding(false)}
             />
           }
@@ -442,7 +443,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
       {writing && form && (
         <Suspense
           fallback={
-            <LoadingDialog message="새 업무 지시를 준비하고 있습니다." close={drafts.closeTask} />
+            <LoadingDialog message={tr('desk.preparingNewTask')} close={drafts.closeTask} />
           }
         >
           <NewTask
@@ -463,7 +464,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
         <Suspense
           fallback={
             <LoadingDialog
-              message="전역 설정을 불러오고 있습니다."
+              message={tr('desk.loadingSettings')}
               close={() => setGlobalOpen(undefined)}
             />
           }

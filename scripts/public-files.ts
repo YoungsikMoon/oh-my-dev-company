@@ -25,6 +25,13 @@ const rootFiles = new Set([
 // Reject unknown file types instead of silently dropping new source files.
 export function publicPath(path: string) {
   if (rootFiles.has(path)) return true;
+  // Only bundled UI catalogs. No arbitrary JSON imports or user dictionaries.
+  if (
+    /^apps\/web\/src\/locales\/(?:ko|en)\/(?:common|desk|projects|tasks|chat|workflow|delivery|tools)\.json$/.test(
+      path,
+    )
+  )
+    return true;
   if (
     [
       'skills/omdc/SKILL.md',

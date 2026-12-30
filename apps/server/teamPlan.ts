@@ -1,3 +1,4 @@
+import { runText as tr } from './responseLanguage.ts';
 import type { FlowRoute, Member, Role } from '../../packages/contracts/index.ts';
 import { analysisOutput, cleanMessage } from './analysisPolicy.ts';
 import { sensitive } from './inventory-files.ts';
@@ -134,14 +135,35 @@ function validateFiles(
   let additions = 0;
   for (const { role, files, readFiles } of jobs) {
     if (!Array.isArray(files) || files.length > paths.length + 4)
-      throw new FileAssignmentError(role, '수정 파일 목록과 개수를 확인하세요.');
+      throw new FileAssignmentError(
+        role,
+        tr('수정 파일 목록과 개수를 확인하세요.', 'Check the list and number of files to edit.'),
+      );
     if (files.length && (!folders || (role !== 'dev' && role !== 'front')))
-      throw new FileAssignmentError(role, '읽기 전용 담당자에게 수정을 맡길 수 없습니다.');
+      throw new FileAssignmentError(
+        role,
+        tr(
+          '읽기 전용 담당자에게 수정을 맡길 수 없습니다.',
+          'Read-only contributors cannot edit files.',
+        ),
+      );
     if (folders && role === primary && !files.length)
-      throw new FileAssignmentError(role, '개발 주 담당자에게 수정할 파일이 필요합니다.');
+      throw new FileAssignmentError(
+        role,
+        tr(
+          '개발 주 담당자에게 수정할 파일이 필요합니다.',
+          'Assign an edit target to the primary developer.',
+        ),
+      );
     for (const file of files) {
       if (typeof file !== 'string')
-        throw new FileAssignmentError(role, '허용 범위 밖의 파일은 배정할 수 없습니다.');
+        throw new FileAssignmentError(
+          role,
+          tr(
+            '허용 범위 밖의 파일은 배정할 수 없습니다.',
+            'Only files within the allowed scope can be assigned.',
+          ),
+        );
       const name = key(file);
       if (!paths.includes(file)) {
         // Mirror the workspace's collision check before spending a worker turn.
@@ -149,23 +171,50 @@ function validateFiles(
         if (shared.has(name))
           throw new FileAssignmentError(
             role,
-            '기존 파일 경로는 대소문자와 문자 표기를 포함해 sourceFiles와 동일하게 지정하세요.',
+            tr(
+              '기존 파일 경로는 대소문자와 문자 표기를 포함해 sourceFiles와 동일하게 지정하세요.',
+              'Match existing paths to sourceFiles exactly, including case and Unicode representation.',
+            ),
           );
         if (!permittedAddition(file, paths, folders ?? [], fileOperations) || ++additions > 4)
-          throw new FileAssignmentError(role, '허용 범위 밖의 파일은 배정할 수 없습니다.');
+          throw new FileAssignmentError(
+            role,
+            tr(
+              '허용 범위 밖의 파일은 배정할 수 없습니다.',
+              'Only files within the allowed scope can be assigned.',
+            ),
+          );
       }
       if (owners.has(name))
-        throw new FileAssignmentError(role, '같은 파일의 수정은 한 명에게만 배정하세요.');
+        throw new FileAssignmentError(
+          role,
+          tr('같은 파일의 수정은 한 명에게만 배정하세요.', 'Assign only one editor per file.'),
+        );
       owners.add(name);
     }
     if (!Array.isArray(readFiles) || readFiles.some((path) => !paths.includes(path)))
-      throw new FileAssignmentError(role, '검토 자료는 공유한 기존 파일 안에서만 선택하세요.');
+      throw new FileAssignmentError(
+        role,
+        tr(
+          '검토 자료는 공유한 기존 파일 안에서만 선택하세요.',
+          'Use only existing shared files for review.',
+        ),
+      );
     if (new Set(readFiles).size !== readFiles.length)
-      throw new FileAssignmentError(role, '한 담당자의 검토 자료에 같은 파일을 중복 지정했습니다.');
+      throw new FileAssignmentError(
+        role,
+        tr(
+          '한 담당자의 검토 자료에 같은 파일을 중복 지정했습니다.',
+          'The same review file was listed twice for one contributor.',
+        ),
+      );
     if (paths.length && !readFiles.length && !files.some((file) => paths.includes(file)))
       throw new FileAssignmentError(
         role,
-        '검토 자료가 비어 있습니다. 공유된 기존 파일을 지정하세요.',
+        tr(
+          '검토 자료가 비어 있습니다. 공유된 기존 파일을 지정하세요.',
+          'No review material was selected. Specify an existing shared file.',
+        ),
       );
   }
 }

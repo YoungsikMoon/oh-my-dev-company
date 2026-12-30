@@ -6,6 +6,7 @@ fn main() {
         "../../packages/contracts/index.ts",
         "../../packages/contracts/team.ts",
         "../server/workflow.ts",
+        "../server/english.ts",
         "../server/scenario.ts",
         "../../examples/order-flow.json",
     ] {
@@ -13,7 +14,7 @@ fn main() {
     }
     let output = Command::new("node").args([
         "--experimental-strip-types", "--input-type=module", "--eval",
-        "import {defaultTeam} from '../../packages/contracts/team.ts'; import {templates} from '../server/workflow.ts'; import {presets,workflows} from '../../packages/contracts/index.ts'; process.stdout.write(JSON.stringify({templates,presets,workflows,defaultTeam}))"
+        "import {defaultTeam,legacyTeamNames} from '../../packages/contracts/team.ts'; import {templates} from '../server/workflow.ts'; import {presets,workflows} from '../../packages/contracts/index.ts'; import {english} from '../server/english.ts'; process.stdout.write(JSON.stringify({templates,presets,workflows,defaultTeam,legacyTeamNames,english}))"
     ]).output().expect("Node 24 is required when compiling");
     assert!(
         output.status.success(),

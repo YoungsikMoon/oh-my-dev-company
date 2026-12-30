@@ -4,10 +4,13 @@ import type { DatabaseSync } from 'node:sqlite';
 import {
   presets,
   type Member,
+  type Role,
   type Workflow,
   type RunSettings,
 } from '../../packages/contracts/index.ts';
-import { defaultTeam } from '../../packages/contracts/team.ts';
+import { defaultTeam, legacyTeamNames } from '../../packages/contracts/team.ts';
+import { builtIn } from './localDefaults.ts';
+import { displayLanguage } from './responseLanguage.ts';
 
 export function initializeWorkspace(
   db: DatabaseSync,
@@ -16,6 +19,7 @@ export function initializeWorkspace(
   legacy = false,
 ) {
   const member = db.prepare('INSERT INTO members(id,projectId,role,profile) VALUES(?,?,?,?)');
+  const useEnglish = !legacy && displayLanguage() === 'en';
   for (const [role, profile] of Object.entries(defaultTeam)) {
     member.run(
       randomUUID(),
@@ -23,6 +27,10 @@ export function initializeWorkspace(
       role,
       JSON.stringify({
         ...profile,
+        name: legacy ? legacyTeamNames[role as Role] : builtIn(profile.name, useEnglish),
+        position: builtIn(profile.position, useEnglish),
+        specialty: builtIn(profile.specialty, useEnglish),
+        responsibility: builtIn(profile.responsibility, useEnglish),
         instructions: '',
         skills: [],
         active: true,
@@ -35,6 +43,12 @@ export function initializeWorkspace(
     db.prepare(
       readFileSync(new URL('../../packages/contracts/default-domain.sql', import.meta.url), 'utf8'),
     ).run(parent[0], id);
+  if (useEnglish)
+    db.prepare('UPDATE domains SET name=? WHERE id=? AND projectId=?').run(
+      builtIn('기본'),
+      parent[0],
+      id,
+    );
   const add = db.prepare(
     legacy
       ? 'INSERT INTO boards(id,projectId,name,position,icon,workflow,collaboration) VALUES(?,?,?,?,?,?,?)'
@@ -42,7 +56,16 @@ export function initializeWorkspace(
   );
   workflows.forEach((flow, i) => {
     const p = presets[flow];
-    add.run(randomUUID(), id, p.name, i, p.icon, flow, p.collaboration, ...parent);
+    add.run(
+      randomUUID(),
+      id,
+      builtIn(p.name, useEnglish),
+      i,
+      p.icon,
+      flow,
+      builtIn(p.collaboration, useEnglish),
+      ...parent,
+    );
   });
 }
 export function roster(db: DatabaseSync, id?: string): Member[] {

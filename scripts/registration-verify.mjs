@@ -46,7 +46,7 @@ async function register({ url, send, click, field, fill, evaluate, wait, size, k
   await click('.aw-sample button');
   await evaluate(() => document.querySelector('.aw-sample button').click());
   assert.deepEqual(await evaluate(() => window.launches), [
-    ['/board?example=demo', '_blank', 'noopener,noreferrer'],
+    ['/board?example=demo&language=ko', '_blank', 'noopener,noreferrer'],
   ]);
   await wait(() => !document.querySelector('.aw-sample button').disabled);
   assert.deepEqual(store.projects(), []);

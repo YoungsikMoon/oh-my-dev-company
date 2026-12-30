@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useRef, useState, useEffect } from 'react';
 import { type ChatAttachments, sharedAttachments } from './chatAttachments';
 import { useQuery } from '@tanstack/react-query';
@@ -213,8 +214,8 @@ export function useDirector(
       if (outcome === 'invalid' || outcome === 'stale') {
         setError(
           outcome === 'stale'
-            ? '대화가 변경되었습니다. 최신 내용을 확인하고 다시 요청하세요.'
-            : '기술이사 응답을 확인할 수 없습니다.',
+            ? tr('chat.conversationChangedCheckTheLatestMessagesAndTry')
+            : tr('chat.directorReplyUnavailable'),
         );
         return;
       }
@@ -224,11 +225,11 @@ export function useDirector(
   const notice = !live
     ? ''
     : query.isError
-      ? 'AI 설정을 불러오지 못했습니다.'
+      ? tr('tasks.couldntLoadAiSettings')
       : !data
-        ? '대화 설정 확인 중'
+        ? tr('chat.checkingChatSettings')
         : enabled && !ready
-          ? '전역 설정에서 ChatGPT 연결을 확인하세요.'
+          ? tr('chat.checkTheChatgptConnectionInSettings')
           : '';
   return {
     enabled,

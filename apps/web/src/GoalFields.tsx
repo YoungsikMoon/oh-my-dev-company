@@ -1,3 +1,4 @@
+import { counter, t as tr } from './i18n.ts';
 import { useId, useLayoutEffect, useState } from 'react';
 import './taskGoal.css';
 
@@ -20,7 +21,7 @@ export function GoalFields({
   return (
     <>
       <label>
-        목표
+        {tr('workflow.goal')}
         <input
           value={value.objective}
           maxLength={240}
@@ -29,7 +30,7 @@ export function GoalFields({
         />
       </label>
       <label>
-        완료 기준
+        {tr('chat.acceptanceCriteria')}
         <textarea
           value={value.criteria}
           rows={3}
@@ -37,21 +38,20 @@ export function GoalFields({
           required
           aria-invalid={!!issue}
           aria-describedby={id}
-          placeholder={
-            '예시\n목록으로 돌아오면 검색어가 유지된다.\n새로고침 후에도 같은 페이지가 열린다.'
-          }
+          placeholder={tr('workflow.keepTheSearchTextWhenReturningToThe')}
           onChange={(e) => change({ criteria: e.target.value })}
         />
       </label>
       <small id={id} role={issue ? 'alert' : undefined}>
-        {issue || '한 줄에 한 가지씩 최대 6개 · 각 180자 이내'}
+        {issue || tr('workflow.upTo6LinesOneCriterionPerLine')}
       </small>
       <label className="goal-budget">
-        추가 실행 한도
+        {tr('workflow.additionalRunLimit')}
         <select value={value.budget} onChange={(e) => change({ budget: Number(e.target.value) })}>
           {[1, 2, 3, 4, 5].map((n) => (
             <option key={n} value={n} disabled={n < minBudget}>
-              {n}회
+              {n}
+              {counter('times')}
             </option>
           ))}
         </select>
@@ -92,11 +92,12 @@ export function GoalConsent({
           onChange={(e) => change(e.target.checked)}
           aria-describedby={id}
         />
-        이번 실행에서 자동 보완 허용
+        {tr('workflow.allowAutomaticRevisionsForThisRun')}
       </label>
       <small id={id}>
-        기준이 미달하면 추가 지시 없이 최대 {repairs}회 보완합니다. 최초 작업과 보완을 합쳐 Codex
-        최대 {turns}회 · 30분 이내입니다. 계정 사용량이 발생하며 원본 반영은 별도 승인합니다.
+        {tr('workflow.ifCriteriaArentMetAllowUpTo')} {repairs}
+        {tr('workflow.revisionsWithoutFurtherInstructionsTotalCodexCallsIncluding')} {turns}
+        {tr('workflow.within30MinutesUsageAppliesApplyingChangesRequires')}
       </small>
     </div>
   );

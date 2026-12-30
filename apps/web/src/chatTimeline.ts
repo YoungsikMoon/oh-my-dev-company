@@ -1,3 +1,5 @@
+import { t as tr } from './i18n.ts';
+import { activityLabel } from './activityLabel.ts';
 import type { Comment, PostDetail, Run } from '../../../packages/contracts/index.ts';
 import { projectFlow, type TaskView } from './graphLayout.ts';
 
@@ -78,7 +80,7 @@ function milestones(run: Run): ChatItem[] {
     if (e.kind === 'integration.finished' && e.activity) {
       const task = tasks.get(e.activity.node);
       if (task?.role === 'system')
-        add(e.activity.state, { task, state: e.changes?.[task.id], seq: e.seq });
+        add(activityLabel(e.activity.state), { task, state: e.changes?.[task.id], seq: e.seq });
     }
     if (e.kind !== 'attempt.finished' || !e.finish) continue;
     const node = attempts.get(e.finish);
@@ -132,7 +134,7 @@ export function timeline(post: PostDetail, runs: Run[]) {
         key: 'apply-' + c.id,
         kind: 'applied',
         createdAt: c.appliedAt,
-        body: '승인 및 원본 반영 완료',
+        body: tr('chat.approvedAndAppliedLocally'),
       });
   }
   append(post.runId);
@@ -170,13 +172,20 @@ export function canFollow(post: PostDetail, report: Comment, version: number) {
 
 export const revisionPrefix = '[보완 요청]\n';
 
+// The prefix is part of the stored instruction format. Only interpret it in
+// that field. A comment containing the same words belongs to its author.
+export function commentPreview(comment: Pick<Comment, 'kind' | 'body'>) {
+  if (comment.kind !== 'instruction' || !comment.body.startsWith(revisionPrefix))
+    return comment.body;
+  return '[' + tr('chat.revisionRequest') + ']\n' + comment.body.slice(revisionPrefix.length);
+}
+
 export function answerText(item: ChatItem, draft: string) {
   if (item.progress?.delivery !== 'question') return draft;
   const excerpt = item.body.split('\n', 1)[0];
   const quote =
     '> ' +
-    item.round +
-    '차 질문 · ' +
+    tr('chat.runQuestion', { round: item.round }) +
     excerpt.slice(0, 120) +
     (excerpt.length > 120 ? '…' : '') +
     '\n\n';

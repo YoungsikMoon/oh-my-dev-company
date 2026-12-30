@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
 import { ArchiveDialog, DeleteProjectDialog, projectPath } from './ManagementForms';
 import { activeBoards } from './domainView';
@@ -44,11 +45,11 @@ export function WorkspaceConfirmations({
           stale={!archiveTarget || archiveTarget.version !== archiving.version}
           blockedReason={
             !online
-              ? '서버에 연결된 후 다시 시도해 주세요.'
+              ? tr('desk.reconnectToTheServerAndTryAgain')
               : pending
-                ? '이전 요청의 결과부터 확인해 주세요.'
+                ? tr('desk.checkThePreviousRequestFirst')
                 : archiveTarget && !archiving.archived && archiveTarget.running > 0
-                  ? '진행 중인 업무가 모두 종료된 후 보관할 수 있습니다.'
+                  ? tr('projects.waitForAllTasksToFinishBeforeArchiving')
                   : undefined
           }
           submit={() =>
@@ -99,19 +100,19 @@ export function WorkspaceConfirmations({
         />
       )}
       <Dialog open={!!stop} onClose={() => setStop('')} aria-labelledby="stop-title">
-        <DialogTitle id="stop-title">이 회차를 중단할까요?</DialogTitle>
+        <DialogTitle id="stop-title">{tr('desk.stopThisRun')}</DialogTitle>
         <DialogContent>
-          현재까지의 진행 기록과 중단 보고가 남습니다.
+          {tr('desk.progressSoFarAndAStopReportWill')}
           <div className="actions">
             <button className="outline" onClick={() => setStop('')}>
-              계속 진행
+              {tr('desk.continue')}
             </button>
             <button
               className="primary"
               disabled={blocked}
               onClick={() => send('/runs/' + stop + '/cancel', {})}
             >
-              작업 중단
+              {tr('desk.stopWork')}
             </button>
           </div>
         </DialogContent>

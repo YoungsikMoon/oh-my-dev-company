@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import type { McpTool } from '../../../packages/contracts/ai.ts';
 
 export function ToolInputs({
@@ -17,12 +18,12 @@ export function ToolInputs({
         return (
           <label key={field.name}>
             {field.name}
-            {field.required ? ' · 필수' : ''}
+            {field.required ? t('tools.required') : ''}
             {field.type === 'boolean' ? (
               <select value={value} onChange={(e) => set(e.target.value)}>
-                <option value="">선택 안 함</option>
-                <option value="true">예</option>
-                <option value="false">아니요</option>
+                <option value="">{t('tools.notSelected')}</option>
+                <option value="true">{t('tools.yes')}</option>
+                <option value="false">{t('tools.no')}</option>
               </select>
             ) : (
               <input
@@ -37,10 +38,7 @@ export function ToolInputs({
           </label>
         );
       })}
-      <small>
-        직원이 업무를 맡을 때마다 이 값으로 외부 서버를 조회하고 결과를 Codex에 보냅니다. 인증
-        정보와 개인정보는 입력하지 마세요.
-      </small>
+      <small>{t('tools.eachAssignmentSendsThisValueToThe')}</small>
     </div>
   );
 }

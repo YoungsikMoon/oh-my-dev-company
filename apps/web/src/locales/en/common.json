@@ -1,0 +1,18 @@
+{
+  "language": "Language",
+  "chooseLanguage": "Choose your language",
+  "changeLanguageLater": "You can change this later in Settings.",
+  "interfaceLanguage": "Display language",
+  "aiLanguage": "AI response language",
+  "automatic": "Use system language",
+  "same": "Match display language",
+  "detect": "Match the request",
+  "appTitle": "Oh My Dev Company · Dashboard",
+  "immediate": "The interface updates immediately. Existing messages and reports stay in their original language.",
+  "aiHelp": "Applies to new messages and future runs. A language specified for the deliverable takes priority.",
+  "storageError": "Couldn’t save on this device. Changes apply to this window only.",
+  "systemHelp": "If the system language is unsupported, the app uses English.",
+  "detectHelp": "Short or ambiguous requests use the display language.",
+  "fileCount_other": "{{count}} files",
+  "fileCount_one": "{{count}} file"
+}

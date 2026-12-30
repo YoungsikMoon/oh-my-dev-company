@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useState } from 'react';
 import type { Comment, Project } from '../../../packages/contracts/index.ts';
 import { type Draft, type Composer } from './Conversation';
@@ -90,7 +91,7 @@ export function useWorkspaceDrafts(workspace: Workspace, notify: (message: strin
     if (!post || !answer.director || answer.postId !== post.id) return;
     const initial = newDiscussion(choices, post.projectId);
     if (initial.projectId !== post.projectId || !initial.discussion) {
-      notify('새 업무를 의논할 프로젝트와 채널을 확인해 주세요.');
+      notify(tr('desk.checkTheProjectAndChannelForThisDiscussion'));
       return;
     }
     // Keep this draft apart from unrelated drafts and leave the

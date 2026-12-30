@@ -124,6 +124,7 @@ fn verify(source: &Connection, path: &Path) -> Result<()> {
         "sqlite_sequence",
         "sqlite_schema",
         "ai_global",
+        "locale_origin",
         "ai_profiles",
         "ai_tool_contents",
         "chat_images",
@@ -320,17 +321,23 @@ fn open_with_defaults(path: &Path, examples: bool, seed: bool) -> Result<Connect
         _ => return Err(Error::new(500, UNSUPPORTED)),
     }
     tx.execute_batch(SCHEMA)?;
+    // Record the upgrade decision once, before example creation. Reopening a
+    // new profile with its first project must not classify it as a v1.0 user.
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS locale_origin (
+        id INTEGER PRIMARY KEY CHECK(id=1), legacy INTEGER NOT NULL CHECK(legacy IN (0,1))
+    ) STRICT;",
+    )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO locale_origin(id,legacy)
+        SELECT 1, ? AND (EXISTS(SELECT 1 FROM projects) OR EXISTS(SELECT 1 FROM ai_global))",
+        [!fresh],
+    )?;
     tx.execute_batch(include_str!("agent/schema.sql"))?;
     tx.execute(
         "DELETE FROM chat_images WHERE expiresAt<=?",
         [crate::unix_millis(time::UtcDateTime::now())],
     )?;
-    if fresh && examples {
-        tx.execute_batch(
-            "INSERT INTO projects(id,name) VALUES
-            ('p-demo','주문 관리'), ('p-attendance','근태 관리'), ('p-tools','사내 도구')",
-        )?;
-    }
     if version == 0 {
         migrate(&tx)?;
     }
@@ -360,6 +367,9 @@ fn open_with_defaults(path: &Path, examples: bool, seed: bool) -> Result<Connect
     ))?;
     tx.execute_batch(include_str!("../../../packages/contracts/drafts.sql"))?;
     tx.execute_batch(include_str!("../../../packages/contracts/team-usage.sql"))?;
+    if fresh && examples {
+        seed_projects(&tx)?;
+    }
     if seed && fresh {
         commands::seed(&tx)?;
     }
@@ -368,10 +378,73 @@ fn open_with_defaults(path: &Path, examples: bool, seed: bool) -> Result<Connect
     Ok(db)
 }
 
+pub fn legacy_profile(db: &Connection) -> Result<bool> {
+    Ok(
+        db.query_row("SELECT legacy FROM locale_origin WHERE id=1", [], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
+// Only called on a fresh, process-owned demo directory. No user rows are
+// translated, replaced, or re-seeded when a different language is selected.
+pub fn seed_demo(db: &mut Connection) -> Result<()> {
+    let tx = db.transaction()?;
+    // A disconnected first request may have completed its database job.
+    if tx.prepare("SELECT 1 FROM projects")?.exists([])? {
+        return Ok(());
+    }
+    seed_projects(&tx)?;
+    commands::seed(&tx)?;
+    crate::agent::prepare_demo(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+// Populate fresh examples only after schema migration. Historical v0 tasks
+// keep their original fallback names when their roster snapshot is created.
+fn seed_projects(tx: &Connection) -> Result<()> {
+    let types = presets()
+        .as_object()
+        .ok_or_else(Error::internal)?
+        .keys()
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    for (id, name, color) in [
+        ("p-demo", "주문 관리", "#4f46e5"),
+        ("p-attendance", "근태 관리", "#008674"),
+        ("p-tools", "사내 도구", "#bf6312"),
+    ] {
+        tx.execute(
+            "INSERT INTO projects(id,name,color) VALUES(?,?,?)",
+            params![id, crate::locale::current().seed(name), color],
+        )?;
+        projects::initialize(tx, id, &types, Some(&uuid()))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::queries;
+
+    #[test]
+    fn profile_origin_survives_new_projects_and_legacy_upgrades() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("office.sqlite");
+        let db = open_personal(&path)?;
+        assert!(!legacy_profile(&db)?);
+        db.execute("INSERT INTO ai_global(id,data) VALUES(1,'{}')", [])?;
+        drop(db);
+        let db = open_personal(&path)?;
+        assert!(!legacy_profile(&db)?);
+        db.execute_batch("DROP TABLE locale_origin")?;
+        drop(db);
+        let db = open_personal(&path)?;
+        assert!(legacy_profile(&db)?);
+        Ok(())
+    }
 
     fn legacy(path: &Path) -> Result<Connection> {
         let db = Connection::open(path)?;
@@ -405,6 +478,7 @@ mod tests {
         assert_eq!(run["settings"]["workflow"], "analysis");
         assert_eq!(run["settings"]["boardName"], "일반 업무");
         assert_eq!(run["settings"]["members"].as_array().unwrap().len(), 10);
+        assert_eq!(run["settings"]["members"][0]["name"], "한이든");
         assert!(
             upgraded
                 .execute("UPDATE posts SET boardId=NULL", [])

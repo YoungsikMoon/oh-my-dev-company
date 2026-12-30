@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { Fragment } from 'react';
 import { ChevronRight } from 'lucide-react';
 import type { Post, Project } from '../../../packages/contracts/index.ts';
@@ -22,7 +23,7 @@ export function LocationPath({
   heading?: string;
 }) {
   const path: { text: string; view: View }[] = [];
-  if (!compact) path.push({ text: '대표실', view: {} });
+  if (!compact) path.push({ text: tr('projects.dashboard'), view: {} });
   if (project) {
     const parent = { project: project.id };
     const board = project.boards.find((b) => b.id === boardId);
@@ -40,7 +41,7 @@ export function LocationPath({
   return (
     <nav
       className={compact ? 'room-breadcrumb' : 'crumb'}
-      aria-label={compact ? '업무 경로' : '현재 위치'}
+      aria-label={compact ? tr('projects.taskPath') : tr('projects.currentLocation')}
     >
       {path.map(({ text, view }, index) => (
         <Fragment key={index}>

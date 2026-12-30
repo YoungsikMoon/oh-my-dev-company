@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpCircle } from 'lucide-react';
@@ -44,18 +45,20 @@ export function VersionButton({ open }: { open: () => void }) {
       type="button"
       className="app-version"
       onClick={open}
-      title={latest ? '새 버전 v' + latest + ' · 다운로드 안내' : '앱 정보 및 업데이트'}
+      title={
+        latest ? tr('desk.updateV') + latest + tr('desk.downloadInfo') : tr('desk.aboutAndUpdates')
+      }
       aria-label={
-        '앱 정보 및 업데이트 · 현재 버전 v' +
+        tr('desk.aboutAndUpdatesCurrentV') +
         productVersion +
-        (latest ? ' · 새 버전 v' + latest : '')
+        (latest ? tr('desk.newV') + latest : '')
       }
       aria-haspopup="dialog"
     >
       v{productVersion}
       {latest && (
         <span>
-          <ArrowUpCircle size={14} aria-hidden="true" /> 새 버전
+          <ArrowUpCircle size={14} aria-hidden="true" /> {tr('desk.update')}
         </span>
       )}
     </button>

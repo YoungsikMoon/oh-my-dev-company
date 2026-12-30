@@ -1,3 +1,4 @@
+import { counter, t as tr } from './i18n.ts';
 import { useState } from 'react';
 import { Dialog, DialogTitle, DialogContent } from '@mui/material';
 import { ArrowRight, BookOpen, List, FolderPlus, Sparkles } from 'lucide-react';
@@ -19,24 +20,27 @@ function Welcome({ project, show, close, finishSetup }: DomainProps) {
   const simple = project.boards.length === 1 && project.boards[0].workflow === 'general';
   return (
     <Dialog open fullWidth maxWidth="xs" aria-labelledby="dm-welcome" onClose={finishSetup}>
-      <DialogTitle id="dm-welcome">어떻게 시작할까요?</DialogTitle>
+      <DialogTitle id="dm-welcome">{tr('projects.howWouldYouLikeToStart')}</DialogTitle>
       <DialogContent className="dm-welcome">
-        <p>{project.name} 프로젝트를 등록했습니다.</p>
+        <p>
+          {project.name} {tr('projects.projectAdded')}
+        </p>
         <button onClick={() => show('suggest-domains')}>
           <Sparkles />
           <span>
-            AI 추천으로 구성하기<small>공유할 자료를 확인하고 도메인과 채널을 추천받습니다.</small>
+            {tr('projects.getAiSuggestions')}
+            <small>{tr('projects.reviewTheInformationToShareForDomainAnd')}</small>
           </span>
           <ArrowRight />
         </button>
         <button onClick={finishSetup}>
           <List />
           <span>
-            {simple ? '간단하게 시작하기' : '선택한 채널로 시작하기'}
+            {simple ? tr('projects.quickStart') : tr('projects.startWithSelectedChannels')}
             <small>
               {simple
-                ? '기본 도메인의 일반 업무 채널에서 시작합니다.'
-                : '기본 도메인에 만든 채널을 그대로 사용합니다.'}
+                ? tr('projects.startInGeneralInTheDefaultDomain')
+                : tr('projects.keepTheChannelsInTheDefaultDomain')}
             </small>
           </span>
           <ArrowRight />
@@ -44,7 +48,8 @@ function Welcome({ project, show, close, finishSetup }: DomainProps) {
         <button onClick={close}>
           <FolderPlus />
           <span>
-            직접 구성하기<small>도메인을 추가하고 채널을 정리합니다.</small>
+            {tr('projects.setUpManually')}
+            <small>{tr('projects.addDomainsAndOrganizeChannels')}</small>
           </span>
           <ArrowRight />
         </button>
@@ -68,8 +73,8 @@ function EditDomain({
   );
   return (
     <Editor
-      title={domain ? '도메인 설정' : '도메인 추가'}
-      label={domain ? '저장' : '도메인 만들기'}
+      title={domain ? tr('projects.domainSettings') : tr('projects.addDomain')}
+      label={domain ? tr('projects.save') : tr('projects.createDomain')}
       busy={busy}
       close={close}
       disabled={!draft.name.trim() || duplicate}
@@ -83,9 +88,7 @@ function EditDomain({
         })
       }
     >
-      {duplicate && (
-        <small role="alert">이미 사용 중인 이름입니다. 보관된 도메인도 확인해 주세요.</small>
-      )}
+      {duplicate && <small role="alert">{tr('projects.nameTakenCheckArchivedDomainsToo')}</small>}
       <DomainForm
         project={project}
         domain={domain}
@@ -100,9 +103,10 @@ function EditDomain({
           onClick={() => show('memory:' + domain.id)}
         >
           <BookOpen size={16} />
-          업무 지식 관리 · {domain.memories.length}건
+          {tr('projects.manageKnowledge')} {domain.memories.length}
+          {counter('entries')}
           {JSON.stringify(draft) !== JSON.stringify(initialDomain(domain)) ? (
-            <small>설정을 먼저 저장하세요.</small>
+            <small>{tr('projects.saveSettingsFirst')}</small>
           ) : (
             <ArrowRight size={16} />
           )}
@@ -141,8 +145,8 @@ function Relocate({
   const blocked = children.some((b) => b.running);
   return (
     <Editor
-      title={domain ? '도메인 삭제' : '채널 이동'}
-      label={domain ? '도메인 삭제' : '이동'}
+      title={domain ? tr('projects.deleteDomain') : tr('projects.moveChannel')}
+      label={domain ? tr('projects.deleteDomain') : tr('delivery.move')}
       destructive={!!domain}
       close={close}
       busy={busy}
@@ -160,30 +164,33 @@ function Relocate({
     >
       {domain ? (
         <p>
-          <strong>{domain.name}</strong>의 설정과 업무 지식 {domain.memories.length}건을 삭제합니다.
-          하위 채널 {children.length}개와 모든 업무 기록은 유지됩니다.
+          <strong>{domain.name}</strong>
+          {tr('projects.settingsAndKnowledgeEntriesToDelete')} {domain.memories.length}
+          {tr('projects.channelsRetained')} {children.length}
+          {tr('projects.allTaskHistoryWillRemain')}
         </p>
       ) : (
         <p>
-          <strong>{board?.name}</strong> 채널의 업무와 대화, 승인 내역도 함께 이동합니다.
+          <strong>{board?.name}</strong>{' '}
+          {tr('projects.tasksConversationsAndApprovalsMoveWithTheChannel')}
         </p>
       )}
       <p role="alert">
         {domain
           ? children.length
-            ? '이 도메인과 하위 채널의 미전송 지시·댓글·답글 초안은 삭제됩니다. 필요한 글은 먼저 복사하세요.'
-            : '이 도메인의 미전송 지시 초안은 삭제됩니다. 필요한 글은 먼저 복사하세요.'
-          : movedDraftNotice}
+            ? tr('projects.unsentTasksCommentsAndRepliesHereAndIn')
+            : tr('projects.unsentInstructionsInThisDomainWillBeDeleted')
+          : movedDraftNotice()}
       </p>
       {!!children.length && !destinations.length && (
-        <p role="alert">채널을 옮길 다른 도메인을 먼저 추가하거나 복원해 주세요.</p>
+        <p role="alert">{tr('projects.addOrRestoreADestinationDomainFirst')}</p>
       )}
       {!!children.length && !!destinations.length && (
         <label>
-          채널을 옮길 도메인
+          {tr('projects.destinationDomain')}
           <select required value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="" disabled>
-              도메인 선택
+              {tr('projects.selectADomain')}
             </option>
             {destinations.map((d) => (
               <option key={d.id} value={d.id}>
@@ -195,16 +202,18 @@ function Relocate({
       )}
       {duplicate && (
         <p role="alert">
-          이 위치에는 ‘{duplicate.name}’ 채널이 있습니다. 이름을 바꾸거나 다른 위치를 선택하세요.
+          {tr('projects.aChannelNamed')}
+          {duplicate.name}
+          {tr('projects.alreadyExistsHereRenameItOrChooseAnother')}
         </p>
       )}
       {byDomain(project, target)?.share && !duplicate && (
-        <small>선택한 도메인에서 AI 맥락을 공유합니다. 이동한 채널에도 이 설정이 적용됩니다.</small>
+        <small>{tr('projects.theDestinationSharesAiContextThisWillApply')}</small>
       )}
-      {blocked && <p role="alert">진행 중인 업무가 끝난 뒤 이동할 수 있습니다.</p>}
+      {blocked && <p role="alert">{tr('projects.waitForActiveTasksToFinishBeforeMoving')}</p>}
       {domain && (
         <label>
-          삭제하려면 도메인 이름을 입력하세요.
+          {tr('projects.enterTheDomainNameToDeleteIt')}
           <input
             autoComplete="off"
             value={name}
@@ -232,10 +241,10 @@ export default function DomainManager(props: DomainProps) {
   if (domain) {
     if (op === 'remove-domain') return <Relocate {...props} domain={domain} />;
     if (op === 'archive-domain') {
-      const action = domain.archived ? '복원' : '보관';
+      const action = domain.archived ? tr('projects.restore') : tr('projects.archive');
       return (
         <Editor
-          title={'도메인을 ' + action + '할까요?'}
+          title={tr(domain.archived ? 'projects.restoreDomain' : 'projects.archiveDomain')}
           label={action}
           busy={busy}
           stale={v !== project.version}
@@ -252,8 +261,8 @@ export default function DomainManager(props: DomainProps) {
           <p>
             ‘{domain.name}’
             {domain.archived
-              ? '에서 새 업무를 지시할 수 있습니다.'
-              : '의 채널과 업무 기록은 유지됩니다. 복원할 때까지 새 업무를 지시할 수 없습니다.'}
+              ? tr('projects.canAcceptNewTasks')
+              : tr('projects.willKeepItsChannelsAndHistoryRestoreIt')}
           </p>
         </Editor>
       );
@@ -264,9 +273,9 @@ export default function DomainManager(props: DomainProps) {
   }
   return (
     <p role="alert">
-      항목을 찾을 수 없습니다.{' '}
+      {tr('projects.itemNotFound')}{' '}
       <button className="link" onClick={close}>
-        목록으로
+        {tr('projects.backToList')}
       </button>
     </p>
   );

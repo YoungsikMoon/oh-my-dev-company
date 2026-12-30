@@ -1,3 +1,4 @@
+import { counter, t as tr, locale } from './i18n.ts';
 import { ChevronDown } from 'lucide-react';
 import type { ResultData } from './resultData';
 import { type executionMetrics, usageTotals } from './runMetrics';
@@ -5,14 +6,20 @@ import './usageReport.css';
 
 type Attempt = ReturnType<typeof executionMetrics>['rows'][number];
 type Totals = ReturnType<typeof usageTotals>;
-const format = (n?: number) => n?.toLocaleString('ko-KR') ?? '—';
+const format = (n?: number) => n?.toLocaleString(locale()) ?? '—';
 
 function TokenSplit({ totals }: { totals: Totals }) {
   return (
     <span className="usage-split">
-      <span>입력 {format(totals.input)}</span>
-      <span>입력 중 캐시 {format(totals.cached)}</span>
-      <span>출력 {format(totals.output)}</span>
+      <span>
+        {tr('delivery.input')} {format(totals.input)}
+      </span>
+      <span>
+        {tr('delivery.cachedInput')} {format(totals.cached)}
+      </span>
+      <span>
+        {tr('delivery.output')} {format(totals.output)}
+      </span>
     </span>
   );
 }
@@ -24,39 +31,56 @@ function ContextLine({ attempt }: { attempt: Attempt }) {
   const origins =
     by &&
     [
-      by.owner && '대표 ' + by.owner,
-      by.verified && '검증 기록 ' + by.verified,
-      by.inferred && 'AI 추정 ' + by.inferred,
-      by.domain && '도메인 ' + by.domain,
+      by.owner && tr('delivery.owner') + by.owner,
+      by.verified && tr('delivery.verification') + by.verified,
+      by.inferred && tr('delivery.aiEstimate') + by.inferred,
+      by.domain && tr('projects.domains') + by.domain,
     ]
       .filter(Boolean)
       .join(' · ');
   return (
     <span className="usage-split">
       <span>
-        파일 본문 {format(context.sourceCount)}개
-        {context.sourceBytes > 0 && ' (' + format(context.sourceBytes) + '바이트)'}
+        {tr('delivery.fileContents')} {format(context.sourceCount)}
+        {counter('items')}
+        {context.sourceBytes > 0 && ' (' + format(context.sourceBytes) + tr('delivery.bytes')}
       </span>
       <span>
-        기억 전달 {format(context.memoryCount)}건{origins && ' (' + origins + ')'}
+        {tr('delivery.memoriesSent')} {format(context.memoryCount)}
+        {counter('entries')}
+        {origins && ' (' + origins + ')'}
         {!!context.memoryReasons?.length && ' · ' + context.memoryReasons.join(' · ')}
       </span>
       {!!context.excludedMemoryCount && (
         <span>
-          기억 제외 {format(context.excludedMemoryCount)}건
+          {tr('delivery.memoriesExcluded')} {format(context.excludedMemoryCount)}
+          {counter('entries')}
           {context.excludedMemoryBytes !== undefined &&
-            ' (본문 ' + format(context.excludedMemoryBytes) + '바이트 제외)'}
+            tr('delivery.text') +
+              format(context.excludedMemoryBytes) +
+              tr('delivery.bytesExcluded')}
         </span>
       )}
-      <span>인계 {format(context.handoffCount)}건</span>
+      <span>
+        {tr('chat.handoff')} {format(context.handoffCount)}
+        {counter('entries')}
+      </span>
       {!!context.excludedSourceCount && (
         <span>
-          경로만 전달 {format(context.excludedSourceCount)}개
+          {tr('delivery.pathsOnly')} {format(context.excludedSourceCount)}
+          {counter('items')}
           {context.excludedSourceBytes !== undefined &&
-            ' (본문 ' + format(context.excludedSourceBytes) + '바이트 제외)'}
+            tr('delivery.text') +
+              format(context.excludedSourceBytes) +
+              tr('delivery.bytesExcluded')}
         </span>
       )}
-      {context.savedBytes > 0 && <span>중복 제거 {format(context.savedBytes)}바이트</span>}
+      {context.savedBytes > 0 && (
+        <span>
+          {tr('delivery.deduplicated')} {format(context.savedBytes)}
+          {tr('delivery.bytes2')}
+        </span>
+      )}
     </span>
   );
 }
@@ -67,15 +91,22 @@ function CallDetails({ attempt }: { attempt: Attempt }) {
   if (!detail) return null;
   return (
     <>
-      {totals.bytes !== undefined && <span>요청문 {format(totals.bytes)}바이트</span>}
+      {totals.bytes !== undefined && (
+        <span>
+          {tr('delivery.prompt')} {format(totals.bytes)}
+          {tr('delivery.bytes2')}
+        </span>
+      )}
       {!!detail.toolCalls?.length && (
         <ul className="usage-tools">
           {detail.toolCalls.map((call, i) => (
             <li key={i}>
-              {call.kind === 'search' ? '자료 탐색' : '추가 검토'} · {format(call.tokens)} 토큰
+              {call.kind === 'search' ? tr('delivery.discovery') : tr('delivery.additionalReview')}{' '}
+              · {format(call.tokens)} {tr('delivery.tokens')}
               <span>
-                입력 {format(call.tokenSplit?.input)} · 입력 중 캐시{' '}
-                {format(call.tokenSplit?.cachedInput)} · 출력 {format(call.tokenSplit?.output)}
+                {tr('delivery.input')} {format(call.tokenSplit?.input)}{' '}
+                {tr('delivery.cachedInput2')} {format(call.tokenSplit?.cachedInput)}{' '}
+                {tr('delivery.output2')} {format(call.tokenSplit?.output)}
               </span>
             </li>
           ))}
@@ -89,7 +120,9 @@ function Partial({ totals }: { totals: Totals }) {
   return totals.known > 0 && totals.known < totals.calls ? (
     <span>
       {' '}
-      ({totals.calls}회 중 {totals.known}회만 집계)
+      ({totals.calls}
+      {tr('delivery.calls2')} {totals.known}
+      {tr('delivery.counted')}
     </span>
   ) : null;
 }
@@ -105,11 +138,12 @@ export function ExecutionUsage({ attempt }: { attempt: Attempt }) {
       {(totals.tools > 0 || totals.bytes !== undefined) && (
         <details>
           <summary>
-            요청문 크기{totals.tools > 0 && ' · 추가 호출 ' + totals.tools + '회 포함'}
+            {tr('delivery.promptSize')}
+            {totals.tools > 0 && tr('delivery.extraCalls') + totals.tools + tr('delivery.included')}
             <ChevronDown size={16} />
           </summary>
           <CallDetails attempt={attempt} />
-          <small>크기는 UTF-8 텍스트 기준입니다. — 표시는 미확인입니다.</small>
+          <small>{tr('delivery.sizesUseUtf8TextADashMeans')}</small>
         </details>
       )}
     </div>
@@ -118,22 +152,31 @@ export function ExecutionUsage({ attempt }: { attempt: Attempt }) {
 
 export function UsageReport({ metrics }: { metrics: ResultData['metrics'] }) {
   const { totals, rows, repairs } = metrics;
-  if (!rows.length) return <>실행 기록 없음</>;
+  if (!rows.length) return <>{tr('delivery.noRuns')}</>;
   return (
     <div className="usage-report">
       {totals.calls > 0 ? (
         <>
-          확인된 AI 호출 {format(totals.calls)}회 ·{' '}
-          {totals.tokens === undefined ? '토큰 수 미확인' : format(totals.tokens) + ' 토큰'}
+          {tr('delivery.confirmedAiCalls')} {format(totals.calls)}
+          {tr('workflow.calls')}{' '}
+          {totals.tokens === undefined
+            ? tr('workflow.tokenCountUnknown')
+            : format(totals.tokens) + tr('workflow.tokens')}
           <Partial totals={totals} />
         </>
       ) : (
-        'AI 호출 미확인'
+        tr('delivery.aiCallsUnknown')
       )}
-      {repairs > 0 && <> · 자동 보완 {repairs}회</>}
+      {repairs > 0 && (
+        <>
+          {' '}
+          {tr('delivery.autoRevision')} {repairs}
+          {counter('times')}
+        </>
+      )}
       <details>
         <summary>
-          직원별 사용량과 전달 자료
+          {tr('delivery.usageAndInputsByMember')}
           <ChevronDown size={16} />
         </summary>
         <TokenSplit totals={totals} />
@@ -148,15 +191,18 @@ export function UsageReport({ metrics }: { metrics: ResultData['metrics'] }) {
                     {row.title}
                   </b>
                   <span>
-                    {t.calls ? format(t.tokens) + ' 토큰' : '호출 미확인'}
+                    {t.calls
+                      ? format(t.tokens) + tr('workflow.tokens')
+                      : tr('delivery.callsUnknown')}
                     <Partial totals={t} />
                   </span>
                 </div>
                 {row.detail && (
                   <span>
-                    {row.detail.confirmed ? '실행' : '요청'} 모델 {row.detail.model} · 추론{' '}
+                    {row.detail.confirmed ? tr('workflow.run') : tr('delivery.requests')}{' '}
+                    {tr('delivery.model')} {row.detail.model} {tr('delivery.reasoning')}{' '}
                     {row.detail.effort}
-                    {t.tools > 0 && ' · 추가 호출 ' + t.tools + '회 포함'}
+                    {t.tools > 0 && tr('delivery.extraCalls') + t.tools + tr('delivery.included')}
                   </span>
                 )}
                 {!!t.calls && <TokenSplit totals={t} />}
@@ -166,10 +212,7 @@ export function UsageReport({ metrics }: { metrics: ResultData['metrics'] }) {
             );
           })}
         </ol>
-        <small>
-          — 표시는 미확인입니다. 캐시는 입력에 포함됩니다. 요청문과 중복 제거 크기는 UTF-8 텍스트
-          기준입니다. 기억은 전달 건수만 확인할 수 있습니다. 단가와 실청구액은 미확인입니다.
-        </small>
+        <small>{tr('delivery.aDashMeansUnknownCachedTokensArePart')}</small>
       </details>
     </div>
   );

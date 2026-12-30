@@ -1,0 +1,76 @@
+.language-welcome {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 16px;
+}
+.language-welcome > div {
+  width: min(100%, 424px);
+  min-width: 0;
+  padding: clamp(20px, 5vw, 36px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 8px 30px rgb(25 26 51 / 6%);
+}
+.language-brand,
+.language-welcome button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 650;
+}
+.language-brand span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #5045d5;
+  color: #fff;
+}
+.language-welcome h1 {
+  display: grid;
+  gap: 4px;
+  margin: 30px 0 24px;
+  font-size: clamp(21px, 5.6vw, 25px);
+  letter-spacing: -0.03em;
+  line-height: 1.35;
+}
+.language-welcome h1 span + span {
+  color: var(--muted);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.language-welcome button {
+  justify-content: space-between;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.language-welcome button + button {
+  margin-top: 12px;
+}
+.language-welcome button svg {
+  color: var(--accent);
+}
+.language-welcome button:hover,
+.language-welcome button:focus-visible {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.language-welcome p {
+  display: grid;
+  margin: 24px 0 0;
+  color: var(--muted);
+  line-height: 1.65;
+  font-size: 13px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}

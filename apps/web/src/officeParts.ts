@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 // Read selected Open XML parts in memory. Never unpack a directory, execute
 // macros, follow external relationships, or inflate media and embedded files.
 const maxEntry = 4 * 1024 * 1024;
@@ -5,9 +6,7 @@ const maxTotal = 12 * 1024 * 1024;
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 export function invalidOffice(): never {
-  throw new Error(
-    '암호가 없고 손상되지 않은 Office 문서를 선택하세요. 복잡한 문서는 필요한 부분만 텍스트로 저장하세요.',
-  );
+  throw new Error(tr('chat.chooseAValidOfficeDocumentWithoutAPassword'));
 }
 
 type Entry = { at: number; size: number; packed: number; method: number; crc: number };

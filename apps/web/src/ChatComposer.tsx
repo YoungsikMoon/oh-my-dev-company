@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type { ReviewData } from './FollowReview';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useState } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle, Menu, MenuItem } from '@mui/material';
@@ -10,7 +11,7 @@ import {
   type Comment,
 } from '../../../packages/contracts/index.ts';
 import { type Execution, type FileExclusions } from './execution';
-import { canFollow, isClosed, revisionPrefix, sendWithEnter } from './chatTimeline';
+import { canFollow, commentPreview, isClosed, revisionPrefix, sendWithEnter } from './chatTimeline';
 
 import type { useDirector } from './useDirector';
 import { useChatAttachments } from './useChatAttachments';
@@ -157,23 +158,23 @@ export function ChatComposer({
   const staleReply =
     reply && !post.comments.some((c) => c.postId === post.id && c.id === target.target.id);
   const reason = !online
-    ? '연결이 복구되면 전송할 수 있습니다.'
+    ? tr('chat.youCanSendThisWhenTheConnectionReturns')
     : work && ['applying', 'pushing', 'checking', 'unknown'].includes(post.githubState ?? '')
-      ? 'GitHub 반영과 CI 확인을 마친 뒤 보완 작업을 시작할 수 있습니다.'
+      ? tr('chat.waitForTheGithubPushAndCiCheck')
       : busy
-        ? '전송 중입니다.'
+        ? tr('chat.sending')
         : blocked
-          ? '프로젝트와 채널의 사용 상태를 확인해 주세요.'
+          ? tr('chat.checkThatTheProjectAndChannelAreActive')
           : staleDraft
-            ? '대화가 변경되었습니다. 대화로 돌아가 최신 내용을 확인한 뒤 다시 요청하세요.'
+            ? tr('chat.theConversationChangedReviewTheLatestMessagesAnd')
             : stale
-              ? '회차가 바뀌었습니다. 최신 보고에서 다시 선택해 주세요.'
+              ? tr('chat.theRunChangedSelectTheLatestReport')
               : staleReply
-                ? '답글의 대상을 확인해 주세요.'
+                ? tr('chat.checkWhichMessageYoureReplyingTo')
                 : draft.text.length > limit
-                  ? '입력 가능한 글자 수를 초과했습니다.'
+                  ? tr('chat.characterLimitExceeded')
                   : work && !latest
-                    ? '현재 업무가 끝나면 새 작업을 시작할 수 있습니다.'
+                    ? tr('chat.waitForThisTaskToFinishBeforeStarting')
                     : '';
   const disabled = !visible || !!reason || recovery.locked || !(work ? draft.text.trim() : message);
   const [proposal, offer] = useState<{ result: DirectorResponse; request: DirectorRequest }>();
@@ -181,14 +182,14 @@ export function ChatComposer({
   const [review, check] = useState<ReviewData>();
   const settingsId = useId();
   const action = intent
-    ? '작업 확인'
+    ? tr('chat.reviewTask')
     : ai
-      ? '기술이사에게 보내기'
+      ? tr('chat.sendToAiDirector')
       : execution === 'codex' && !privateReply
-        ? '기술이사 대화 켜기'
+        ? tr('chat.enableDirectorChat')
         : reply
-          ? '답글 등록'
-          : '댓글 등록';
+          ? tr('chat.postReply')
+          : tr('chat.postComment');
   const path = '/posts/' + encodeURIComponent(post.id);
   const localSave = localSaveChoice(reply, !!draft.directorSent);
   const latestComment = post.comments.at(-1)?.id ?? null;
@@ -274,27 +275,29 @@ export function ChatComposer({
     }
   }
   function hint() {
-    if (attachments.reading) return '첨부 자료를 준비하고 있습니다.';
-    if (director.pending === 'draft') return '기술이사가 후속 작업 초안을 작성하고 있습니다.';
-    if (director.pending === 'setting') return '설정을 저장하고 있습니다.';
+    if (attachments.reading) return tr('chat.preparingAttachments');
+    if (director.pending === 'draft') return tr('chat.theDirectorIsDraftingAFollowUp');
+    if (director.pending === 'setting') return tr('chat.savingSettings');
     if (director.pending === 'chat') {
-      if (!online) return '연결이 복구되면 답변을 확인합니다.';
+      if (!online) return tr('chat.wellCheckForAnAnswerWhenTheConnection');
       if (director.error) return director.error;
-      if (director.chat.waiting) return '전송 중…';
-      if (director.chat.stopping) return '답변 중단 중…';
-      return '메시지 전송 완료 · 답변을 기다리고 있습니다.';
+      if (director.chat.waiting) return tr('chat.sending2');
+      if (director.chat.stopping) return tr('chat.stoppingResponse');
+      return tr('chat.messageSentWaitingForAReply');
     }
-    if (director.chat.uncertain)
-      return '전송 결과를 받지 못했습니다. 확인 후 기록이 없을 때만 같은 요청을 다시 보냅니다.';
+    if (director.chat.uncertain) return tr('chat.deliveryIsUncertainWellCheckForASaved');
     if (reason || director.error) return reason || director.error;
-    if (work) return '실행 전에 지시와 전송 자료를 검토하세요.';
-    if (privateReply) return '이 답글은 이 PC에만 저장됩니다. AI에게는 전달되지 않습니다.';
+    if (work) return tr('chat.reviewTheInstructionsAndSharedMaterialBeforeStarting');
+    if (privateReply) return tr('chat.thisReplyStaysOnThisPcTheAi');
     if (director.notice) return director.notice;
-    if (canAsk && draft.directorSent && message) return '이전 요청은 이미 OpenAI에 전송됐습니다.';
-    if (consentNeeded) return '첨부 전송에 동의하거나 전송 옵션에서 이 PC에만 저장하세요.';
-    if (canAsk) return '새 작업은 확인 후 시작합니다.';
-    if (execution === 'codex') return 'AI 대화를 켜거나 전송 옵션에서 댓글로 저장하세요.';
-    return running ? '댓글은 진행 중인 업무에 전달되지 않습니다.' : '이 대화에만 저장됩니다.';
+    if (canAsk && draft.directorSent && message)
+      return tr('chat.thePreviousRequestWasAlreadySentToOpenai');
+    if (consentNeeded) return tr('chat.allowSharingOrChooseLocalStorageInSend');
+    if (canAsk) return tr('chat.newWorkStartsAfterYouConfirm');
+    if (execution === 'codex') return tr('chat.enableAiChatOrSaveAsAComment');
+    return running
+      ? tr('chat.commentsWontReachTheRunningTask')
+      : tr('chat.savedOnlyInThisConversation');
   }
   useLayoutEffect(() => {
     const el = editor.current;
@@ -321,8 +324,8 @@ export function ChatComposer({
       {!!pendingReplies.length && !target && !work && (
         <div className="owner-draft">
           <details>
-            <summary>작성 중인 답글 {pendingReplies.length}개</summary>
-            <nav aria-label="작성 중인 답글">
+            <summary>{tr('chat.replyDraftCount', { count: pendingReplies.length })}</summary>
+            <nav aria-label={tr('chat.replyDraft')}>
               {pendingReplies.map((c) => (
                 <button
                   key={c.id}
@@ -333,7 +336,7 @@ export function ChatComposer({
                     choose({ type: 'reply', target: c, version: post.version, mode: c.mode })
                   }
                 >
-                  {c.round}차 · {c.body.slice(0, 48)}
+                  {tr('chat.runNumber', { round: c.round })} · {commentPreview(c).slice(0, 48)}
                 </button>
               ))}
             </nav>
@@ -344,13 +347,15 @@ export function ChatComposer({
         {target && (
           <div className="om-target">
             <strong>
-              {target.target.round}차 {target.target.kind === 'report' ? '보고' : '댓글'}에{' '}
-              {reply ? '답글' : '후속 작업'}
+              {tr(reply ? 'chat.replyTo' : 'chat.followUpOn', {
+                round: target.target.round,
+                type: target.target.kind === 'report' ? tr('chat.report') : tr('chat.comment'),
+              })}
             </strong>
-            <span>{quotePreview(reportFiles(target.target.body).body)}</span>
+            <span>{quotePreview(reportFiles(commentPreview(target.target)).body)}</span>
             <button
               type="button"
-              aria-label="대화로 돌아가기"
+              aria-label={tr('chat.backToChat')}
               disabled={busy || director.chat.uncertain}
               onClick={() => choose()}
             >
@@ -367,20 +372,22 @@ export function ChatComposer({
             readOnly={busy || director.chat.uncertain}
             aria-busy={busy}
             value={draft.text}
-            aria-label={reply ? '답글 내용' : work ? '작업 지시 내용' : '대화 내용'}
+            aria-label={
+              reply ? tr('chat.replyText') : work ? tr('chat.instructions') : tr('chat.message')
+            }
             aria-describedby="om-write-hint"
             placeholder={
               canAsk && hasAttachments
                 ? attachmentIntent(draft, 'chat')
                 : reply
-                  ? '답글을 작성하세요.'
+                  ? tr('chat.writeAReply')
                   : work
-                    ? '다음 작업을 적어 주세요.'
+                    ? tr('chat.describeTheNextTask')
                     : canAsk
-                      ? '무엇이든 물어보거나 다음 작업을 요청하세요.'
+                      ? tr('chat.askAQuestionOrRequestAFollowUp')
                       : execution === 'codex'
-                        ? '기술이사에게 보낼 내용을 적어 주세요.'
-                        : '이 업무에 댓글을 남겨 주세요.'
+                        ? tr('chat.messageTheAiDirector')
+                        : tr('chat.leaveACommentOnThisTask')
             }
             onChange={(e) => {
               director.dismiss();
@@ -414,8 +421,8 @@ export function ChatComposer({
           ) : (
             <span className="om-image-local">
               {work
-                ? '첨부 자료는 대화에만 남습니다. 다음 작업에는 지시문만 전달됩니다.'
-                : '첨부 자료는 이 PC에만 저장됩니다.'}
+                ? tr('chat.attachmentsStayInThisChatOnlyTheInstructions')
+                : tr('chat.attachmentsStayOnThisPc')}
             </span>
           ))}
         <div className="om-compose-head">
@@ -426,7 +433,9 @@ export function ChatComposer({
               className="om-director-toggle"
               data-enabled={director.ready}
               aria-haspopup={director.failed ? undefined : 'dialog'}
-              title={director.failed ? 'AI 설정 다시 불러오기' : '기술이사 대화 설정'}
+              title={
+                director.failed ? tr('chat.reloadAiSettings') : tr('chat.directorChatSettings')
+              }
               disabled={busy || blocked || !online || director.loading}
               onClick={() => {
                 attachments.reset();
@@ -435,10 +444,10 @@ export function ChatComposer({
             >
               <MessageCircle size={16} />
               {director.failed
-                ? '설정 다시 불러오기'
+                ? tr('chat.reloadSettings')
                 : director.enabled
-                  ? 'AI 기술이사'
-                  : '기술이사 대화 켜기'}
+                  ? tr('chat.aiDirector')
+                  : tr('chat.enableDirectorChat')}
             </button>
           )}
           {latest && !reply && !stale && !work && director.enabled && (
@@ -446,8 +455,8 @@ export function ChatComposer({
               type="button"
               className="om-prompt"
               aria-haspopup="dialog"
-              aria-label="후속 작업 프롬프트 작성"
-              title="입력한 글과 업무 맥락을 OpenAI에 보내 초안을 만듭니다. 업무는 시작하지 않습니다."
+              aria-label={tr('chat.draftAFollowUpPrompt')}
+              title={tr('chat.sendYourTextAndTaskContextToOpenai')}
               disabled={
                 busy ||
                 recovery.locked ||
@@ -461,7 +470,8 @@ export function ChatComposer({
             >
               <Sparkles size={16} />
               <span>
-                후속 <span className="om-prompt-detail">작업 </span>프롬프트
+                {tr('chat.followUp2')} <span className="om-prompt-detail">{tr('chat.task')} </span>
+                {tr('chat.prompt')}
               </span>
             </button>
           )}
@@ -469,8 +479,8 @@ export function ChatComposer({
             <>
               <button
                 type="button"
-                title="전송 옵션"
-                aria-label="전송 옵션"
+                title={tr('chat.sendOptions')}
+                aria-label={tr('chat.sendOptions')}
                 aria-haspopup="menu"
                 aria-expanded={!!more}
                 disabled={disabled || director.chat.uncertain}
@@ -499,7 +509,7 @@ export function ChatComposer({
               }
             >
               <X size={14} />
-              {draft.previous ? '이전 글 복원' : '대화로 돌아가기'}
+              {draft.previous ? tr('chat.restoreDraft') : tr('chat.backToChat')}
             </button>
           )}
           {running && (
@@ -512,15 +522,15 @@ export function ChatComposer({
               onClick={() => setStop(post.runId)}
             >
               <Square size={12} />
-              중단
+              {tr('chat.stop')}
             </button>
           )}
           {director.pending ? (
             <button
               className="om-send"
               type="button"
-              aria-label="기술이사 요청 취소"
-              title="기술이사 요청 취소"
+              aria-label={tr('chat.cancelDirectorRequest')}
+              title={tr('chat.cancelDirectorRequest')}
               disabled={
                 director.chat.stopping ||
                 (director.pending === 'chat' && (!director.chat.progress || !online))
@@ -534,7 +544,9 @@ export function ChatComposer({
               className="om-send"
               type="button"
               aria-label={action}
-              title={consentNeeded ? '첨부 전송에 동의해 주세요.' : action + ' (Enter)'}
+              title={
+                consentNeeded ? tr('chat.allowAttachmentSharingToContinue') : action + ' (Enter)'
+              }
               disabled={disabled || consentNeeded || cannotSend}
               onClick={submit}
             >
@@ -553,26 +565,28 @@ export function ChatComposer({
             <button
               type="button"
               className="link"
-              title="이미 전송된 메시지는 그대로 두고 재시도를 중단합니다."
+              title={tr('chat.stopRetryingAndKeepTheMessageAlreadySent')}
               onClick={director.chat.discard}
             >
-              재전송 안 함
+              {tr('chat.dontResend')}
             </button>
             <button
               type="button"
               className="link"
-              title="기존 기록이 없을 때만 같은 요청을 다시 보냅니다"
+              title={tr('chat.resendOnlyIfThereIsNoSavedMessage')}
               disabled={!online || blocked || !director.ready}
               onClick={director.chat.reconcile}
             >
-              확인 후 재시도
+              {tr('chat.checkAndRetry')}
             </button>
           </>
         ) : compactDraft ? (
           draftNote
         ) : (
           <span className={nearLimit ? 'om-length' : 'om-shortcuts'}>
-            {nearLimit ? draft.text.length + ' / ' + limit : 'Enter 전송 · Shift + Enter 줄바꿈'}
+            {nearLimit
+              ? draft.text.length + ' / ' + limit
+              : tr('chat.enterToSendShiftEnterForANew')}
           </span>
         )}
       </div>
@@ -585,29 +599,17 @@ export function ChatComposer({
           onClose={() => configure(false)}
           className="om-follow-dialog"
         >
-          <DialogTitle id={settingsId}>AI 기술이사 대화</DialogTitle>
+          <DialogTitle id={settingsId}>{tr('chat.aiDirectorChat')}</DialogTitle>
           <DialogContent className="om-follow-summary">
             <strong>{project?.name}</strong>
-            <p>
-              대화를 켜면 전송할 때마다 기술이사가 질문에 답하고, 작업 요청은 실행 전에 검토할 수
-              있게 정리합니다.
-            </p>
-            <p>
-              대화와 초안 요청에는 입력한 글, 프로젝트 이름, 업무 규칙, 이전 지시·대화·보고 일부와
-              변경 파일명, 검증·GitHub·CI 요약이 포함될 수 있습니다. 도메인 공유를 켜면 관련 지침과
-              업무 지식도 함께 OpenAI에 보냅니다. 계정 사용량이 발생합니다.
-            </p>
-            <p>
-              ‘전송 옵션’에서 댓글로만 남긴 글은 직접 선택한 경우에만 공유합니다. 이미지와
-              파일명·추출한 텍스트는 요청마다 동의를 받으며 이전 첨부 자료를 자동 전송하지 않습니다.
-              답변을 중단해도 이미 보낸 내용은 회수할 수 없습니다. 원본 파일 전송과 개발 권한은
-              그대로 유지됩니다.
-            </p>
+            <p>{tr('chat.theAiDirectorAnswersQuestionsAndPreparesTask')}</p>
+            <p>{tr('chat.chatAndDraftRequestsMaySendYourMessage')}</p>
+            <p>{tr('chat.localCommentsAreSharedOnlyWhenSelectedImages')}</p>
             {director.error && <p role="alert">{director.error}</p>}
           </DialogContent>
           <DialogActions className="om-follow-actions">
             <button type="button" className="plain" onClick={() => configure(false)}>
-              닫기
+              {tr('chat.close')}
             </button>
             <button
               type="button"
@@ -615,7 +617,7 @@ export function ChatComposer({
               disabled={busy || blocked || !online}
               onClick={() => director.change(() => configure(false))}
             >
-              {director.enabled ? '대화 끄기' : '대화 켜기'}
+              {director.enabled ? tr('chat.disableChat') : tr('chat.enableChat')}
             </button>
           </DialogActions>
         </Dialog>
@@ -650,10 +652,10 @@ export function ChatComposer({
             <Dialog
               open
               transitionDuration={0}
-              aria-label="작업 검토"
+              aria-label={tr('chat.reviewTask2')}
               onClose={() => check(undefined)}
             >
-              <DialogContent role="status">검토 화면을 준비하고 있습니다.</DialogContent>
+              <DialogContent role="status">{tr('chat.preparingReview')}</DialogContent>
             </Dialog>
           }
         >

@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { lazy, Suspense, useState, useEffect, useRef, type ReactNode } from 'react';
 import {
   LockKeyhole,
@@ -45,7 +46,14 @@ const AiCatalog = lazy(() =>
   import('./AiCatalog').then(({ AiCatalog }) => ({ default: AiCatalog })),
 );
 
-const scopes = { project: '이 프로젝트', member: '직원별' };
+const scopes = {
+  get project() {
+    return t('tools.thisProject');
+  },
+  get member() {
+    return t('tools.perTeamMember');
+  },
+};
 type Scope = keyof typeof scopes;
 
 function sourceProblem(policy: AiSettingsData['project']) {
@@ -53,10 +61,9 @@ function sourceProblem(policy: AiSettingsData['project']) {
   if (limitError) return limitError;
   const files = sourcesOf(policy.sources);
   const folders = sourcesOf(policy.discoveryFolders ?? []);
-  if (folders.length > 8) return '자동 탐색할 폴더는 8개까지 지정할 수 있습니다.';
-  if (folders.includes('.') && folders.length > 1)
-    return '프로젝트 전체를 탐색하려면 점 하나만 입력하세요.';
-  if (files.length > 8) return '자료는 파일 8개까지 지정할 수 있습니다.';
+  if (folders.length > 8) return t('tools.chooseUpToEightFoldersForAutomatic');
+  if (folders.includes('.') && folders.length > 1) return t('tools.enterJustAPeriodToSearchThe');
+  if (files.length > 8) return t('tools.selectUpToEightFiles');
   if (
     files.some(
       (file) =>
@@ -65,10 +72,10 @@ function sourceProblem(policy: AiSettingsData['project']) {
         file.split('/').some((s) => !s || s.startsWith('.')),
     )
   ) {
-    return '숨김 파일을 제외한 일반 파일을 상대 경로로 입력하세요. 경로는 300자 이내여야 합니다.';
+    return t('tools.enterRelativePathsToRegularNonHidden');
   }
   if (policy.enabled && !files.length && !folders.length && !extendedSkills(policy))
-    return '공유할 파일이나 탐색 폴더를 지정하세요. 파일 없이 분석하려면 도구 및 스킬에서 확장 자동 선택을 켜거나, 자료 전송 허용을 해제하세요.';
+    return t('tools.chooseFilesOrFoldersToSearchTo');
   return '';
 }
 
@@ -89,29 +96,25 @@ function SharedSources({
   return (
     <section>
       <h2>
-        <LockKeyhole size={17} /> Codex 공유 범위
+        <LockKeyhole size={17} /> {t('tools.sharingWithCodex')}
       </h2>
       {!hasFolder && (
         <p className="ai-note">
           {extended
-            ? '폴더 없이 업무 지시와 첨부한 자료로 분석할 수 있습니다.'
-            : '파일 없이 분석하려면 도구 및 스킬에서 확장 자동 선택을 켜세요.'}{' '}
-          개발 업무에는 프로젝트 폴더가 필요합니다.
+            ? t('tools.analyzeInstructionsAndAttachmentsWithoutAProject')
+            : t('tools.toAnalyzeWithoutFilesEnableExtendedAutomatic')}
+          {t('tools.developmentTasksRequireAProjectFolder')}
         </p>
       )}
       <p className="mg-text" id="ai-disclosure">
-        실제 업무를 시작하면 지시, 첨부한 장면과 아래 파일의 내용, 적용한 지침과 스킬이 OpenAI에
-        전송됩니다. AI 맥락 공유를 켠 도메인에서는 지침과 관련 지식 최대 3건도 함께 보냅니다.
-        기술이사에게는 AI 직원용으로 공유한 기억도 최대 3건 보낼 수 있습니다.
+        {t('tools.startingATaskSendsInstructionsAttachedFrames')}
         {extended &&
           project.skillAutomation?.media &&
-          ' 첨부 장면은 주 담당자·장면 분석 직원·QA에게만 보냅니다.'}
+          t('tools.onlyThePrimaryAssigneeFrameAnalystAnd')}
         {extended &&
           project.skillAutomation?.web &&
-          ' 조사에 필요하면 제목과 지시에서 만든 공개 검색어를 외부 검색 서비스에 보낼 수 있습니다.'}{' '}
-        비밀 키나 개인정보가 포함된 자료는 제외하세요. 허용한 외부 MCP 서버에는 지정한 조회값을
-        보내며 결과는 해당 직원의 Codex에 전달됩니다. 개발은 격리된 Git 사본에서 진행합니다.
-        원본에는 대표 승인 후 반영합니다.
+          t('tools.researchMaySendPublicSearchTermsDerived')}
+        {t('tools.excludeSecretsAndPersonalInformationAllowedExternal')}
       </p>
       <fieldset>
         <label className="ai-check">
@@ -122,13 +125,10 @@ function SharedSources({
             aria-describedby="ai-director-info"
             onChange={(e) => change({ directorEnabled: e.target.checked })}
           />
-          이 프로젝트에서 AI 기술이사와 대화
+          {t('tools.chatWithTheAiDirectorInThis')}
         </label>
         <p className="mg-text" id="ai-director-info">
-          메시지를 보내면 프로젝트 이름, 업무 지시와 규칙, 관련 대화·보고, 변경 파일명과 검사·CI
-          결과 요약을 OpenAI에 보냅니다. 공유한 도메인의 지침과 관련 지식도 포함됩니다. 이 PC에만
-          남긴 댓글은 직접 선택할 때만 전송합니다. 대화로 프로젝트 파일을 읽거나 새 작업을 시작하지
-          않습니다.
+          {t('tools.sendingAMessageSharesTheProjectName')}
         </p>
         <label className="ai-check">
           <input
@@ -138,13 +138,10 @@ function SharedSources({
             aria-describedby="ai-disclosure"
             onChange={(e) => change({ enabled: e.target.checked })}
           />
-          이 프로젝트에서 확인한 자료를 Codex에 전송하도록 허용
+          {t('tools.allowThisProjectToSendReviewedMaterials')}
         </label>
         {project.enabled && !connection?.ready && (
-          <p className="ai-warn">
-            실제 업무를 시작하려면 사이드바 하단의 전역 설정 → AI 연동에서 Codex 연결을 먼저
-            확인하세요.
-          </p>
+          <p className="ai-warn">{t('tools.beforeStartingRealTasksCheckCodexUnder')}</p>
         )}
         <label className="ai-check">
           <input
@@ -154,13 +151,11 @@ function SharedSources({
             aria-describedby="ai-local-checks"
             onChange={(e) => change({ localChecks: e.target.checked })}
           />
-          개발 시 Vitest와 TypeScript 자동 검사 허용 (Windows)
+          {t('tools.allowAutomaticVitestAndTypescriptChecksDuring')}
         </label>
         <p className="mg-text" id="ai-local-checks">
-          <strong>신뢰하는 프로젝트에서만 켜세요.</strong> 검사용 사본에서 프로젝트의 테스트 코드와
-          설치된 패키지를 실행합니다. 선택한 테스트가 없으면 변경 파일과 관련된 테스트를 찾습니다.
-          타입 검사는 tsconfig.app.json을 우선 사용하고 없으면 tsconfig.json을 사용합니다. 검사에
-          실패하거나 실행하지 못하면 커밋하지 않습니다.
+          <strong>{t('tools.onlyEnableThisForTrustedProjects')}</strong>{' '}
+          {t('tools.aiSettingsRunsProjectTestsAndInstalledPackagesIn')}
         </p>
         <label className="ai-check">
           <input
@@ -170,11 +165,10 @@ function SharedSources({
             aria-describedby="ai-language-checks"
             onChange={(e) => change({ languageChecks: e.target.checked })}
           />
-          개발 시 Python·Rust 언어별 테스트 허용 (Windows)
+          {t('tools.allowPythonAndRustTestsDuringDevelopment')}
         </label>
         <p id="ai-language-checks" className="mg-text">
-          신뢰하는 프로젝트의 테스트와 빌드 코드를 격리 사본에서 실행합니다. 변경한 패키지에 맞춰
-          pytest 또는 Cargo test를 사용합니다. 도구가 없거나 검증할 수 없으면 커밋을 멈춥니다.
+          {t('tools.runsTrustedProjectTestsAndBuildCode')}
         </p>
         <label className="ai-check">
           <input
@@ -184,17 +178,15 @@ function SharedSources({
             aria-describedby="browser-qa-info"
             onChange={(e) => change({ browserChecks: e.target.checked })}
           />
-          격리된 브라우저에서 화면 검사 (Windows)
+          {t('tools.testPagesInAnIsolatedBrowserWindows')}
         </label>
         {project.browserChecks && (
           <p className="mg-text" id="browser-qa-info">
-            신뢰하는 테스트 화면만 허용하세요. 루트 HTML과 필요한 JS·CSS를 아래에서 지정합니다. 임시
-            프로필과 가상 API로 모바일·데스크톱 화면을 검사합니다. 저장소 루트의 omdc.qa.json에 조작
-            순서를 정할 수 있습니다. 내용을 가린 화면 기록은 이 PC의 업무에 남습니다.
+            {t('tools.onlyAllowTrustedTestPagesSpecifyThe')}
           </p>
         )}
         <label>
-          업무 한 건당 Codex 호출 한도
+          {t('tools.codexCallLimitPerTask')}
           <select
             value={project.turnBudget ?? defaultTurnBudget}
             aria-describedby="ai-budget-info"
@@ -202,15 +194,12 @@ function SharedSources({
           >
             {Array.from({ length: maxTurnBudget - 2 }, (_, i) => i + 3).map((limit) => (
               <option key={limit} value={limit}>
-                최대 {limit}회{limit === defaultTurnBudget ? ' (기본값)' : ''}
+                {t('tools.upTo', { count: limit })}
+                {limit === defaultTurnBudget ? t('tools.aiSettingsDefault') : ''}
               </option>
             ))}
           </select>
-          <small id="ai-budget-info">
-            새 업무와 추가 지시마다 기술이사 배정, 담당자 작업, QA 검토에 최소 3회가 필요합니다.
-            한도 안에서 필요할 때만 질문하거나 보완합니다. 독립된 일은 동시에, 앞선 결과가 필요한
-            일은 순서대로 진행합니다.
-          </small>
+          <small id="ai-budget-info">{t('tools.eachTaskOrFollowUpNeedsAt')}</small>
         </label>
         <DailyTeamLimit
           value={project.dailyTeamCalls}
@@ -220,7 +209,7 @@ function SharedSources({
       </fieldset>
       <fieldset disabled={!hasFolder}>
         <label>
-          업무에 맞춰 파일을 찾을 폴더 · 선택
+          {t('tools.foldersToSearchForTaskFilesOptional')}
           <textarea
             rows={2}
             value={(project.discoveryFolders ?? []).join('\n')}
@@ -230,11 +219,7 @@ function SharedSources({
             placeholder={'src\ntests'}
             onChange={(e) => change({ discoveryFolders: e.target.value.split('\n') })}
           />
-          <small id="ai-discover-info">
-            Git이 추적하는 파일에서 업무와 관련된 코드와 테스트를 찾습니다. 폴더를 한 줄에 하나씩
-            입력하세요. 프로젝트 전체는 점 하나(.)로 지정합니다. 비워 두면 아래 파일만 공유합니다.
-            자동 탐색 시 고정 파일 포함 최대 24개, 합계 96 KiB를 업무 시작 전에 확인할 수 있습니다.
-          </small>
+          <small id="ai-discover-info">{t('tools.findRelevantCodeAndTestsInGit')}</small>
         </label>
         {!!sourcesOf(project.discoveryFolders ?? []).length && (
           <label className="ai-check">
@@ -248,8 +233,7 @@ function SharedSources({
                 })
               }
             />
-            개발 시 탐색 범위 안에서 선택한 파일과 같은 폴더에 JS·TS 소스와 테스트 추가 허용 (최대
-            4개)
+            {t('tools.allowUpToFourNewJsOr')}
           </label>
         )}
         {!!sourcesOf(project.discoveryFolders ?? []).length && project.createFiles && (
@@ -259,7 +243,7 @@ function SharedSources({
               checked={project.fileOperations === true}
               onChange={(e) => change({ fileOperations: e.target.checked })}
             />
-            탐색 폴더 내 파일 이동·삭제 및 하위 폴더와 스키마·마이그레이션 파일 추가 허용
+            {t('tools.allowFileMovesDeletionsNewSubfoldersSchemas')}
           </label>
         )}
         <SourceFiles
@@ -280,15 +264,15 @@ function SharedSources({
             checked={project.useGuides}
             onChange={(e) => change({ useGuides: e.target.checked })}
           />
-          프로젝트 지침 파일을 Codex에 함께 전달
+          {t('tools.includeTheProjectInstructionsFileInRequests')}
         </label>
         <p className="mg-text">
-          프로젝트 최상위 폴더에서 AGENTS.override.md를 우선 읽고, 없거나 비어 있으면 AGENTS.md를
-          읽습니다.
+          {t('tools.omdcChecksAgentsOverrideMdInThe')}
           <br />
           {inventory && !inventory.providers
-            ? '최근 검색 결과 · ' + (inventory.guides.join(' · ') || '찾은 지침 파일 없음')
-            : '아래에서 프로젝트 폴더를 검색하면 발견한 지침 파일을 확인할 수 있습니다.'}
+            ? t('tools.aiSettingsLastScan') +
+              (inventory.guides.join(' · ') || t('tools.noInstructionFileFound'))
+            : t('tools.scanTheProjectFolderBelowToSee')}
         </p>
       </fieldset>
     </section>
@@ -296,10 +280,34 @@ function SharedSources({
 }
 
 const pages = [
-  { id: 'start', label: '처음 시작하기', icon: Rocket },
-  { id: 'team', label: 'AI 직원', icon: Users },
-  { id: 'tools', label: '도구 및 스킬', icon: Boxes },
-  { id: 'advanced', label: '고급 설정', icon: Settings2 },
+  {
+    id: 'start',
+    get label() {
+      return t('tools.getStarted');
+    },
+    icon: Rocket,
+  },
+  {
+    id: 'team',
+    get label() {
+      return t('tools.aiTeam');
+    },
+    icon: Users,
+  },
+  {
+    id: 'tools',
+    get label() {
+      return t('tools.toolsAndSkills');
+    },
+    icon: Boxes,
+  },
+  {
+    id: 'advanced',
+    get label() {
+      return t('tools.advanced');
+    },
+    icon: Settings2,
+  },
 ] as const;
 
 function Staff({
@@ -324,11 +332,11 @@ function Staff({
       <div className="aw-roster">
         <div className="aw-heading">
           <h2>
-            소속 직원 <span>{project.members.length}</span>
+            {t('tools.teamMembers')} <span>{project.members.length}</span>
           </h2>
-          <small>직원을 선택해 모델과 도구를 확인하세요.</small>
+          <small>{t('tools.chooseATeamMemberToViewTheir')}</small>
         </div>
-        <div className="aw-people" role="group" aria-label="직원 선택">
+        <div className="aw-people" role="group" aria-label={t('tools.selectTeamMember')}>
           {project.members.map((m) => {
             const stats = staffSummary(data, m.role);
             return (
@@ -343,13 +351,16 @@ function Staff({
                   <b>{m.name}</b>
                   <small>
                     {m.position}
-                    {m.active ? '' : ' · 비활성'}
+                    {m.active ? '' : t('tools.inactive')}
                   </small>
                 </span>
                 <span className="aw-stats">
                   <b>{stats.model}</b>
                   <small>
-                    스킬 {stats.skills.length} · 도구 {stats.tools.length}
+                    {t('tools.skillsTools', {
+                      skills: stats.skills.length,
+                      tools: stats.tools.length,
+                    })}
                   </small>
                 </span>
               </button>
@@ -365,39 +376,38 @@ function Staff({
               <strong>{member.name}</strong>
               <p className="mg-text">
                 {member.position}
-                {member.active ? '' : ' · 비활성'}
+                {member.active ? '' : t('tools.inactive')}
               </p>
             </div>
             <button className="outline" type="button" onClick={() => tools(role)}>
               <Boxes size={15} />
-              도구 관리
+              {t('tools.manageTools')}
             </button>
           </div>
-          <p>{member.responsibility || member.specialty || '담당 업무가 지정되지 않았습니다.'}</p>
+          <p>
+            {member.responsibility || member.specialty || t('tools.noResponsibilitiesAssigned')}
+          </p>
           <dl className="aw-scope">
-            <dt>스킬 후보</dt>
+            <dt>{t('tools.eligibleSkills')}</dt>
             <dd>
               {summary.skills.length > 8 ? (
                 <details>
-                  <summary>후보 {summary.skills.length}개 보기</summary>
+                  <summary>{t('tools.showCandidates', { count: summary.skills.length })}</summary>
                   {summary.skills.join(' · ')}
                 </details>
               ) : (
-                summary.skills.join(' · ') || '지정한 스킬 없음'
+                summary.skills.join(' · ') || t('tools.noSkillsAssigned')
               )}
             </dd>
-            <dt>허용 도구</dt>
-            <dd>{summary.tools.join(' · ') || '지정한 도구 없음'}</dd>
+            <dt>{t('tools.allowedTools')}</dt>
+            <dd>{summary.tools.join(' · ') || t('tools.noToolsAssigned')}</dd>
           </dl>
-          <p className="mg-text">
-            스킬과 외부 도구가 없어도 기본 업무를 맡을 수 있습니다. 실제 전달 내용은 업무 흐름에서
-            확인하세요.
-          </p>
+          <p className="mg-text">{t('tools.basicTasksWorkWithoutSkillsOrExternal')}</p>
           {member.skills.length > 0 && (
             <details>
-              <summary>조직도에 적힌 참고 스킬</summary>
+              <summary>{t('tools.skillsListedInTheOrgChart')}</summary>
               {member.skills.join(' · ')}
-              <p className="mg-text">조직도에서 적은 이름은 자동으로 적용되지 않습니다.</p>
+              <p className="mg-text">{t('tools.namesAddedToTheOrgChartAre')}</p>
             </details>
           )}
           {children}
@@ -506,7 +516,7 @@ export default function AiSettings({
   return (
     <div className="ai-settings aw-workspace" ref={heading}>
       <div className="aw-bar">
-        <div className="aw-pages" role="group" aria-label="AI 작업 환경 메뉴">
+        <div className="aw-pages" role="group" aria-label={t('tools.aiWorkspaceMenu')}>
           {pages.map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} aria-pressed={page === id} onClick={() => pickPage(id)}>
               <Icon size={16} />
@@ -521,30 +531,28 @@ export default function AiSettings({
           onClick={() => void reload()}
         >
           <RefreshCw size={14} />
-          다시 불러오기
+          {t('tools.reload')}
         </button>
       </div>
-      {project.archived && (
-        <p className="ai-note">보관된 프로젝트입니다. 복원한 후 설정을 변경하세요.</p>
-      )}
+      {project.archived && <p className="ai-note">{t('tools.thisProjectIsArchivedRestoreItTo')}</p>}
       {page === 'team' && !actions.demo && connectionReady(data.connection) && (
         <div className="aw-connect">
           <span>
             {extendedSkills(data.project)
-              ? '확장 자동 선택 · 업무와 직무에 맞춰 직원별로 스킬을 고릅니다.'
-              : '추천 설정을 적용하면 직원이 업무에 맞춰 스킬을 고르고 필요한 도구를 사용합니다.'}
+              ? t('tools.extendedSelectionChooseSkillsForEachTeam')
+              : t('tools.applyRecommendedSettingsSoTeamMembersCan')}
           </span>
           <button type="button" className="link" onClick={() => pickPage('start')}>
-            직원 스킬 자동 활용
+            {t('tools.automaticSkillSelection')}
             <ChevronRight size={14} />
           </button>
         </div>
       )}
       {page !== 'start' && !actions.demo && !connectionReady(data.connection) && (
         <div className="aw-connect">
-          <span>첫 업무를 보내려면 Codex 연결을 확인하세요.</span>
+          <span>{t('tools.checkTheCodexConnectionBeforeAssigningYour')}</span>
           <button type="button" className="link" onClick={() => pickPage('start')}>
-            처음 시작하기
+            {t('tools.getStarted')}
             <ChevronRight size={14} />
           </button>
         </div>
@@ -581,14 +589,14 @@ export default function AiSettings({
           {(visitedTools || page === 'tools') && (
             <div hidden={page !== 'tools'}>
               <div className="aw-controls">
-                <div className="ai-types" role="group" aria-label="적용 범위">
+                <div className="ai-types" role="group" aria-label={t('tools.scope')}>
                   <button
                     type="button"
                     disabled={locked}
                     aria-haspopup="dialog"
                     onClick={() => openGlobal('skill')}
                   >
-                    모든 프로젝트
+                    {t('tools.allProjects')}
                     <ExternalLink size={13} />
                   </button>
                   {(Object.keys(scopes) as Scope[]).map((v) => (
@@ -604,20 +612,20 @@ export default function AiSettings({
                 </div>
                 {scope === 'member' && (
                   <select
-                    aria-label="담당 직원"
+                    aria-label={t('tools.assignee')}
                     value={role}
                     onChange={(e) => setRole(e.target.value as Role)}
                   >
                     {project.members.map((m) => (
                       <option key={m.id} value={m.role}>
                         {m.name} · {m.position}
-                        {!m.active && ' (비활성)'}
+                        {!m.active && t('tools.aiSettingsInactive')}
                       </option>
                     ))}
                   </select>
                 )}
                 <span className="aw-location">
-                  {project.name} / {scope === 'project' ? '전체 직원' : selected?.name}
+                  {project.name} / {scope === 'project' ? t('tools.entireTeam') : selected?.name}
                 </span>
               </div>
               <div className="aw-scans">
@@ -627,7 +635,8 @@ export default function AiSettings({
                   onClick={() => void common.run('discover')}
                   disabled={locked || common.busy || actions.demo}
                 >
-                  <Monitor size={15} />이 PC에서 검색
+                  <Monitor size={15} />
+                  {t('tools.scanThisComputer')}
                 </button>
                 <button
                   type="button"
@@ -636,19 +645,19 @@ export default function AiSettings({
                   disabled={locked || !project.folder || actions.demo}
                 >
                   <FolderSearch size={15} />
-                  프로젝트 지침·도구 검색
+                  {t('tools.scanProjectInstructionsAndTools')}
                 </button>
                 <small>
                   {actions.demo
-                    ? '테스트 모드에서는 실제 파일과 연결을 검사하지 않습니다.'
+                    ? t('tools.testModeSkipsRealFileAndConnection')
                     : dirty
-                      ? '먼저 변경 사항을 저장하거나 되돌리세요.'
-                      : '본문이 바뀐 스킬은 검토 후 다시 허용하세요.'}
+                      ? t('tools.saveOrDiscardChangesFirst')
+                      : t('tools.reviewSkillsWithChangedInstructionsBeforeAllowing')}
                 </small>
               </div>
               {common.pending && (
                 <div role="status" className="ai-note">
-                  변경 사항을 확인하는 중입니다.
+                  {t('tools.checkingForChanges')}
                 </div>
               )}
               {common.error && !adding && (
@@ -660,7 +669,7 @@ export default function AiSettings({
                 <div className="ai-note" role="status">
                   {notice}
                   <button className="link" type="button" onClick={() => notify('')}>
-                    닫기
+                    {t('tools.close')}
                   </button>
                 </div>
               )}
@@ -673,7 +682,7 @@ export default function AiSettings({
                   advanced={() => pickPage('advanced')}
                 />
               )}
-              <Suspense fallback={<p className="wait">도구 목록을 불러오는 중입니다.</p>}>
+              <Suspense fallback={<p className="wait">{t('tools.loadingTools')}</p>}>
                 <AiCatalog
                   data={data}
                   revealId={additions?.length === 1 ? additions[0].id : undefined}
@@ -711,7 +720,7 @@ export default function AiSettings({
                 />
               </Suspense>
               <details className="aw-history">
-                <summary>최근 사용 기록과 검색 정보</summary>
+                <summary>{t('tools.recentActivityAndScanDetails')}</summary>
                 <ProjectTools
                   data={data}
                   hasFolder={!!project.folder && !actions.demo}
@@ -750,13 +759,13 @@ export default function AiSettings({
                   disabled={locked}
                   onClick={() => openGlobal('rules')}
                 >
-                  공통 업무 규칙
+                  {t('tools.sharedInstructions')}
                   <ExternalLink size={14} />
                 </button>
                 <small>
                   {dirty
-                    ? '프로젝트 변경 사항을 먼저 저장하세요.'
-                    : '모든 프로젝트에 적용할 지침은 공통 업무 규칙에 한 번만 적으세요.'}
+                    ? t('tools.saveProjectChangesFirst')
+                    : t('tools.enterRulesThatApplyAcrossProjectsOnce')}
                 </small>
               </div>
             </>
@@ -788,10 +797,10 @@ export default function AiSettings({
             setAdding(undefined);
             notify(
               add.kind === 'skill'
-                ? '스킬을 추가했습니다. 사용 가능 여부와 제한 사유를 확인한 뒤 직원을 지정하세요.'
+                ? t('tools.skillAddedCheckAvailabilityAndRestrictionsBefore')
                 : add.kind === 'plugin'
-                  ? '포함된 스킬과 서버를 각각 확인하고 허용하세요.'
-                  : '서버를 등록했습니다. 모든 프로젝트에서 연결을 확인한 뒤 도구를 허용하세요.',
+                  ? t('tools.reviewAndAllowEachIncludedSkillAnd')
+                  : t('tools.serverRegisteredCheckItsGlobalConnectionBefore'),
             );
             return true;
           }}
@@ -805,12 +814,12 @@ export default function AiSettings({
           close={() => setApplying(undefined)}
           onSaved={() => {
             setApplying(undefined);
-            notify('적용 범위를 저장했습니다. 다음 업무부터 반영됩니다.');
+            notify(t('tools.scopeSavedChangesApplyToTheNext'));
           }}
         />
       )}
       {global && (
-        <Suspense fallback={<p className="wait">전역 설정을 여는 중입니다.</p>}>
+        <Suspense fallback={<p className="wait">{t('tools.openingSettings')}</p>}>
           <GlobalSettings
             demo={actions.demo}
             initialPage={global}

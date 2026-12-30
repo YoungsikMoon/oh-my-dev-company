@@ -1,3 +1,4 @@
+import { counter, t as tr } from './i18n.ts';
 import { useState } from 'react';
 import { ProjectKnowledge } from './ProjectKnowledge';
 import { GitHubSettings } from './GitHubSettings';
@@ -11,16 +12,17 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import {
-  presets,
-  type FolderInfo,
-  type Project,
-  type Workflow,
-} from '../../../packages/contracts/index.ts';
+import { type FolderInfo, type Project, type Workflow } from '../../../packages/contracts/index.ts';
 import { api, explain } from './api';
 import { OfficeIcon } from './OfficeIcon';
 import { Editor, IconPicker, projectPath, type Actions, type Area } from './ManagementForms';
-import { channelExamples, channelPresets, toggleChannel, workflowOptions } from './channelPresets';
+import {
+  presets,
+  channelExamples,
+  channelPresets,
+  toggleChannel,
+  workflowOptions,
+} from './channelPresets';
 import ManageBoards from './ManageBoards';
 import ManageMembers from './ManageMembers';
 import { managementSection } from './Navigation';
@@ -50,9 +52,15 @@ interface Props extends Actions {
 }
 
 const headings = {
-  settings: '프로젝트 설정',
-  organization: '조직도 · 직원 관리',
-  boards: '도메인 및 채널',
+  get settings() {
+    return tr('projects.projectSettings');
+  },
+  get organization() {
+    return tr('projects.teamRoles');
+  },
+  get boards() {
+    return tr('projects.domainsChannels');
+  },
 };
 
 export default function Management({
@@ -76,7 +84,7 @@ export default function Management({
       <div className="mg-heading">
         <button type="button" className="plain" onClick={close} disabled={actions.busy}>
           <ArrowLeft size={16} />
-          업무로 돌아가기
+          {tr('workflow.backToTask')}
         </button>
         {project && (
           <span>
@@ -90,7 +98,7 @@ export default function Management({
       )}
       {!project ? (
         <p className="problem" role="alert">
-          프로젝트를 찾을 수 없습니다.
+          {tr('projects.projectNotFound')}
         </p>
       ) : panel.kind === 'organization' ? (
         <ManageMembers key={project.id} project={project} {...actions} />
@@ -115,17 +123,22 @@ export default function Management({
               value={panel.kind}
               onChange={(_, tab: SettingsTab) => selectSettingsTab(tab)}
               variant="scrollable"
-              aria-label="프로젝트 설정"
+              aria-label={tr('projects.projectSettings')}
             >
               <Tab
-                label="기본 정보"
+                label={tr('projects.general')}
                 value="settings"
                 id="general-tab"
                 aria-controls="general-panel"
               />
-              <Tab label="AI 작업 환경" value="ai" id="ai-tab" aria-controls="ai-panel" />
               <Tab
-                label="프로젝트 지식"
+                label={tr('projects.aiWorkspace')}
+                value="ai"
+                id="ai-tab"
+                aria-controls="ai-panel"
+              />
+              <Tab
+                label={tr('projects.projectKnowledge')}
                 value="knowledge"
                 id="knowledge-tab"
                 aria-controls="knowledge-panel"
@@ -168,7 +181,7 @@ export default function Management({
           <div role="tabpanel" id="ai-panel" aria-labelledby="ai-tab" hidden={panel.kind !== 'ai'}>
             {openEditor && !project.archived && (
               <details className="dm-settings">
-                <summary>도메인별 지침과 업무 지식</summary>
+                <summary>{tr('projects.domainInstructionsAndKnowledge')}</summary>
                 <div className="dm-actions">
                   {project.domains
                     ?.filter((d) => !d.archived)
@@ -183,10 +196,10 @@ export default function Management({
                       </button>
                     ))}
                   <button className="link" onClick={() => openEditor('new-domain')}>
-                    도메인 추가
+                    {tr('projects.addDomain')}
                   </button>
                   <button className="link" onClick={() => openEditor('suggest-domains')}>
-                    AI로 구성하기
+                    {tr('projects.setUpWithAi')}
                   </button>
                 </div>
               </details>
@@ -218,42 +231,43 @@ function FolderDetails({ info }: { info: FolderInfo }) {
     <div className="mg-folder">
       <div className="mg-folder-title">
         <LockKeyhole size={15} />
-        원본 변경 시 대표 승인 필요
+        {tr('projects.ownerApprovalRequiredForSourceChanges')}
       </div>
       <dl>
-        <dt>등록 경로</dt>
+        <dt>{tr('projects.projectPath')}</dt>
         <dd>{info.path}</dd>
         {!!info.markers?.length && (
           <>
-            <dt>루트 설정</dt>
+            <dt>{tr('projects.rootSettings')}</dt>
             <dd>{info.markers.join(' · ')}</dd>
           </>
         )}
-        <dt>Git 저장소</dt>
-        <dd>{info.gitRoot || '확인되지 않음'}</dd>
+        <dt>{tr('projects.gitRepository')}</dt>
+        <dd>{info.gitRoot || tr('projects.unconfirmed')}</dd>
         {info.branch && (
           <>
-            <dt>브랜치</dt>
+            <dt>{tr('projects.branch')}</dt>
             <dd>{info.branch}</dd>
           </>
         )}
         {info.gitCommon && (
           <>
-            <dt>Git 공용 경로</dt>
+            <dt>{tr('projects.sharedGitDirectory')}</dt>
             <dd>{info.gitCommon}</dd>
           </>
         )}
       </dl>
       {(
         [
-          ['지침 파일', info.guides],
-          ['스킬', info.skills],
+          [tr('projects.instructionFiles'), info.guides],
+          [tr('desk.skills'), info.skills],
         ] as const
       ).map(([label, items]) =>
         items.length ? (
           <details key={label}>
             <summary>
-              {label} {items.length}개
+              {label} {items.length}
+              {counter('items')}
             </summary>
             <ul>
               {items.map((path) => (
@@ -262,7 +276,9 @@ function FolderDetails({ info }: { info: FolderInfo }) {
             </ul>
           </details>
         ) : (
-          <small key={label}>{label} 없음</small>
+          <small key={label}>
+            {label} {tr('workflow.none')}
+          </small>
         ),
       )}
     </div>
@@ -282,10 +298,9 @@ function ChannelPresets({
   );
   return (
     <fieldset className="mg-presets">
-      <legend>기본 도메인의 채널</legend>
+      <legend>{tr('projects.channelsInTheDefaultDomain')}</legend>
       <small className="mg-hint">
-        선택한 채널을 ‘기본’ 도메인에 만듭니다. 등록 후 도메인 이름을 바꾸거나 채널을 옮길 수
-        있습니다.
+        {tr('projects.selectedChannelsStartInTheDefaultDomainRename')}
       </small>
       <div className="mg-bundles">
         {channelPresets.map((p) => (
@@ -300,18 +315,19 @@ function ChannelPresets({
         ))}
       </div>
       <small className="mg-hint">
-        {match?.hint ?? '원하는 채널을 직접 고르거나 위에서 다른 구성을 선택하세요.'}
+        {match?.hint ?? tr('projects.pickYourOwnChannelsOrChooseAPreset')}
       </small>
       <div className="mg-preset-count">
-        생성할 채널
+        {tr('projects.channelsToCreate')}
         <span role="status">
           {selected.length ? (
             <>
-              {!match && '직접 구성 · '}
-              {selected.length}개 선택
+              {!match && tr('projects.custom')}
+              {selected.length}
+              {tr('projects.selected')}
             </>
           ) : (
-            '1개 이상 선택해 주세요'
+            tr('projects.selectAtLeastOne')
           )}
         </span>
       </div>
@@ -407,8 +423,8 @@ function ProjectEditor({
 
   return (
     <Editor
-      title={initial ? '프로젝트 수정' : '새 프로젝트 등록'}
-      label={initial ? '저장' : '프로젝트 등록'}
+      title={initial ? tr('projects.editProject') : tr('projects.addProject')}
+      label={initial ? tr('projects.save') : tr('projects.addProject2')}
       width={initial ? 'sm' : 'md'}
       close={close}
       closeOnSave={!!initial}
@@ -419,12 +435,12 @@ function ProjectEditor({
     >
       {!initial && (
         <div className="mg-path">
-          <label htmlFor="mg-path">프로젝트 폴더</label>
+          <label htmlFor="mg-path">{tr('projects.projectFolder')}</label>
           <div>
             <input
               id="mg-path"
               required
-              placeholder="폴더를 선택하거나 경로를 붙여넣으세요"
+              placeholder={tr('projects.selectAFolderOrPasteAPath')}
               value={path}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -440,7 +456,7 @@ function ProjectEditor({
             />
             <button type="button" className="outline" onClick={() => void inspect(true)}>
               <FolderOpen size={16} />
-              폴더 선택
+              {tr('projects.browse')}
             </button>
             <button
               type="button"
@@ -448,14 +464,14 @@ function ProjectEditor({
               disabled={!path.trim()}
               onClick={() => void inspect(false)}
             >
-              경로 확인
+              {tr('projects.checkPath')}
             </button>
           </div>
           {checking && (
             <small role="status">
               {checking === 'choose'
-                ? '폴더를 선택하거나 취소해 주세요.'
-                : '폴더 정보를 확인하고 있습니다.'}
+                ? tr('projects.selectAFolderOrCancel')
+                : tr('projects.checkingFolder')}
             </small>
           )}
           {error && (
@@ -466,48 +482,48 @@ function ProjectEditor({
           {folder ? (
             <FolderDetails info={folder} />
           ) : (
-            <small>
-              폴더를 선택하면 이름과 경로를 자동으로 확인합니다. 직접 입력했다면 Enter를 누르세요.
-            </small>
+            <small>{tr('projects.choosingAFolderFillsTheNameAndPath')}</small>
           )}
         </div>
       )}
       <label>
-        프로젝트 이름
+        {tr('projects.projectName')}
         <input
           required
           autoFocus={!!initial}
           maxLength={60}
-          placeholder="프로젝트 이름"
+          placeholder={tr('projects.projectName')}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
       </label>
       {!initial && (
         <div className="mg-registration-summary">
-          <strong>기본 도메인</strong>
+          <strong>{tr('projects.defaultDomain')}</strong>
           <span role="status">
             {selected.length
               ? selected.map((key) => presets[key].name).join(' · ')
-              : '사용할 채널을 하나 이상 선택하세요.'}
+              : tr('projects.selectAtLeastOneChannel')}
           </span>
         </div>
       )}
       <details className="mg-registration-options" open={!!initial || undefined}>
-        <summary>{initial ? '프로젝트 표시 설정' : '채널 구성과 프로젝트 꾸미기'}</summary>
+        <summary>
+          {initial ? tr('projects.projectAppearance') : tr('projects.channelsAndAppearance')}
+        </summary>
         <div className={initial ? 'mg-fields' : 'mg-columns'}>
           <div className="mg-fields">
             <div className="mg-name-color">
               <label>
-                색상
+                {tr('projects.color')}
                 <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
               </label>
             </div>
             <label>
-              설명
+              {tr('projects.description')}
               <textarea
                 rows={3}
-                placeholder="프로젝트 목표와 범위"
+                placeholder={tr('projects.projectGoalsAndScope')}
                 maxLength={500}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -519,10 +535,7 @@ function ProjectEditor({
         </div>
       </details>
       {!initial && (
-        <div className="project-note">
-          등록하면 AI 직원 10명이 배정됩니다. 원본은 그대로 유지되며 AI에 자료를 보내려면 별도로
-          허용해야 합니다.
-        </div>
+        <div className="project-note">{tr('projects.adds10AiTeamMembersSourceFilesStay')}</div>
       )}
     </Editor>
   );
@@ -551,16 +564,19 @@ function Settings({
             </h2>
             <button className="outline" disabled={busy} onClick={() => setEditing(true)}>
               <Pencil size={14} />
-              수정
+              {tr('delivery.edit')}
             </button>
           </div>
-          <p className="mg-text">{project.description || '등록된 설명이 없습니다.'}</p>
+          <p className="mg-text">{project.description || tr('projects.noDescriptionYet')}</p>
           <dl>
-            <dt>프로젝트 상태</dt>
-            <dd>{project.archived ? '보관 중' : '사용 중'}</dd>
-            <dt>활성 직원</dt>
-            <dd>{project.members.filter((m) => m.active).length}명</dd>
-            <dt>사용 중인 채널</dt>
+            <dt>{tr('projects.projectStatus')}</dt>
+            <dd>{project.archived ? tr('projects.archived2') : tr('projects.enabled')}</dd>
+            <dt>{tr('projects.activeTeamMembers')}</dt>
+            <dd>
+              {project.members.filter((m) => m.active).length}
+              {counter('people')}
+            </dd>
+            <dt>{tr('projects.activeChannels')}</dt>
             <dd>
               {
                 project.boards.filter(
@@ -570,26 +586,29 @@ function Settings({
                     !project.domains?.some((d) => d.id === b.domainId && d.archived),
                 ).length
               }
-              개
+              {counter('items')}
             </dd>
-            <dt>진행 중인 업무</dt>
-            <dd>{project.running}건</dd>
+            <dt>{tr('projects.activeTasks')}</dt>
+            <dd>
+              {project.running}
+              {counter('entries')}
+            </dd>
           </dl>
         </section>
         <section>
           <h2>
             <FolderOpen size={18} />
-            프로젝트 폴더
+            {tr('projects.projectFolder')}
           </h2>
           {project.folder ? (
             <>
               <FolderDetails info={project.folder} />
               <small className="mg-text">
-                폴더 연결 정보가 바뀌면 이 프로젝트의 미전송 지시·댓글·답글 초안이 모두 삭제됩니다.
+                {tr('projects.changingFolderDetailsRemovesAllUnsentInstructionsComments')}
               </small>
             </>
           ) : (
-            <p className="mg-text">로컬 폴더를 연결하지 않은 예시 프로젝트입니다.</p>
+            <p className="mg-text">{tr('projects.thisSampleProjectHasNoLocalFolder')}</p>
           )}
         </section>
       </div>
@@ -597,10 +616,10 @@ function Settings({
       <section className="mg-line mg-archive">
         <p className="mg-text">
           {project.archived
-            ? '다시 업무를 지시하려면 프로젝트를 복원해 주세요.'
+            ? tr('projects.restoreThisProjectToStartNewTasks')
             : locked
-              ? '진행 중인 업무가 모두 종료된 후 보관할 수 있습니다.'
-              : '보관해도 기존 업무와 보고는 남습니다.'}
+              ? tr('projects.waitForAllTasksToFinishBeforeArchiving')
+              : tr('projects.archivingKeepsExistingTasksAndReports')}
         </p>
         <button
           className="outline"
@@ -608,13 +627,13 @@ function Settings({
           onClick={() => requestArchive(project)}
         >
           <ArchiveIcon size={15} />
-          {project.archived ? '프로젝트 복원' : '프로젝트 보관'}
+          {project.archived ? tr('projects.restoreProject') : tr('projects.archiveProject')}
         </button>
       </section>
       {project.archived && (
         <section className="mg-line mg-archive mg-delete-row">
           <p className="mg-text">
-            영구 삭제하면 업무와 보고를 복원할 수 없습니다. 원본 폴더는 유지됩니다.
+            {tr('projects.permanentDeletionRemovesTasksAndReportsTheOriginal')}
           </p>
           <button
             className="outline mg-delete"
@@ -622,7 +641,7 @@ function Settings({
             onClick={() => requestDelete(project)}
           >
             <Trash2 size={15} />
-            프로젝트 영구 삭제
+            {tr('projects.deleteProjectPermanently')}
           </button>
         </section>
       )}

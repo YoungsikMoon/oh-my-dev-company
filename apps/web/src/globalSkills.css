@@ -106,6 +106,15 @@
   align-items: center;
   min-height: 68px;
 }
+@container tool-list (width > 650px) {
+  .skill-line:lang(en) {
+    grid-template-columns: minmax(0, 1fr) 112px 110px 76px;
+  }
+}
+.global-catalog:lang(en) :is(.skill-launch, .catalog-grant, .skill-assignment, .ai-types button) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .catalog-toggle {
   display: flex;
   align-items: center;

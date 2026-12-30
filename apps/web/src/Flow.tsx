@@ -1,3 +1,5 @@
+import { activityLabel } from './activityLabel.ts';
+import { counter, t as tr, locale } from './i18n.ts';
 import { executionLabel } from './execution';
 import { indexGraph } from './graphIndex';
 import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
@@ -30,7 +32,8 @@ import {
 import { clock, person, taskLabel, Status } from './FlowIdentity';
 import { FlowDetail } from './FlowDetail';
 import { useGitHubRun } from './GitHubRun';
-import { workflows, type PostDetail, type Run } from '../../../packages/contracts/index.ts';
+import { workflows } from './channelPresets.ts';
+import { type PostDetail, type Run } from '../../../packages/contracts/index.ts';
 import {
   graphFrame,
   graphSize,
@@ -91,7 +94,9 @@ function TaskCard({ data }: NodeProps<CardNode>) {
       : role;
   const route = routeName(task);
   const title = taskTitle(task);
-  const messages = task.messages.length ? '대화 ' + task.messages.length + '건' : '';
+  const messages = task.messages.length
+    ? tr('workflow.chat') + task.messages.length + counter('entries')
+    : '';
   if (task.folded)
     return (
       <>
@@ -102,15 +107,18 @@ function TaskCard({ data }: NodeProps<CardNode>) {
           onFocus={(e) => {
             if (e.target.matches(':focus-visible')) focusTask();
           }}
-          aria-label={'자동 보완 ' + task.folded + '회 · 세 단계 펼치기'}
+          aria-label={tr('workflow.showRevisions', { round: task.folded })}
           aria-expanded={false}
           onClick={() => open(task.id)}
         >
-          <span className="flow-role">자동 보완 {task.folded}회</span>
-          <strong>계획 · 수정 · 재검토</strong>
+          <span className="flow-role">
+            {tr('workflow.autoRevision2')} {task.folded}
+            {counter('times')}
+          </span>
+          <strong>{tr('workflow.planEditReview')}</strong>
           <span className="flow-task-foot">
             <Status task={task} state={task.state} />
-            <small>펼치기</small>
+            <small>{tr('workflow.expand')}</small>
           </span>
         </button>
         <Handle type="source" position={Position.Right} />
@@ -134,11 +142,11 @@ function TaskCard({ data }: NodeProps<CardNode>) {
           taskLabel(task),
           task.waitReason,
           messages,
-          '작업 상세 보기',
+          tr('workflow.viewStepDetails'),
         ]
           .filter(Boolean)
           .join(' · ')}
-        title={title + ' · 작업 상세 보기'}
+        title={title + tr('workflow.viewStepDetails2')}
         onClick={() => open(task.id)}
       >
         <span className="flow-role">
@@ -299,7 +307,7 @@ function Controls({
   return (
     <div className="flow-controls">
       <button
-        title="축소"
+        title={tr('workflow.zoomOut')}
         onClick={() => {
           setFollow(false);
           void zoomOut();
@@ -310,8 +318,8 @@ function Controls({
       <button
         type="button"
         className="flow-zoom"
-        title="100%로 보기"
-        aria-label={'현재 ' + scale + '%, 100%로 보기'}
+        title={tr('workflow.resetTo100')}
+        aria-label={tr('workflow.currently') + scale + tr('workflow.resetTo1002')}
         onClick={() => {
           setFollow(false);
           void zoomTo(1);
@@ -320,7 +328,7 @@ function Controls({
         {scale}%
       </button>
       <button
-        title="확대"
+        title={tr('workflow.zoomIn')}
         onClick={() => {
           setFollow(false);
           void zoomIn();
@@ -329,7 +337,7 @@ function Controls({
         <Plus />
       </button>
       <button
-        title="전체 맞춤"
+        title={tr('workflow.fitToView')}
         onClick={() => {
           setFollow(false);
           const { x, y, zoom } = graphFrame(w, h, lastColumn, rows);
@@ -339,13 +347,13 @@ function Controls({
         <Maximize />
       </button>
       <button
-        aria-label="진행 따라가기"
-        title="진행 따라가기"
+        aria-label={tr('workflow.followProgress')}
+        title={tr('workflow.followProgress')}
         aria-pressed={follow}
         onClick={() => setFollow(!follow)}
       >
         <Focus />
-        <span>진행 따라가기</span>
+        <span>{tr('workflow.followProgress')}</span>
       </button>
     </div>
   );
@@ -354,16 +362,17 @@ function Controls({
 function activity(view: Snapshot) {
   if (view.step) return view.step.title;
   const event = view.last!;
-  if (event.activity) return event.activity.state;
+  if (event.activity) return activityLabel(event.activity.state);
   if (event.goalStep) return event.goalStep.reason;
-  if (event.message) return event.message.kind === 'handoff' ? '작업 인계' : '업무 대화';
-  if (event.kind === 'analysis.recorded') return '분석 결과 기록';
-  if (event.report) return '보고 등록';
-  if (event.commit) return '커밋 기록';
-  if (event.kind === 'round.created') return '업무 지시 등록';
+  if (event.message)
+    return event.message.kind === 'handoff' ? tr('workflow.handoff') : tr('chat.taskChat');
+  if (event.kind === 'analysis.recorded') return tr('workflow.analysisRecorded');
+  if (event.report) return tr('workflow.reportPosted');
+  if (event.commit) return tr('workflow.commitRecorded');
+  if (event.kind === 'round.created') return tr('workflow.taskCreated');
   const task = view.nodes.find((n) => n.id in (event.changes ?? {}));
   if (task) return task.title + ' · ' + taskLabel(task);
-  return event.add?.[0]?.title ?? '활동 기록';
+  return event.add?.[0]?.title ?? tr('workflow.activity');
 }
 
 function TaskJump({ view, open }: { view: Snapshot; open: (id: string) => void }) {
@@ -378,15 +387,15 @@ function TaskJump({ view, open }: { view: Snapshot; open: (id: string) => void }
   return (
     <select
       className="flow-jump"
-      aria-label="채널별 작업으로 이동"
+      aria-label={tr('workflow.goToStepsByChannel')}
       value=""
       onChange={(event) => open(event.target.value)}
     >
       <option value="" disabled>
-        {groups.size > 1 ? '채널별 이동 · ' + groups.size : '작업으로 이동'}
+        {groups.size > 1 ? tr('workflow.byChannel') + groups.size : tr('workflow.goToStep')}
       </option>
       {[...groups].map(([key, tasks]) => (
-        <optgroup key={key} label={routeName(tasks[0]) || '업무 흐름'}>
+        <optgroup key={key} label={routeName(tasks[0]) || tr('workflow.workflow')}>
           {tasks.map((task) => (
             <option key={task.id} value={task.id}>
               {taskTitle(task)} · {task.member?.name ?? person(task)[0]} · {taskLabel(task)}
@@ -414,46 +423,75 @@ function TeamProgress({
   const team = view.team!;
   return (
     <>
-      <div className="flow-stats flow-team-stats" role="status" aria-label="자동 협업 현황">
+      <div
+        className="flow-stats flow-team-stats"
+        role="status"
+        aria-label={tr('workflow.teamActivity')}
+      >
         <span>
-          자동 배정 <b>{team.workers.length}명</b>
+          {tr('workflow.autoAssigned')}{' '}
+          <b>
+            {team.workers.length}
+            {counter('people')}
+          </b>
         </span>
-        <span title="기술이사와 QA를 포함해 현재 작업 중인 직원">
-          실행 중 <b>{team.running}명</b>
+        <span title={tr('workflow.activeTeamMembersIncludingTheAiDirectorAnd')}>
+          {tr('workflow.running')}{' '}
+          <b>
+            {team.running}
+            {counter('people')}
+          </b>
         </span>
         {!!team.queued && (
-          <span title="PC의 여유 자원과 확인된 Codex 한도에 맞춰 순서대로 시작합니다.">
-            실행 대기 <b>{team.queued}명</b>
+          <span title={tr('workflow.runsStartInOrderBasedOnAvailableResources')}>
+            {tr('workflow.queued')}{' '}
+            <b>
+              {team.queued}
+              {counter('people')}
+            </b>
           </span>
         )}
         {!!team.waiting && (
           <span>
-            답변 대기 <b>{team.waiting}명</b>
+            {tr('workflow.awaitingReply')}{' '}
+            <b>
+              {team.waiting}
+              {counter('people')}
+            </b>
           </span>
         )}
         {!!view.reworks && (
           <span>
-            보완 <b>{view.reworks}회</b>
+            {tr('workflow.revise')}{' '}
+            <b>
+              {view.reworks}
+              {counter('times')}
+            </b>
           </span>
         )}
-        <span title="배정·질문·답변·검토를 포함해 시작한 호출과 전체 한도">
-          Codex 호출{' '}
+        <span title={tr('workflow.callsStartedForAssignmentsQuestionsAnswersAndReviews')}>
+          {tr('workflow.codexCalls')}{' '}
           <b>
-            {view.turns} / {budget}회
+            {view.turns} / {budget}
+            {counter('times')}
           </b>
         </span>
         {fold && (
           <button type="button" className="flow-fold" aria-expanded={!folded} onClick={fold}>
-            {folded ? '보완 단계 펼치기' : '보완 단계 접기'}
+            {folded ? tr('workflow.expandRevisions') : tr('workflow.collapseRevisions')}
           </button>
         )}
         <TaskJump view={view} open={open} />
       </div>
       {(team.workers.length > 0 || team.check) && (
-        <div className="flow-roster" role="group" aria-label="담당 직원과 통합 검사">
+        <div
+          className="flow-roster"
+          role="group"
+          aria-label={tr('workflow.assigneesAndIntegrationChecks')}
+        >
           {team.check && (
             <button data-state={team.check.state} onClick={() => open('I')}>
-              통합 검사 · {taskLabel(team.check)}
+              {tr('workflow.integrationChecks')} {taskLabel(team.check)}
             </button>
           )}
           {team.workers.map(({ role, name, task }) => (
@@ -463,7 +501,12 @@ function TeamProgress({
               data-state={task?.state}
               onClick={() => task && open(task.id)}
             >
-              {name} · {task ? taskLabel(task) : view.report ? '미실행' : '시작 전'}
+              {name} ·{' '}
+              {task
+                ? taskLabel(task)
+                : view.report
+                  ? tr('workflow.notRun')
+                  : tr('workflow.notStarted')}
             </button>
           ))}
         </div>
@@ -506,21 +549,22 @@ function StepList({
     return <ol className="flow-list">{view.nodes.map(line)}</ol>;
   const labels = new Map<string, string>();
   for (const [id, group] of repairs) {
-    for (const task of group) labels.set(task.id, '자동 보완 ' + (Number(id.slice(1)) - 1) + '회');
+    for (const task of group)
+      labels.set(task.id, tr('workflow.revisionNumber', { round: Number(id.slice(1)) - 1 }));
   }
   const stages: { title: string; tasks: TaskView[] }[] = [];
   for (const task of view.nodes) {
     const title =
       labels.get(task.id) ??
       (task.id === 'F'
-        ? '최종 보고'
+        ? tr('chat.finalReport')
         : task.delivery
-          ? '승인 및 GitHub'
+          ? tr('workflow.approvalGithub')
           : task.id === 'S' || task.role === 'lead'
-            ? '지시와 배정'
+            ? tr('workflow.briefAndAssignments')
             : task.id === 'I' || task.role === 'qa'
-              ? '통합 검사와 검토'
-              : '담당자 협업');
+              ? tr('workflow.integrationAndReview')
+              : tr('workflow.teamwork'));
     if (title !== stages.at(-1)?.title) stages.push({ title, tasks: [] });
     stages.at(-1)!.tasks.push(task);
   }
@@ -539,7 +583,8 @@ function StepList({
               )}
             >
               <summary>
-                {title} · 작업 {tasks.length}개
+                {title} {tr('workflow.step')} {tasks.length}
+                {counter('items')}
               </summary>
               <ol>{tasks.map(line)}</ol>
             </details>
@@ -560,7 +605,7 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
       ? run.id
       : undefined,
   );
-  const delivery = useMemo(() => deliveryHistory(run, post, remote), [run, post, remote]);
+  const delivery = useMemo(() => deliveryHistory(run, post, remote), [run, post, remote, locale()]);
   const length = timelineLength(run, delivery);
   const [initial] = useState(() => {
     const params = new URLSearchParams(location.search);
@@ -579,7 +624,7 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
   const [playing, setPlaying] = useState(false);
   const end = cursor && cursor.end >= cursor.at ? Math.min(length, cursor.end) : length;
   const at = cursor && cursor.at <= end ? cursor.at : end;
-  const view = useMemo(() => projectFlow(run, at, delivery), [run, at, delivery]);
+  const view = useMemo(() => projectFlow(run, at, delivery), [run, at, delivery, locale()]);
   const compact = useMemo(() => foldRepairs(view), [view]);
   const canvas = folded && !list ? compact : view;
   const chosen = view.nodes.find((n) => n.id === selected);
@@ -657,11 +702,11 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
     return () => window.clearTimeout(timer);
   }, [cursor, playing]);
 
-  if (!view.last) return <button onClick={onBack}>업무로 돌아가기</button>;
+  if (!view.last) return <button onClick={onBack}>{tr('workflow.backToTask')}</button>;
   return (
     <section
       className="flow-root"
-      aria-label="업무 흐름"
+      aria-label={tr('workflow.workflow')}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && chosen && !event.defaultPrevented) {
           // The enclosing workspace handles Escape to exit full screen.
@@ -672,7 +717,7 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
     >
       <div className="flow-heading">
         {!embedded && (
-          <button title="업무로 돌아가기" onClick={onBack}>
+          <button title={tr('workflow.backToTask')} onClick={onBack}>
             <ArrowLeft />
           </button>
         )}
@@ -680,11 +725,12 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
           <small>
             {cursor && (
               <span className="flow-history">
-                {playing ? '기록 재생 중' : '기록 보기'} · {at}/{end}
+                {playing ? tr('workflow.playingHistory') : tr('workflow.viewHistory')} · {at}/{end}
               </span>
             )}
             {run.settings && workflows[run.settings.workflow] + ' · '}
-            {run.round}차 업무 흐름 · {executionLabel(!!run.settings?.live, run.mode)}
+            {tr('workflow.runHeading', { round: run.round })}{' '}
+            {executionLabel(!!run.settings?.live, run.mode)}
           </small>
           {view.commonRoute && (
             <span className="flow-context" title={view.commonRoute}>
@@ -698,12 +744,12 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
           {list ? (
             <>
               <Network />
-              그래프
+              {tr('workflow.graph')}
             </>
           ) : (
             <>
               <ListOrdered />
-              순서 보기
+              {tr('workflow.timeline')}
             </>
           )}
         </button>
@@ -729,21 +775,30 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
           ) : (
             <div className="flow-stats">
               <span>
-                작업 <b>{Math.max(0, view.nodes.length - 2)}</b>
+                {tr('workflow.nodeCount')} <b>{Math.max(0, view.nodes.length - 2)}</b>
               </span>
               <span>
-                {run.settings?.live ? '배정' : '실행'}{' '}
+                {run.settings?.live ? tr('workflow.assigned') : tr('workflow.turnCount')}{' '}
                 <b>
                   {view.turns}
-                  {run.settings?.live ? ' / ' + run.settings.live.turns : ''}턴
+                  {run.settings?.live ? ' / ' + run.settings.live.turns : ''}
+                  {counter('turns')}
                 </b>
               </span>
               <span>
-                보완 <b>{view.reworks}회</b>
+                {tr('workflow.revise')}{' '}
+                <b>
+                  {view.reworks}
+                  {counter('times')}
+                </b>
               </span>
               {active.length > 0 && (
                 <span>
-                  진행 중 <b>{active.length}명</b>
+                  {tr('projects.inProgress2')}{' '}
+                  <b>
+                    {active.length}
+                    {counter('people')}
+                  </b>
                 </span>
               )}
               <TaskJump view={view} open={open} />
@@ -798,13 +853,17 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
           />
         )}
       </div>
-      <div className="flow-timeline" aria-label="활동 이력">
+      <div className="flow-timeline" aria-label={tr('workflow.activityHistory')}>
         <div className="flow-play">
-          <button title="이전 활동" disabled={at <= 1} onClick={() => seek(at - 1)}>
+          <button
+            title={tr('workflow.previousEvent')}
+            disabled={at <= 1}
+            onClick={() => seek(at - 1)}
+          >
             <ChevronLeft />
           </button>
           <button
-            title={playing ? '재생 일시정지' : '기록 재생'}
+            title={playing ? tr('workflow.pausePlayback') : tr('workflow.playHistory')}
             disabled={end <= 1}
             onClick={() => {
               if (playing) setPlaying(false);
@@ -817,7 +876,11 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
           >
             {playing ? <Pause /> : <Play />}
           </button>
-          <button title="다음 활동" disabled={at >= end} onClick={() => seek(at + 1)}>
+          <button
+            title={tr('workflow.nextEvent')}
+            disabled={at >= end}
+            onClick={() => seek(at + 1)}
+          >
             <ChevronRight />
           </button>
         </div>
@@ -835,8 +898,13 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
             min={1}
             max={end}
             value={at}
-            aria-label="활동 시점"
-            aria-valuetext={`${end}개 중 ${at}번째 · ${clock(view.step?.time ?? view.last.createdAt)} · ${activity(view)}`}
+            aria-label={tr('workflow.activityTime')}
+            aria-valuetext={tr('workflow.of', {
+              v1: end,
+              v2: at,
+              v3: clock(view.step?.time ?? view.last.createdAt),
+              v4: activity(view),
+            })}
             onChange={(event) => seek(event.target.valueAsNumber)}
           />
         </div>
@@ -850,8 +918,17 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
             setFollow(true);
           }}
         >
-          {length > end && <span>새 활동 {length - end}건</span>}
-          {cursor ? '현재로' : view.report && !target ? '마지막 기록' : '실시간'}
+          {length > end && (
+            <span>
+              {tr('workflow.newEvents')} {length - end}
+              {counter('entries')}
+            </span>
+          )}
+          {cursor
+            ? tr('workflow.goLive')
+            : view.report && !target
+              ? tr('workflow.lastEvent')
+              : tr('workflow.live')}
         </button>
       </div>
     </section>

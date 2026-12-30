@@ -110,10 +110,11 @@ pub fn create(db: &mut Connection, key: &str, body: &Value) -> Result<Value> {
 }
 
 pub fn seed(db: &Connection) -> Result<()> {
+    let policy = crate::locale::current();
     let body = json!({
         "projectId": "p-demo", "mode": "development",
-        "title": "주문 목록 검색 조건 유지",
-        "instruction": "주문 목록의 검색 조건과 페이지를 복원하고 검증해 주세요."
+        "title": policy.seed("주문 목록 검색 조건 유지"),
+        "instruction": policy.seed("주문 목록의 검색 조건과 페이지를 복원하고 검증해 주세요.")
     });
     insert_post(db, &body, true)?;
     while advance(db)? {}
@@ -133,7 +134,14 @@ fn insert_post(db: &Connection, body: &Value, sample: bool) -> Result<Value> {
     if legacy {
         input["workflow"] = body["mode"].clone();
     }
-    let settings = projects::snapshot(db, project_id, board_id, &input)?;
+    let mut settings = projects::snapshot(db, project_id, board_id, &input)?;
+    let policy = crate::locale::current();
+    let language = if sample {
+        policy.language
+    } else {
+        policy.simulation_language(body["instruction"].as_str().unwrap_or_default())
+    };
+    settings["responseLanguage"] = language.into();
     let post_id = if sample { "b26".into() } else { uuid() };
     let time = now();
     db.execute(
@@ -144,7 +152,7 @@ fn insert_post(db: &Connection, body: &Value, sample: bool) -> Result<Value> {
                 settings["criteria"].as_str(), settings["restrictions"].as_str()],
     )?;
     let plan = if legacy {
-        workflow::legacy(body, sample)?
+        workflow::legacy(body, sample, language == "en")?
     } else {
         workflow::simulate(body, 1, &settings)?
     };
@@ -420,7 +428,10 @@ pub fn follow_up(db: &mut Connection, key: &str, post_id: &str, body: &Value) ->
             }
         }
         input["title"] = post.title.into();
-        let settings = projects::snapshot(db, &post.project, Some(&post.board), &input)?;
+        let mut settings = projects::snapshot(db, &post.project, Some(&post.board), &input)?;
+        settings["responseLanguage"] = crate::locale::current()
+            .simulation_language(input["instruction"].as_str().unwrap_or_default())
+            .into();
         let round = post.round + 1;
         let plan = workflow::simulate(&input, round, &settings)?;
         let run_id = begin_round(db, post_id, round, &input, &time, &settings, plan)?;
@@ -583,10 +594,15 @@ pub fn cancel(db: &mut Connection, key: &str, run_id: &str) -> Result<Value> {
         for state in states.values_mut() {
             *state = "cancelled".into();
         }
+        let english: bool = db.query_row(
+            "SELECT json_extract(settings,'$.responseLanguage') IS 'en' FROM runs WHERE id=?",
+            [run_id],
+            |r| r.get(0),
+        )?;
         let event = json!({
             "seq": seq + 1, "kind": "round.closed", "status": "cancelled", "changes": states,
             "report": {"kind": "report", "source": "team_records", "owner": "lead",
-                "summary": "[합성 보고] 대표 요청으로 작업을 중단했습니다. 원본에 반영된 변경은 없습니다."}
+                "summary": if english { "[Simulation] Stopped at the owner's request. No changes were applied to the original." } else { "[합성 보고] 대표 요청으로 작업을 중단했습니다. 원본에 반영된 변경은 없습니다." }}
         });
         let comment_id = publish(db, run_id, &post_id, seq, &event, &Value::Null, &now())?;
         Ok(json!({"postId": post_id, "runId": run_id, "commentId": comment_id}))

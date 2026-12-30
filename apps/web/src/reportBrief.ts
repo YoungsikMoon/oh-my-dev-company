@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type { Delivery, FlowEvent } from '../../../packages/contracts/index.ts';
 import { reportOutline } from './chatFileLinks.ts';
 import { isCurrent, matchesDelivery, matchesRound, type WorkScope } from './resultData.ts';
@@ -78,17 +79,18 @@ export function briefReport(scope: WorkScope, delivery: Changes = {}) {
 
   let conclusion = dev
     ? applied
-      ? '원본에 변경을 반영했습니다.'
-      : '격리 작업본의 검토가 끝났습니다.'
-    : '읽기 전용 검토가 끝났습니다.';
+      ? tr('workflow.appliedToSource')
+      : tr('workflow.isolatedReviewFinished')
+    : tr('workflow.readOnlyReviewFinished');
   if (!passed)
     conclusion =
-      run.status === 'cancelled' ? '이번 회차를 중단했습니다.' : '이번 회차를 완료하지 못했습니다.';
-  else if (remoteIssue) conclusion = '로컬 작업 이후 원격 결과를 확인해야 합니다.';
-  else if (approval) conclusion = 'GitHub 반영에 대표 승인이 필요합니다.';
-  else if (remotePending) conclusion = '원격 반영과 검사가 진행 중입니다.';
-  else if (current && post.completedAt) conclusion = '대표가 업무를 완료했습니다.';
-  if (!live) conclusion = passed ? '모의 실행을 마쳤습니다.' : '모의 실행을 완료하지 못했습니다.';
+      run.status === 'cancelled' ? tr('workflow.runStopped') : tr('workflow.runIncomplete');
+  else if (remoteIssue) conclusion = tr('workflow.checkRemoteResultsAfterLocalWork');
+  else if (approval) conclusion = tr('workflow.githubPushNeedsOwnerApproval');
+  else if (remotePending) conclusion = tr('workflow.remoteDeliveryAndChecksInProgress');
+  else if (current && post.completedAt) conclusion = tr('workflow.ownerCompletedTheTask');
+  if (!live)
+    conclusion = passed ? tr('workflow.simulationFinished') : tr('workflow.simulationIncomplete');
 
   // Older reports start with the director's assignment. Show findings instead,
   // only when we can match that assignment against the recorded evidence.
@@ -104,70 +106,80 @@ export function briefReport(scope: WorkScope, delivery: Changes = {}) {
   const description = leadSentence(
     !live && !latest && main.startsWith('[합성 보고]') && main.includes(demoIntro)
       ? main.slice(main.lastIndexOf(demoIntro) + demoIntro.length)
-      : main,
+      : !live && !latest && main.startsWith('[Simulated report] ') && main.includes('\n')
+        ? main.slice(main.indexOf('\n') + 1)
+        : main,
   );
   const changes = latest
-    ? '보완 v' + latest.version + ' · ' + (description ?? '대표가 확인한 보완 내용을 참고하세요.')
-    : (description ?? '본문과 근거를 펼쳐 확인하세요.');
+    ? tr('workflow.addendumV') +
+      latest.version +
+      ' · ' +
+      (description ?? tr('workflow.seeTheAddendumConfirmedByTheOwner'))
+    : (description ?? tr('workflow.expandTheOriginalReportAndEvidence'));
 
   let checks = verified
-    ? '독립 QA 통과'
+    ? tr('workflow.independentQaPassed')
     : qa?.status === 'changes_requested'
-      ? '독립 QA 보완 요청'
-      : '독립 QA 결과 미확인';
+      ? tr('workflow.independentQaRequestedChanges')
+      : tr('workflow.independentQaUnknown');
   if (goals?.length)
     checks +=
-      ' · 목표 ' +
+      tr('workflow.goal4') +
       goals.filter((c) => c.verdict === 'verified').length +
       '/' +
       goals.length +
-      '개 확인';
-  if (github === 'succeeded') checks += ' · 원격 검사 성공';
-  if (!live) checks = '실제 검사는 실행하지 않았습니다.';
+      tr('workflow.checked');
+  if (github === 'succeeded') checks += tr('workflow.remoteChecksPassed');
+  if (!live) checks = tr('workflow.noRealChecksWereRun');
 
   const diff = valid && delivery.parsed;
   const paths = closed.changedFiles;
   let files = !live
-    ? '변경 없음 · 원본 미반영'
+    ? tr('workflow.noChangesNotApplied')
     : !dev
-      ? '읽기 전용 · 변경 없음'
-      : '확정된 변경 내역 없음';
+      ? tr('workflow.readOnlyNoChanges')
+      : tr('workflow.noConfirmedChanges');
   if (dev && passed) {
     const match =
       diff &&
       (!paths ||
         (paths.length === diff.files.length && diff.files.every((f) => paths.includes(f.path))));
     files = match
-      ? diff.files.length + '개 · 추가 ' + diff.added + '줄 · 삭제 ' + diff.removed + '줄'
+      ? diff.files.length +
+        tr('workflow.added') +
+        diff.added +
+        tr('workflow.linesRemoved') +
+        diff.removed +
+        tr('chat.lines')
       : paths?.length
-        ? paths.length + '개 · 줄 수 미확인'
-        : '변경 규모 미확인';
+        ? paths.length + tr('workflow.lineCountUnknown')
+        : tr('workflow.changeSizeUnknown');
   }
 
   let risk = !live
-    ? '실제 결과는 별도 확인이 필요합니다.'
+    ? tr('workflow.verifyRealResultsSeparately')
     : !dev
-      ? '정적 검토만으로는 실행 결과와 실제 반영 여부를 확인할 수 없습니다.'
-      : '기록된 검사 범위 밖의 동작과 배포 여부는 미확인입니다.';
-  if (open) risk = leadSentence(open.reason) ?? '미확인 또는 미달인 목표 기준이 있습니다.';
-  if (!passed) risk = '완료하지 못한 단계와 종료 사유를 확인하세요.';
+      ? tr('workflow.staticReviewCannotConfirmExecutionOrDelivery')
+      : tr('workflow.behaviorOutsideRecordedChecksAndDeploymentRemainUnverified');
+  if (open) risk = leadSentence(open.reason) ?? tr('workflow.someCriteriaAreUnmetOrUnverified');
+  if (!passed) risk = tr('workflow.reviewIncompleteStepsAndTheReasonForStopping');
   if (remoteIssue)
     risk =
       github === 'unknown'
-        ? 'GitHub 반영 여부가 불명확합니다. 중복 실행에 주의하세요.'
-        : 'GitHub 반영 또는 CI가 완료되지 않았습니다.';
-  else if (approval) risk = '승인 대기 중인 대상의 원격 반영과 검사는 아직 확인되지 않았습니다.';
-  else if (remotePending) risk = '원격 결과가 아직 확정되지 않았습니다.';
-  if (latest) risk += ' 보완 내용은 AI 분석이며 별도 검증이 필요합니다.';
-  let decision = '보고를 검토한 뒤 업무 완료 또는 보완을 선택하세요.';
-  if (!current) decision = '이전 보고입니다. 최신 회차에서 판단하세요.';
-  else if (remoteIssue) decision = '재시도 전에 GitHub 기록과 실제 반영 상태를 대조하세요.';
-  else if (approval) decision = 'GitHub 대상과 승인 범위를 검토하고 반영 여부를 결정하세요.';
-  else if (remotePending) decision = '원격 결과를 기다리세요.';
-  else if (!passed || open) decision = '남은 작업의 보완 여부를 결정하세요.';
-  else if (post.completedAt) decision = '추가로 결정할 사항이 없습니다.';
-  else if (pending)
-    decision = '원본 반영 여부를 결정하세요. 새 회차를 시작하면 이 변경은 승인할 수 없습니다.';
-  else if (dev && !applied) decision = '원본 반영 상태를 먼저 확인하세요.';
+        ? tr('workflow.githubDeliveryIsUncertainAvoidDuplicatePushes')
+        : tr('workflow.githubDeliveryOrCiIsIncomplete');
+  else if (approval) risk = tr('workflow.remoteDeliveryAndChecksForPendingTargetsAre');
+  else if (remotePending) risk = tr('workflow.remoteResultPending');
+  if (latest) risk += tr('workflow.aiGeneratedAdditionsNeedSeparateVerification');
+  let decision = tr('workflow.reviewTheReportThenCompleteOrRequestChanges');
+  if (!current) decision = tr('workflow.pastReportDecideOnTheLatestRun');
+  else if (remoteIssue)
+    decision = tr('workflow.compareGithubHistoryWithActualChangesBeforeRetrying');
+  else if (approval) decision = tr('workflow.reviewGithubDestinationsAndScopeBeforeApproving');
+  else if (remotePending) decision = tr('workflow.waitForRemoteResults');
+  else if (!passed || open) decision = tr('workflow.decideWhetherToReviseRemainingWork');
+  else if (post.completedAt) decision = tr('workflow.noFurtherDecisions');
+  else if (pending) decision = tr('workflow.decideWhetherToApplyChangesStartingANew');
+  else if (dev && !applied) decision = tr('workflow.checkLocalChangesFirst');
   return { conclusion, changes, checks, files, risk, decision };
 }

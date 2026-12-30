@@ -1,3 +1,4 @@
+import { t as tr, language } from './i18n.ts';
 import { lazy, Suspense, useContext, useState } from 'react';
 import { Box, ChevronDown, ExternalLink, History, RefreshCw, Scale } from 'lucide-react';
 import { productName, productVersion } from '../../../packages/contracts/product.ts';
@@ -33,18 +34,18 @@ function UpdateActions() {
   }
   const label = (
     <>
-      다운로드 페이지 <ExternalLink size={14} aria-hidden="true" />
+      {tr('desk.downloads')} <ExternalLink size={14} aria-hidden="true" />
     </>
   );
   return (
-    <div role="region" className="about-update" aria-label="업데이트">
+    <div role="region" className="about-update" aria-label={tr('desk.updates')}>
       <div>
         <strong role="status">
-          {updates?.supported === false ? 'GitHub에서 최신 버전을 확인하세요.' : updates?.status}
+          {updates?.supported === false
+            ? tr('desk.checkGithubForTheLatestVersion')
+            : updates?.status}
         </strong>
-        {updates?.supported && (
-          <p>버전 확인 시 GitHub에 연결합니다. 업무 내용은 보내지 않습니다.</p>
-        )}
+        {updates?.supported && <p>{tr('desk.checkingForUpdatesConnectsToGithubNoTask')}</p>}
       </div>
       <div className="about-update-actions">
         {updates?.supported && (
@@ -55,7 +56,7 @@ function UpdateActions() {
             disabled={!updates.connected || updates.checking}
           >
             <RefreshCw size={14} aria-hidden="true" />
-            업데이트 확인
+            {tr('desk.checkForUpdates')}
           </button>
         )}
         {updates?.supported === false ? (
@@ -75,7 +76,7 @@ function UpdateActions() {
       </div>
       {failed && (
         <p role="alert">
-          브라우저를 열지 못했습니다. 아래 주소를 복사해 브라우저에서 여세요.
+          {tr('desk.couldntOpenABrowserCopyTheAddressBelow')}
           <code>{downloads}</code>
         </p>
       )}
@@ -84,9 +85,19 @@ function UpdateActions() {
 }
 
 function Changes({ release }: { release: Release }) {
+  const english = language() === 'en';
+  const changes =
+    english && release.version === '1.1.0'
+      ? [
+          { title: tr('desk.languagePreferences'), description: tr('desk.newProfiles') },
+          { title: tr('desk.teamAliases'), description: tr('desk.newTeamAliases') },
+          { title: tr('desk.tasksAndChat'), description: tr('desk.futureRuns') },
+          { title: tr('desk.checksAndStatus'), description: tr('desk.statusPolicy') },
+        ]
+      : release.changes;
   return (
-    <ul className="about-changes">
-      {release.changes.map((item, i) => (
+    <ul className="about-changes" lang={changes === release.changes ? 'ko' : 'en'}>
+      {changes.map((item, i) => (
         <li key={i}>
           <strong>{item.title}</strong>
           <p>{item.description}</p>
@@ -104,7 +115,7 @@ function ReleaseHistory() {
           <>
             <strong>v{release.version}</strong>
             {release.date && <time dateTime={release.date}>{release.date}</time>}
-            <span>{release.status}</span>
+            <span>{tr(release.status === '공개' ? 'desk.published' : 'desk.unpublished')}</span>
           </>
         );
         return i === 0 ? (
@@ -116,6 +127,9 @@ function ReleaseHistory() {
           <details key={release.version}>
             <summary>
               {label}
+              {language() === 'en' && release.version !== '1.1.0' && (
+                <small lang="ko">한국어</small>
+              )}
               <ChevronDown size={16} aria-hidden="true" />
             </summary>
             <Changes release={release} />
@@ -136,20 +150,23 @@ export default function About() {
         </span>
         <div>
           <h2>{productName}</h2>
-          <p>현재 버전 v{productVersion} · MIT 라이선스</p>
+          <p>
+            {tr('desk.currentVersionV')}
+            {productVersion} {tr('desk.mitLicense')}
+          </p>
         </div>
       </header>
       <UpdateActions />
-      <div className="about-tabs" role="group" aria-label="앱 정보 항목">
+      <div className="about-tabs" role="group" aria-label={tr('desk.aboutThisApp')}>
         <button type="button" aria-pressed={!notices} onClick={() => showNotices(false)}>
-          <History size={16} aria-hidden="true" /> 변경 이력
+          <History size={16} aria-hidden="true" /> {tr('desk.releaseNotes')}
         </button>
         <button type="button" aria-pressed={notices} onClick={() => showNotices(true)}>
-          <Scale size={16} aria-hidden="true" /> 오픈소스 고지
+          <Scale size={16} aria-hidden="true" /> {tr('desk.openSourceNotices')}
         </button>
       </div>
       {notices ? (
-        <Suspense fallback={<p role="status">오픈소스 고지문을 불러오고 있습니다.</p>}>
+        <Suspense fallback={<p role="status">{tr('desk.loadingOpenSourceNotices')}</p>}>
           <Notices />
         </Suspense>
       ) : (

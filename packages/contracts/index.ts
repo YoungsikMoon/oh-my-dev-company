@@ -130,6 +130,8 @@ export function parallelTeam(turns: LiveChoice['turns']) {
   return turns === 4 || turns === 6;
 }
 export interface RunSettings {
+  /** Fixed when a round is queued. Records from v1.0 used Korean. */
+  responseLanguage?: 'ko' | 'en';
   /** This round did not share a stored goal. Do not infer retry consent. */
   manualGoal?: true;
   goal?: {
@@ -319,7 +321,14 @@ export interface FlowEvent {
   deliveryRoute?: FlowRoute;
   ciRoute?: FlowRoute;
   execution?: ExecutionDetail;
-  activity?: { node: string; names: string[]; state: string; tokens?: number; callRef?: string };
+  activity?: {
+    node: string;
+    names: string[];
+    state: string;
+    tokens?: number;
+    callRef?: string;
+    checkStatuses?: CheckStatus[];
+  };
   seq: number;
   kind: string;
   status: string;
@@ -345,6 +354,7 @@ export interface FlowEvent {
   verifiedTree?: string;
   commit?: string;
 }
+export type CheckStatus = 'passed' | 'failed' | 'unverified';
 export interface Delivery {
   approvalScope: string;
   added?: string[];
@@ -360,6 +370,7 @@ export interface Delivery {
   tree: string;
   diff: string;
   checks: string[];
+  checkStatuses?: CheckStatus[];
   applied: boolean;
 }
 export interface Run {

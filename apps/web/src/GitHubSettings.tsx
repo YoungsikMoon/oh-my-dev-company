@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { GitBranch, ArrowUp, Trash2 } from 'lucide-react';
@@ -37,9 +38,9 @@ export function GitHubSettings({ id }: { id: string }) {
   if (query.isError)
     return (
       <p role="alert">
-        GitHub 설정을 가져오지 못했습니다.{' '}
+        {tr('delivery.couldntLoadGithubSettings')}{' '}
         <button className="link" onClick={() => void query.refetch()}>
-          다시 조회
+          {tr('delivery.refresh')}
         </button>
       </p>
     );
@@ -97,7 +98,7 @@ export function GitHubSettings({ id }: { id: string }) {
         </h2>
         {!draft && (
           <button className="outline" onClick={edit}>
-            {data.enabled ? '연결 관리' : '연결 설정'}
+            {data.enabled ? tr('delivery.manageConnection') : tr('delivery.connectionSettings')}
           </button>
         )}
       </div>
@@ -108,16 +109,17 @@ export function GitHubSettings({ id }: { id: string }) {
               {i + 1}. {c.repo} / {c.branch}
             </b>
             <small>
-              연결 확인 당시 @{c.login} · {c.remote} · {c.workflowName} ·{' '}
-              {c.protected ? '보호 브랜치 · PR 필요' : '대표 승인 후 반영'} ·{' '}
-              {deployment(c.deployment)}
+              {tr('delivery.lastCheckedAs')}
+              {c.login} · {c.remote} · {c.workflowName} ·{' '}
+              {c.protected
+                ? tr('delivery.protectedBranchPrRequired')
+                : tr('delivery.ownerApprovalRequired')}{' '}
+              · {deployment(c.deployment)}
             </small>
           </div>
         ))
       ) : (
-        <p className="mg-text">
-          연결 안 됨 · 연결하면 최종 보고에서 푸시를 승인하고 CI 결과를 확인할 수 있습니다.
-        </p>
+        <p className="mg-text">{tr('delivery.connectGithubToApprovePushesAndCheckCi')}</p>
       )}
       {draft && (
         <form
@@ -126,15 +128,14 @@ export function GitHubSettings({ id }: { id: string }) {
             void save(true);
           }}
         >
-          <p>
-            이 PC의 GitHub CLI 로그인과 프로젝트의 Git 원격을 확인합니다. 원본 반영과 푸시는
-            업무별로 승인합니다. 앞선 대상의 검사가 통과하면 다음 대상에 반영합니다.
-          </p>
+          <p>{tr('delivery.checkTheLocalGithubCliAccountAndGit')}</p>
           {draft.map((t, i) => (
             <fieldset disabled={pending} key={i}>
-              <legend>반영 순서 {i + 1}</legend>
+              <legend>
+                {tr('delivery.deliveryOrder')} {i + 1}
+              </legend>
               <label>
-                원격 이름
+                {tr('delivery.remoteName')}
                 <input
                   value={t.remote}
                   required
@@ -142,44 +143,44 @@ export function GitHubSettings({ id }: { id: string }) {
                 />
               </label>
               <label>
-                대상 브랜치
+                {tr('delivery.targetBranch')}
                 <input
                   value={t.branch}
                   required
-                  placeholder="기존 브랜치 이름"
+                  placeholder={tr('delivery.existingBranchName')}
                   onChange={(e) => change(i, { branch: e.target.value.trim() })}
                 />
               </label>
               <label>
-                Actions 파일
+                {tr('delivery.actionsWorkflow')}
                 <input
                   value={t.workflow}
                   required
-                  placeholder="예) ci.yml"
+                  placeholder={tr('delivery.eGCiYml')}
                   onChange={(e) => change(i, { workflow: e.target.value.trim() })}
                 />
               </label>
               <label>
-                필수 작업 이름
+                {tr('delivery.requiredJobs')}
                 <input
                   value={t.checks}
-                  placeholder="예) test, build"
+                  placeholder={tr('delivery.eGTestBuild')}
                   onChange={(e) => change(i, { checks: e.target.value })}
                 />
               </label>
               <label>
-                푸시 시 배포
+                {tr('delivery.deployOnPush')}
                 <select
                   value={t.deployment}
                   onChange={(e) => change(i, { deployment: e.target.value as Draft['deployment'] })}
                 >
-                  <option value="unknown">확인 필요</option>
-                  <option value="automatic">자동 배포 연결</option>
-                  <option value="none">배포 없음 확인</option>
+                  <option value="unknown">{tr('delivery.reviewNeeded')}</option>
+                  <option value="automatic">{tr('delivery.automaticDeployment')}</option>
+                  <option value="none">{tr('delivery.noDeploymentConfirmed')}</option>
                 </select>
               </label>
               <label>
-                러너 분당 USD · 선택
+                {tr('delivery.usdPerRunnerMinuteOptional')}
                 <input
                   type="number"
                   step="any"
@@ -202,7 +203,7 @@ export function GitHubSettings({ id }: { id: string }) {
                   }}
                 >
                   <ArrowUp size={14} />
-                  위로
+                  {tr('delivery.up')}
                 </button>
               )}
               {draft.length > 1 && (
@@ -212,14 +213,13 @@ export function GitHubSettings({ id }: { id: string }) {
                   onClick={() => set(draft.filter((_, n) => i !== n))}
                 >
                   <Trash2 size={14} />
-                  대상 제외
+                  {tr('delivery.removeTarget')}
                 </button>
               )}
             </fieldset>
           ))}
           <small>
-            배포 연동 여부는 저장소 관리자가 확인한 값입니다. 워크플로와 외부 배포 서비스를
-            확인하세요. 필수 작업을 비우면 워크플로 전체 결과를 확인합니다.
+            {tr('delivery.theRepositoryAdminSpecifiesDeploymentBehaviorCheckWorkflows')}
           </small>
           {error && <p role="alert">{error}</p>}
           <div className="rd-actions">
@@ -230,7 +230,7 @@ export function GitHubSettings({ id }: { id: string }) {
                 disabled={pending}
                 onClick={() => set([...draft, initial()])}
               >
-                + 대상 추가
+                {tr('delivery.addTarget')}
               </button>
             )}
             {data.enabled && (
@@ -240,7 +240,7 @@ export function GitHubSettings({ id }: { id: string }) {
                 disabled={pending}
                 onClick={() => void save(false)}
               >
-                연결 해제
+                {tr('delivery.disconnect')}
               </button>
             )}
             <button
@@ -249,10 +249,10 @@ export function GitHubSettings({ id }: { id: string }) {
               disabled={pending}
               onClick={() => set(undefined)}
             >
-              취소
+              {tr('tasks.cancel')}
             </button>
             <button className="primary" disabled={pending}>
-              {pending ? '연결 확인 중…' : '연결 확인 후 저장'}
+              {pending ? tr('delivery.checkingConnection') : tr('delivery.verifyAndSave')}
             </button>
           </div>
         </form>
@@ -262,8 +262,8 @@ export function GitHubSettings({ id }: { id: string }) {
 }
 export function deployment(status: Target['deployment']) {
   return status === 'none'
-    ? '배포 없음으로 설정'
+    ? tr('delivery.markedAsNoDeployment')
     : status === 'automatic'
-      ? '자동 배포 연결'
-      : '배포 여부 미확인';
+      ? tr('delivery.automaticDeployment')
+      : tr('delivery.deploymentUnknown');
 }

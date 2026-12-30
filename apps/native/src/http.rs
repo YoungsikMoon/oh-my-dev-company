@@ -29,9 +29,14 @@ fn malformed() -> Error {
     Error::new(400, "요청 형식을 확인해 주세요.")
 }
 async fn handle(State(office): State<Arc<Office>>, req: Request) -> Response {
-    let mut res = dispatch(office, req)
-        .await
-        .unwrap_or_else(IntoResponse::into_response);
+    let policy = crate::locale::Policy::from_headers(req.headers());
+    let mut res = crate::locale::REQUEST
+        .scope(policy, async move {
+            dispatch(office, req)
+                .await
+                .unwrap_or_else(IntoResponse::into_response)
+        })
+        .await;
     let h = res.headers_mut();
     h.insert(X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     h.insert(CACHE_CONTROL, "no-store".parse().unwrap());
@@ -50,6 +55,9 @@ fn guard(office: &Office, headers: &HeaderMap, path: &str) -> Result<()> {
         "x-omdc-desktop",
         "x-omdc-client",
         "x-omdc-api",
+        "x-omdc-language",
+        "x-omdc-language-probe",
+        "x-omdc-ai-language",
         "authorization",
         "idempotency-key",
         "content-type",
@@ -109,6 +117,25 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
     let (parts, body) = req.into_parts();
     let path = parts.uri.path();
     guard(&office, &parts.headers, path)?;
+    // Let a new visitor choose a language before the first session fixes the
+    // demo's names and immutable task history. This grants no session cookie.
+    if let Some(probe) = parts.headers.get("x-omdc-language-probe") {
+        if path != "/api/v1/session" || parts.method != Method::GET || probe != "1" {
+            return Err(malformed());
+        }
+        query(&parts.uri, &[])?;
+        let legacy = !office.demo && office.sql(|db| crate::db::legacy_profile(db)).await?;
+        return Ok(Json(json!({ "legacyProfile": legacy })).into_response());
+    }
+    if office.demo
+        && ((path == "/api/v1/session" && parts.method == Method::GET)
+            || (path == "/api/v1/agent" && parts.method == Method::POST))
+    {
+        office
+            .demo_ready
+            .get_or_try_init(|| async { office.sql(crate::db::seed_demo).await })
+            .await?;
+    }
     // A local readiness probe must not need or issue representative credentials.
     if path == "/health" && parts.method == Method::GET && parts.uri.query().is_none() {
         return Ok(Json(json!({
@@ -330,13 +357,16 @@ async fn asset(office: Arc<Office>, path: &str) -> Result<Response> {
 async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> Result<Response> {
     let result = match route {
         ["session"] => {
-            let cursor = office.sql(|db| queries::cursor(db)).await?;
+            let (cursor, legacy) = office
+                .sql(|db| Ok((queries::cursor(db)?, crate::db::legacy_profile(db)?)))
+                .await?;
             let cookie = format!("{}; HttpOnly; SameSite=Strict; Path=/api/v1", office.cookie);
             return Ok((
                 [(SET_COOKIE, cookie)],
                 Json(json!({
                     "cursor":cursor, "version":env!("CARGO_PKG_VERSION"), "synthetic":office.demo, "readOnlyCodex":true,
-                    "demo":office.demo, "liveDevelopment":!office.demo, "updates":true
+                    "demo":office.demo, "liveDevelopment":!office.demo, "updates":true,
+                    "legacyProfile":!office.demo && legacy
                 })),
             )
                 .into_response());
@@ -611,13 +641,15 @@ pub(crate) async fn post(
             input::delete_post(&b)?;
             // Finish cleanup and notify other windows even if this client disconnects.
             let office = office.clone();
-            tokio::spawn(async move {
-                let result = bridge::request(&office, "delete-post", &id, &key, &b).await?;
-                let _ = office
-                    .changes
-                    .send(Some(("post.deleted", result["postId"].to_string())));
-                Ok(result)
-            })
+            tokio::spawn(
+                crate::locale::REQUEST.scope(crate::locale::current(), async move {
+                    let result = bridge::request(&office, "delete-post", &id, &key, &b).await?;
+                    let _ = office
+                        .changes
+                        .send(Some(("post.deleted", result["postId"].to_string())));
+                    Ok(result)
+                }),
+            )
             .await
             .map_err(|_| Error::internal())?
         }
@@ -759,6 +791,44 @@ async fn events(office: Arc<Office>, mut after: i64) -> Result<Response> {
         ),
     )
         .into_response())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn language_probe_preserves_the_uninitialized_demo_and_desktop_gate() -> Result<()> {
+    let (_stop, done) = tokio::sync::watch::channel(false);
+    let mut office = crate::runtime::test_office(
+        Default::default(),
+        Default::default(),
+        crate::db::open_personal(std::path::Path::new(":memory:"))?,
+        true,
+        done,
+    );
+    let state = Arc::get_mut(&mut office).unwrap();
+    state.demo_ready = tokio::sync::OnceCell::new();
+    state.desktop_key = Some("fixture".to_owned());
+    let probe = || {
+        Request::get("/api/v1/session")
+            .header(HOST, "127.0.0.1:3426")
+            .header("x-office-client", "board")
+            .header("x-omdc-language-probe", "1")
+    };
+    let denied = probe().body(Body::empty()).unwrap();
+    assert_eq!(
+        dispatch(office.clone(), denied).await.unwrap_err().status,
+        403
+    );
+    let request = probe()
+        .header("x-omdc-desktop", "fixture")
+        .body(Body::empty())
+        .unwrap();
+    let response = dispatch(office.clone(), request).await?;
+    assert!(!response.headers().contains_key(SET_COOKIE));
+    let value: Value = serde_json::from_slice(&to_bytes(response.into_body(), 200).await.unwrap())?;
+    assert_eq!(value, json!({ "legacyProfile": false }));
+    assert!(office.demo_ready.get().is_none());
+    assert_eq!(office.sql(|db| projects::list(db)).await?, json!([]));
+    Ok(())
 }
 
 #[cfg(test)]

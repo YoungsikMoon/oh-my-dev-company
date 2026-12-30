@@ -32,6 +32,7 @@ const { app, store } = createOffice({
 const allowed = new Set(['/api/v1/session', '/api/v1/events', '/api/v1/projects', '/api/v1/posts']);
 const denied = [];
 const seen = new Set();
+const sessions = [];
 app.addHook('onRequest', async (request, reply) => {
   const path = request.url.split('?')[0];
   if (
@@ -44,6 +45,9 @@ app.addHook('onRequest', async (request, reply) => {
   ) {
     denied.push(request.method + ' ' + path);
     return reply.code(403).send({ message: '허용되지 않은 검증 요청입니다.' });
+  }
+  if (path === '/api/v1/session') {
+    sessions.push(request.headers['x-omdc-language-probe'] === '1' ? 'probe' : 'session');
   }
   if (allowed.has(path)) seen.add(path);
 });
@@ -85,7 +89,28 @@ async function firstRun({ url, send, size, wait, field, key, fill, evaluate, sna
   for (const width of [1440, 390]) {
     await size(width, 850);
     await send('Page.navigate', { url });
+    if (width === 1440) {
+      await field('main.language-welcome button[lang=en]');
+      assert.equal(await evaluate(() => !!document.querySelector('.aw-welcome,.nav-start')), false);
+      assert.equal(await evaluate(() => localStorage.getItem('office.language.v1')), null);
+      assert.deepEqual(sessions, ['probe']);
+      assert.deepEqual([...seen], ['/api/v1/session']);
+      const endpoint = new URL('/api/v1/session', url).href;
+      assert.deepEqual((await send('Network.getCookies', { urls: [endpoint] })).cookies, []);
+      empty();
+      await tabTo('main.language-welcome button[lang=ko]', '한국어');
+      await enter();
+    }
     await field('.aw-welcome');
+    assert.deepEqual(
+      sessions,
+      width === 1440 ? ['probe', 'session'] : ['probe', 'session', 'session'],
+    );
+    assert.equal(await evaluate(() => !!document.querySelector('.language-welcome')), false);
+    assert.equal(
+      await evaluate(() => JSON.parse(localStorage.getItem('office.language.v1')).display),
+      'ko',
+    );
     if (width === 1440)
       await wait(() =>
         document.querySelector('.nav-start .primary')?.innerText.includes('프로젝트 추가'),
@@ -184,7 +209,7 @@ try {
   const cursor = store.cursor();
   const address = await app.listen({ host: '127.0.0.1', port: 0 });
   assert.notEqual(new URL(address).port, '3426');
-  await browserTest(address + '/board', firstRun);
+  await browserTest(address + '/board', firstRun, { firstVisit: true });
   assert.deepEqual(denied, []);
   assert.deepEqual(seen, allowed);
   assert.equal(store.cursor(), cursor);

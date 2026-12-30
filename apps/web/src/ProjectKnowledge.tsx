@@ -1,3 +1,4 @@
+import { counter, t as tr } from './i18n.ts';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BookPlus, ChevronDown, FileSearch, Plus, RefreshCw } from 'lucide-react';
@@ -24,7 +25,17 @@ type Props = {
   openEditor?: (edit: string) => void;
   openAi: () => void;
 };
-const kinds = { owner: '대표 확인', verified: '검증 기록', inferred: 'AI 추정' };
+const kinds = {
+  get owner() {
+    return tr('desk.needsAttention');
+  },
+  get verified() {
+    return tr('projects.verificationRecord');
+  },
+  get inferred() {
+    return tr('projects.aiEstimate');
+  },
+};
 export function ProjectKnowledge(props: Props) {
   const { project, demo, blocked, openPost, openEditor, openAi } = props;
   const path = projectPath(project) + '/knowledge';
@@ -83,11 +94,11 @@ export function ProjectKnowledge(props: Props) {
       }
       notify(
         {
-          save: '기억을 저장했습니다.',
-          delete: '기억을 삭제했습니다.',
-          dismiss: '제안을 거절했습니다.',
-          reset: '파일 분석 기록을 초기화했습니다.',
-          refresh: '파일 구조를 확인했습니다.',
+          save: tr('projects.memorySaved'),
+          delete: tr('projects.memoryDeleted'),
+          dismiss: tr('projects.suggestionRejected'),
+          reset: tr('projects.fileAnalysisCleared'),
+          refresh: tr('projects.fileStructureChecked'),
         }[input.op],
       );
       return true;
@@ -103,22 +114,23 @@ export function ProjectKnowledge(props: Props) {
   if (!data)
     return query.isError ? (
       <p className="know-notice" role="alert">
-        프로젝트 지식을 불러오지 못했습니다.{' '}
+        {tr('projects.couldntLoadProjectKnowledge')}{' '}
         <button type="button" className="link" onClick={() => void query.refetch()}>
-          다시 조회
+          {tr('delivery.refresh')}
         </button>
       </p>
     ) : (
-      <p role="status">프로젝트 지식을 불러오는 중입니다.</p>
+      <p role="status">{tr('projects.loadingProjectKnowledge')}</p>
     );
   const domain = (id?: string) => project.domains?.find((d) => d.id === id)?.name;
-  const title = (id: string) => data.history.find((p) => p.postId === id)?.title ?? '이전 업무';
+  const title = (id: string) =>
+    data.history.find((p) => p.postId === id)?.title ?? tr('projects.previousTask');
   const scope = (item: KnowledgeMemory) =>
     item.postId
-      ? '업무 · ' + title(item.postId)
+      ? tr('projects.task') + title(item.postId)
       : item.domainId
-        ? (domain(item.domainId) ?? '이전 도메인')
-        : '프로젝트 전체';
+        ? (domain(item.domainId) ?? tr('projects.previousDomain'))
+        : tr('projects.entireProject');
   const memories = data.memories.filter((m) =>
     matchesText(
       filter,
@@ -139,10 +151,11 @@ export function ProjectKnowledge(props: Props) {
     <section className="know">
       <header className="know-head">
         <div>
-          <h2>저장한 기억 {data.memories.length}건</h2>
-          <p className="mg-text">
-            반복해서 쓰는 규칙이나 해결 방법을 남겨 두세요. 공유할 항목은 직접 선택합니다.
-          </p>
+          <h2>
+            {tr('projects.savedMemories')} {data.memories.length}
+            {counter('entries')}
+          </h2>
+          <p className="mg-text">{tr('projects.keepRecurringRulesOrSolutionsHereYouChoose')}</p>
         </div>
         <button
           type="button"
@@ -151,17 +164,17 @@ export function ProjectKnowledge(props: Props) {
           onClick={() => begin({ op: 'save' })}
         >
           <Plus size={16} />
-          기억 추가
+          {tr('projects.addMemory')}
         </button>
       </header>
       {project.archived && (
-        <p className="mg-text">보관한 프로젝트의 기억과 파일 구조는 읽기만 가능합니다.</p>
+        <p className="mg-text">{tr('projects.archivedProjectsHaveReadOnlyMemoryAndFile')}</p>
       )}
       {query.isError && (
         <p className="know-notice" role="alert">
-          최신 기록을 확인하지 못했습니다.{' '}
+          {tr('projects.couldntVerifyTheLatestRecords')}{' '}
           <button type="button" className="link" onClick={() => void query.refetch()}>
-            다시 조회
+            {tr('delivery.refresh')}
           </button>
         </p>
       )}
@@ -181,8 +194,8 @@ export function ProjectKnowledge(props: Props) {
           {!!data.memories.length && (
             <input
               type="search"
-              placeholder="내용, 적용 범위, 공유 대상 검색"
-              aria-label="저장한 기억 검색"
+              placeholder={tr('projects.searchTextScopeOrSharing')}
+              aria-label={tr('projects.searchMemories')}
               value={filter}
               onChange={(e) => {
                 search(e.target.value);
@@ -193,8 +206,8 @@ export function ProjectKnowledge(props: Props) {
           {!memories.length && (
             <p className="know-empty">
               {filter
-                ? '조건에 맞는 기억이 없습니다.'
-                : '아직 저장한 기억이 없습니다. 최근 업무에서 참고할 내용을 남길 수도 있습니다.'}
+                ? tr('projects.noMatchingMemories')
+                : tr('projects.noSavedMemoriesYetYouCanSaveUseful')}
             </p>
           )}
           <ul className="know-list">
@@ -212,7 +225,7 @@ export function ProjectKnowledge(props: Props) {
                     className="link know-title"
                     onClick={() => openPost(m.sourcePostId!)}
                   >
-                    근거 업무 · {title(m.sourcePostId)}
+                    {tr('projects.sourceTask2')} {title(m.sourcePostId)}
                   </button>
                 )}
                 <MemoryEvidence item={m} />
@@ -228,7 +241,7 @@ export function ProjectKnowledge(props: Props) {
                         disabled={locked}
                         onClick={() => void save(hideMemory(data.revision, m))}
                       >
-                        비공개 전환
+                        {tr('projects.madePrivate')}
                       </button>
                     )}
                     <button
@@ -237,7 +250,7 @@ export function ProjectKnowledge(props: Props) {
                       disabled={locked}
                       onClick={() => begin({ op: 'save', memory: m })}
                     >
-                      {m.stale ? '재검토' : '수정'}
+                      {m.stale ? tr('projects.reviewAgain') : tr('delivery.edit')}
                     </button>
                     <button
                       type="button"
@@ -245,7 +258,7 @@ export function ProjectKnowledge(props: Props) {
                       disabled={locked}
                       onClick={() => begin({ op: 'delete', memory: m })}
                     >
-                      삭제
+                      {tr('delivery.delete')}
                     </button>
                   </div>
                 </div>
@@ -254,13 +267,15 @@ export function ProjectKnowledge(props: Props) {
           </ul>
           {memories.length > 5 && (
             <button className="link" type="button" onClick={() => expand(!all)}>
-              {all ? '접기' : '검색 결과 ' + memories.length + '건 모두 보기'}
+              {all
+                ? tr('chat.collapse')
+                : tr('projects.results') + memories.length + tr('projects.viewAll')}
             </button>
           )}
           <MemoryHistory changes={data.changes} memories={data.memories} />
           {openEditor && project.domains?.some((d) => !d.archived && d.memories.length > 0) && (
             <details className="know-more">
-              <summary>도메인에 따로 저장한 업무 지식</summary>
+              <summary>{tr('projects.knowledgeSavedInDomains')}</summary>
               {project.domains
                 .filter((d) => !d.archived && d.memories.length > 0)
                 .map((d) => (
@@ -270,24 +285,25 @@ export function ProjectKnowledge(props: Props) {
                     key={d.id}
                     onClick={() => openEditor('memory:' + d.id)}
                   >
-                    {d.name} · {d.memories.length}건
+                    {d.name} · {d.memories.length}
+                    {counter('entries')}
                   </button>
                 ))}
             </details>
           )}
         </div>
         <section className="know-history">
-          <h2>최근 업무</h2>
+          <h2>{tr('projects.recentTasks')}</h2>
           {!data.history.length && (
-            <p className="mg-text">업무를 진행하면 여기에서 이전 기록을 확인할 수 있습니다.</p>
+            <p className="mg-text">{tr('projects.taskHistoryWillAppearHere')}</p>
           )}
           <ul className="know-list">
             {(showHistory ? data.history : data.history.slice(0, 4)).map((entry) => (
               <li key={entry.postId}>
                 <div className="know-meta">
                   <span>
-                    {domain(entry.domainId) ?? '프로젝트'} ·{' '}
-                    {entry.verified ? '검증 근거 있음' : '검증 미확인'}
+                    {domain(entry.domainId) ?? tr('projects.project')} ·{' '}
+                    {entry.verified ? tr('projects.evidenceAvailable') : tr('projects.notVerified')}
                   </span>
                 </div>
                 {openPost ? (
@@ -303,7 +319,10 @@ export function ProjectKnowledge(props: Props) {
                 )}
                 {!!entry.files?.length && (
                   <details>
-                    <summary>분석 범위 내 참고·변경 파일 {entry.files.length}개</summary>
+                    <summary>
+                      {tr('projects.referencedAndChangedFilesInScope')} {entry.files.length}
+                      {counter('items')}
+                    </summary>
                     <ul>
                       {entry.files.map((file) => (
                         <li key={file}>{file}</li>
@@ -320,7 +339,7 @@ export function ProjectKnowledge(props: Props) {
                     onClick={() => begin({ op: 'save', sourcePostId: entry.postId })}
                   >
                     <BookPlus size={15} />
-                    기억 남기기
+                    {tr('projects.saveMemory2')}
                   </button>
                 </div>
               </li>
@@ -328,7 +347,9 @@ export function ProjectKnowledge(props: Props) {
           </ul>
           {data.history.length > 4 && (
             <button className="link" type="button" onClick={() => setHistory(!showHistory)}>
-              {showHistory ? '접기' : '최근 업무 ' + data.history.length + '건 모두 보기'}
+              {showHistory
+                ? tr('chat.collapse')
+                : tr('projects.recentTasks2') + data.history.length + tr('projects.viewAll')}
             </button>
           )}
         </section>
@@ -338,20 +359,27 @@ export function ProjectKnowledge(props: Props) {
           <div>
             <h2>
               <FileSearch size={17} />
-              파일 구조 {data.files.length > 0 && <span> {data.files.length}개</span>}
+              {tr('projects.fileStructure')}{' '}
+              {data.files.length > 0 && (
+                <span>
+                  {' '}
+                  {data.files.length}
+                  {counter('items')}
+                </span>
+              )}
             </h2>
             <p className="mg-text">
               {demo
-                ? '데모에서는 실제 폴더를 분석하지 않습니다.'
+                ? tr('projects.demoModeSkipsRealFolders')
                 : !project.folder
-                  ? '기본 정보에서 프로젝트 폴더를 먼저 연결하세요.'
-                  : 'AI 작업 환경에서 지정한 폴더와 파일을 이 PC에서 분석합니다.'}
+                  ? tr('projects.linkAProjectFolderInGeneralFirst')
+                  : tr('projects.analyzeFilesAndFoldersSelectedInAiWorkspace')}
             </p>
           </div>
           {!demo && !!project.folder && (
             <div className="know-controls">
               <button className="link" type="button" disabled={!!pending} onClick={openAi}>
-                분석 범위 설정
+                {tr('projects.analysisScope')}
               </button>
               <button
                 className="outline"
@@ -360,7 +388,11 @@ export function ProjectKnowledge(props: Props) {
                 onClick={() => void save({ op: 'refresh', revision: data.revision })}
               >
                 <RefreshCw size={15} />
-                {pending === 'refresh' ? '분석 중…' : data.updatedAt ? '다시 분석' : '구조 분석'}
+                {pending === 'refresh'
+                  ? tr('projects.analyzing')
+                  : data.updatedAt
+                    ? tr('projects.analyzeAgain')
+                    : tr('projects.analyzeStructure')}
               </button>
             </div>
           )}
@@ -369,45 +401,53 @@ export function ProjectKnowledge(props: Props) {
           <>
             <p className="know-meta">
               <span>
-                최근 확인 <time dateTime={data.updatedAt}>{date(data.updatedAt)}</time>
-                {data.commit && ' · 커밋 ' + data.commit.slice(0, 8)}
+                {tr('projects.lastChecked')}{' '}
+                <time dateTime={data.updatedAt}>{date(data.updatedAt)}</time>
+                {data.commit && tr('projects.commit') + data.commit.slice(0, 8)}
               </span>
               <span>
-                검사 {data.scanned}개 · 재사용 {data.reused}개
+                {tr('projects.checked')} {data.scanned}
+                {tr('projects.reused')} {data.reused}
+                {counter('items')}
               </span>
             </p>
             {data.stale && (
-              <p className="know-stale">분석한 파일 구조가 오래됐습니다. 다시 분석해 주세요.</p>
+              <p className="know-stale">{tr('projects.fileAnalysisIsOutOfDateAnalyzeAgain')}</p>
             )}
             {data.truncated && (
-              <p className="know-stale">분석 한도 안에서 확인한 파일만 표시합니다.</p>
+              <p className="know-stale">{tr('projects.onlyFilesWithinTheAnalysisLimitAreShown')}</p>
             )}
             {!data.stale && data.structure && (
               <details className="know-environment">
                 <summary>
-                  개발 환경 · 설정 폴더 {data.structure.packages.length}개
+                  {tr('projects.developmentAndConfigurationFolders')}{' '}
+                  {data.structure.packages.length}
+                  {counter('items')}
                   {data.structure.workflows > 0 &&
-                    ' · GitHub Actions ' + data.structure.workflows + '개'}
+                    ' · GitHub Actions ' + data.structure.workflows + counter('items')}
                 </summary>
                 <p className="mg-text">
-                  허용된 설정 파일에서 찾은 단서입니다. 명령은 실행하지 않았습니다.
+                  {tr('projects.cluesFromPermittedConfigurationFilesNoCommandsWere')}
                 </p>
                 {data.structure.packages.map((pkg) => (
                   <p className="mg-text" key={pkg.path}>
                     <strong>
-                      <bdi>{pkg.path === '.' ? '프로젝트 루트' : pkg.path}</bdi>
+                      <bdi>{pkg.path === '.' ? tr('projects.projectRoot') : pkg.path}</bdi>
                     </strong>{' '}
                     · {pkg.tools.join(' · ')}
                   </p>
                 ))}
                 {data.runtimes && (
                   <p className="mg-text">
-                    이 PC의 도구 파일 · pytest {data.runtimes.python ? '발견' : '미확인'} · Rust{' '}
-                    {data.runtimes.rust ? '발견' : '미확인'}
+                    {tr('projects.localToolsPytest')}{' '}
+                    {data.runtimes.python ? tr('projects.found') : tr('workflow.unknown')} · Rust{' '}
+                    {data.runtimes.rust ? tr('projects.found') : tr('workflow.unknown')}
                   </p>
                 )}
                 {data.structure.partial && (
-                  <p className="know-stale">읽기 제한 또는 형식 오류로 일부 설정을 생략했습니다.</p>
+                  <p className="know-stale">
+                    {tr('projects.someSettingsWereSkippedDueToRestrictedAccess')}
+                  </p>
                 )}
               </details>
             )}
@@ -418,7 +458,7 @@ export function ProjectKnowledge(props: Props) {
               className="plain know-reset"
               onClick={() => begin({ op: 'reset' })}
             >
-              파일 분석 기록 초기화
+              {tr('projects.clearFileAnalysis')}
             </button>
           </>
         )}
@@ -454,14 +494,14 @@ function FileList({ data }: { data: KnowledgeView }) {
     ),
   );
   if (!data.files.length)
-    return <p className="mg-text">현재 범위에서 분석할 파일을 찾지 못했습니다.</p>;
+    return <p className="mg-text">{tr('projects.noFilesToAnalyzeInScope')}</p>;
   return (
     <details className="know-more">
-      <summary>파일과 참조 관계 보기</summary>
+      <summary>{tr('projects.filesAndReferences')}</summary>
       <input
         type="search"
-        aria-label="분석한 파일 검색"
-        placeholder="경로, 역할, 함수, 참조 파일 검색"
+        aria-label={tr('projects.searchAnalyzedFiles')}
+        placeholder={tr('projects.searchPathsRolesFunctionsAndReferences')}
         value={query}
         onChange={(e) => {
           change(e.target.value);
@@ -474,21 +514,33 @@ function FileList({ data }: { data: KnowledgeView }) {
             {file.path}{' '}
             <small>
               {file.language}
-              {file.test ? ' · 테스트' : ''}
+              {file.test ? tr('projects.tests') : ''}
             </small>
           </summary>
-          {!!file.roles?.length && <p>예상 역할 · {file.roles.join(', ')} (참고용)</p>}
-          <p>주요 이름 · {file.symbols.join(', ') || '확인된 이름 없음'}</p>
-          <p>참조 · {file.imports.join(', ') || '확인된 참조 없음'}</p>
+          {!!file.roles?.length && (
+            <p>
+              {tr('projects.likelyRole')} {file.roles.join(', ')} {tr('projects.reference')}
+            </p>
+          )}
+          <p>
+            {tr('projects.keyNames')} {file.symbols.join(', ') || tr('projects.noneFound')}
+          </p>
+          <p>
+            {tr('projects.references')} {file.imports.join(', ') || tr('projects.noneFound2')}
+          </p>
           {!!file.usedBy?.length && (
-            <p>이 파일을 참조하는 후보 (분석 범위 내) · {file.usedBy.join(', ')}</p>
+            <p>
+              {tr('projects.possibleReferencesInScope')} {file.usedBy.join(', ')}
+            </p>
           )}
         </details>
       ))}
-      {!files.length && <p>일치하는 파일이 없습니다.</p>}
+      {!files.length && <p>{tr('projects.noMatchingFiles')}</p>}
       {files.length > take && (
         <button type="button" className="link" onClick={() => more(take + 10)}>
-          <ChevronDown size={16} />더 보기 ({take}/{files.length})
+          <ChevronDown size={16} />
+          {tr('projects.showMore')}
+          {take}/{files.length})
         </button>
       )}
     </details>

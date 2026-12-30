@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import type { AiMember, CatalogChange, CatalogItem } from '../../../packages/contracts/ai.ts';
 import { catalogState, itemIssue, type CatalogScope, type Kind } from './catalogModel.ts';
 
@@ -9,9 +10,17 @@ export interface ChangeRow {
   before?: CatalogItem;
   after?: CatalogItem;
   status: CatalogChange['status'];
-  assignment: '항상 사용' | '사용 안 함' | '사용 허용';
+  assignmentCode: 'required' | 'off' | 'optional';
+  assignment: string;
 }
 
+function usageLabel(code: ChangeRow['assignmentCode']) {
+  return code === 'required'
+    ? t('tools.catalogEntryAlwaysUse')
+    : code === 'off'
+      ? t('tools.catalogEntryDonTUse')
+      : t('tools.allowUse');
+}
 function selected(ctx: CatalogScope): Selection {
   if (ctx.scope === 'member') return ctx.data.members[ctx.role] ?? { allow: [], required: [] };
   const policy = ctx.scope === 'system' ? ctx.data.system : ctx.data.project;
@@ -38,12 +47,12 @@ export function catalogUpdates(ctx: CatalogScope) {
   const rows: ChangeRow[] = [];
   const pending = new Set<string>();
   const ambiguous = new Set<string>();
-  const assignment = (id: string) =>
+  const assignment = (id: string): ChangeRow['assignmentCode'] =>
     selection.required.includes(id)
-      ? '항상 사용'
+      ? 'required'
       : selection.exclude?.includes(id)
-        ? '사용 안 함'
-        : '사용 허용';
+        ? 'off'
+        : 'optional';
   function current(id?: string) {
     if (!id || !available.has(id)) return;
     const item = items.get(id) ?? items.get(id.split('#')[0]);
@@ -70,7 +79,8 @@ export function catalogUpdates(ctx: CatalogScope) {
           before,
           after,
           status,
-          assignment: assignment(afterId),
+          assignmentCode: assignment(afterId),
+          assignment: usageLabel(assignment(afterId)),
         });
     }
     if (afterId && (status === 'review' || status === 'ambiguous')) pending.add(afterId);
@@ -91,9 +101,17 @@ export function catalogUpdates(ctx: CatalogScope) {
       // Old profiles may contain only an opaque ID. Only a required/excluded skill or
       // a server#tool reference tells us its kind without a previous inventory row.
       const kind =
-        before?.kind ?? (use !== '사용 허용' ? 'skill' : id.includes('#') ? 'mcp' : 'unknown');
+        before?.kind ?? (use !== 'optional' ? 'skill' : id.includes('#') ? 'mcp' : 'unknown');
       const status = record?.status === 'retained' || !record ? 'missing' : record.status;
-      rows.push({ id, kind, before, after: current(record?.afterId), status, assignment: use });
+      rows.push({
+        id,
+        kind,
+        before,
+        after: current(record?.afterId),
+        status,
+        assignmentCode: use,
+        assignment: usageLabel(use),
+      });
     }
   }
   return { rows, pending, history, selection, ids };
@@ -104,7 +122,7 @@ export function visibleChanges(rows: ChangeRow[], kind: ChangeKind | 'any') {
 }
 
 export function bulkRemovable(rows: ChangeRow[]) {
-  return rows.filter((entry) => entry.status === 'missing' && entry.assignment === '사용 허용');
+  return rows.filter((entry) => entry.status === 'missing' && entry.assignmentCode === 'optional');
 }
 
 export function removeRecords(selection: Selection, rows: ChangeRow[]): Selection {
@@ -125,32 +143,32 @@ export function reviewSkill(
   const current = rows.find((entry) => entry.id === row.id && entry.status === 'review');
   const after = current?.after;
   if (!current || !after || after.id !== row.after?.id)
-    return { issue: '현재 목록에서 변경 대상을 확인할 수 없습니다. 다시 검색하세요.' };
+    return { issue: t('tools.theChangedItemIsNoLongerIn') };
   if (
     current.before?.kind !== 'skill' ||
     after.kind !== 'skill' ||
     current.before.projectId !== after.projectId
   )
-    return { issue: '같은 범위의 스킬만 기존 지정을 옮길 수 있습니다.' };
+    return { issue: t('tools.assignmentsCanOnlyMoveBetweenSkillsIn') };
   if (ids.has(after.id))
     return {
-      issue: '새 스킬에 별도 지정이 있습니다. 기존 지정을 확인한 뒤 불필요한 기록만 해제하세요.',
+      issue: t('tools.theNewSkillAlreadyHasASeparate'),
     };
   if (
     rows.some(
       (entry) => entry.id !== row.id && entry.after?.id === after.id && entry.status === 'review',
     )
   )
-    return { issue: '여러 지정이 같은 스킬을 가리킵니다. 불필요한 이전 지정을 먼저 해제하세요.' };
+    return { issue: t('tools.multipleAssignmentsReferToTheSameSkill') };
   const issue = itemIssue(ctx, after);
   if (issue) return { issue };
   if (selection.required.includes(row.id) && catalogState(ctx, after).requiredConflict)
-    return { issue: '같은 이름으로 항상 사용할 스킬은 한 출처만 지정하세요.' };
+    return { issue: t('tools.setOnlyOneSourcePerSkillName') };
   if (
     (selection.required.includes(row.id) && !selection.allow.includes(row.id)) ||
     (selection.exclude?.includes(row.id) && selection.allow.includes(row.id))
   )
-    return { issue: '이전 사용 방식이 충돌합니다. 해당 기록을 해제하고 다시 지정하세요.' };
+    return { issue: t('tools.previousUsageSettingsConflictRemoveTheRecord') };
   const replace = (id: string) => (id === row.id ? after.id : id);
   return {
     issue: '',

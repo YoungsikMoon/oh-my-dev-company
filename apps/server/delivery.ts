@@ -14,7 +14,10 @@ import { digest } from './analysisPolicy.ts';
 import { activeBoard, reject } from './projects.ts';
 import { applyWorkspace, verifyWorkspace } from './developmentGit.ts';
 
-export type Snapshot = Pick<Delivery, 'base' | 'branch' | 'commit' | 'tree' | 'checks'> & {
+export type Snapshot = Pick<
+  Delivery,
+  'base' | 'branch' | 'commit' | 'tree' | 'checks' | 'checkStatuses'
+> & {
   root: string;
   paths: string[];
   added?: string[];
@@ -212,6 +215,13 @@ export function delivery(
     commit,
     tree,
     checks,
+    ...(snapshot.checkStatuses !== undefined && {
+      checkStatuses: checks.map((_, index) => {
+        const codes = snapshot.checkStatuses;
+        const code = Array.isArray(codes) && codes.length === checks.length && codes[index];
+        return code === 'passed' || code === 'failed' ? code : ('unverified' as const);
+      }),
+    }),
     ...(added.length && { added }),
     ...(removed.length && { removed }),
     ...(moved.length && { moved }),

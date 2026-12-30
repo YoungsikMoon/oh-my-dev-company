@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Menu, MenuItem } from '@mui/material';
@@ -48,11 +49,21 @@ function prepareFlow() {
 }
 
 const sections = {
-  chat: ['대화', MessagesSquare],
-  flow: ['업무 흐름', Network],
-  artifacts: ['결과물', Files],
-  changes: ['코드 변경', GitCompareArrows],
-  report: ['최종 보고', FileCheck2],
+  get chat() {
+    return [tr('workflow.chat2'), MessagesSquare] as const;
+  },
+  get flow() {
+    return [tr('workflow.workflow'), Network] as const;
+  },
+  get artifacts() {
+    return [tr('tasks.artifacts'), Files] as const;
+  },
+  get changes() {
+    return [tr('delivery.codeChanges'), GitCompareArrows] as const;
+  },
+  get report() {
+    return [tr('chat.finalReport'), FileCheck2] as const;
+  },
 } as const;
 type Props = {
   desk: Desk;
@@ -194,16 +205,16 @@ export function TaskRoom({
     else desk.change({ inboxHidden: !desk.layout.inboxHidden });
   };
   const listLabel = desk.single
-    ? '업무 목록으로'
+    ? tr('desk.backToTasks')
     : desk.layout.inboxHidden
-      ? '업무 목록 펼치기'
-      : '업무 목록 접기';
+      ? tr('tasks.expandTaskList')
+      : tr('tasks.collapseTaskList');
   const ListIcon = desk.single
     ? ArrowLeft
     : desk.layout.inboxHidden
       ? PanelLeftOpen
       : PanelLeftClose;
-  const fullLabel = desk.full ? '전체 화면 닫기' : '전체 화면 보기';
+  const fullLabel = desk.full ? tr('delivery.exitFullScreen') : tr('tasks.fullScreen');
   const Heading = showsInbox(desk, true) ? 'h2' : 'h1';
   function action(handler: () => void) {
     return () => {
@@ -245,14 +256,14 @@ export function TaskRoom({
     content = (
       <p className="wait" role="status">
         {selected.isPending
-          ? '업무 기록을 불러오고 있습니다.'
-          : '이 회차의 기록을 확인할 수 없습니다.'}
+          ? tr('tasks.loadingTaskHistory')
+          : tr('tasks.historyUnavailableForThisRun')}
       </p>
     );
   } else if (tab === 'flow') {
     content = (
       <div className="room-flow">
-        <Suspense fallback={<p className="wait">업무 흐름을 준비하고 있습니다.</p>}>
+        <Suspense fallback={<p className="wait">{tr('desk.preparingWorkflow')}</p>}>
           <Flow
             key={run.id + ':' + (view.node ?? '')}
             run={run}
@@ -269,7 +280,7 @@ export function TaskRoom({
       <Suspense
         fallback={
           <p className="wait" role="status">
-            업무 결과를 불러오고 있습니다.
+            {tr('tasks.loadingResults')}
           </p>
         }
       >
@@ -293,7 +304,7 @@ export function TaskRoom({
     );
   }
   return (
-    <section className="task-room" aria-label="업무 상세">
+    <section className="task-room" aria-label={tr('tasks.taskDetails')}>
       <header className="room-head">
         <div className="room-meta">
           {!desk.full && (
@@ -334,8 +345,8 @@ export function TaskRoom({
           </button>
           <button
             className="desk-icon"
-            aria-label="업무 관리 메뉴"
-            title="업무 관리"
+            aria-label={tr('tasks.taskMenu')}
+            title={tr('tasks.manageTask')}
             aria-haspopup="menu"
             onClick={(e) => menu(e.currentTarget)}
           >
@@ -348,7 +359,7 @@ export function TaskRoom({
         </div>
         {activeRun && post.goal && <GoalProgress goal={post.goal} post={post} run={run} />}
         <div className="tab-row">
-          <div className="desk-tabs" role="tablist" aria-label="업무 보기" ref={tabList}>
+          <div className="desk-tabs" role="tablist" aria-label={tr('tasks.taskView')} ref={tabList}>
             {tabs.map((name, index) => {
               const [text, Icon] = sections[name];
               return (
@@ -387,17 +398,17 @@ export function TaskRoom({
           </div>
           {tab !== 'chat' && post.round > 1 && (
             <select
-              aria-label="업무 회차"
+              aria-label={tr('tasks.run')}
               value={runId}
               onChange={(e) => navigate(tab, e.target.value)}
             >
-              <option value={post.runId}>{post.round}차 · 최신</option>
+              <option value={post.runId}>{tr('chat.currentRun', { round: post.round })}</option>
               {reports
                 .filter((r) => r.runId !== post.runId)
                 .reverse()
                 .map((r) => (
                   <option key={r.runId} value={r.runId}>
-                    {r.round}차
+                    {tr('chat.runNumber', { round: r.round })}
                   </option>
                 ))}
             </select>
@@ -405,7 +416,7 @@ export function TaskRoom({
         </div>
       </header>
       {readOnly && (
-        <div className="room-banner">읽기 전용 채널입니다. 저장된 업무만 확인할 수 있습니다.</div>
+        <div className="room-banner">{tr('tasks.readOnlyChannelOnlySavedTasksAreAvailable')}</div>
       )}
       {activeRun &&
         !readOnly &&
@@ -420,9 +431,9 @@ export function TaskRoom({
         )}
       {!activeRun && (
         <div className="room-banner">
-          {report?.round}차 기록을 보고 있습니다. 상단 상태는 최신 업무 기준입니다.{' '}
+          {tr('chat.viewingPastRun', { round: report?.round ?? '—' })}{' '}
           <button className="link" onClick={() => navigate(tab)}>
-            최신 회차
+            {tr('tasks.latestRun')}
           </button>
         </div>
       )}
@@ -430,7 +441,7 @@ export function TaskRoom({
         <div className="problem" role="alert">
           {explain(selected.error)}{' '}
           <button className="link" onClick={() => void selected.refetch()}>
-            업무 기록 다시 시도
+            {tr('tasks.retryLoadingHistory')}
           </button>
         </div>
       )}
@@ -462,14 +473,14 @@ export function TaskRoom({
       <Menu open={!!anchor} anchorEl={anchor} onClose={() => menu(null)}>
         <MenuItem sx={{ gap: 1 }} onClick={action(togglePin)}>
           {pinned ? <PinOff size={16} /> : <Pin size={16} />}
-          {pinned ? '업무 고정 해제' : '업무 고정'}
+          {pinned ? tr('desk.unpinTask') : tr('desk.pinTask')}
         </MenuItem>
         <MenuItem
           sx={{ gap: 1 }}
           onClick={action(() => go({ project: post.projectId, panel: 'organization' }))}
         >
           <Users size={16} />
-          프로젝트 조직도
+          {tr('tasks.projectTeam')}
         </MenuItem>
         {!isClosed(post.status) && (
           <MenuItem
@@ -478,17 +489,17 @@ export function TaskRoom({
             onClick={action(() => setStop(post.runId))}
           >
             <Square size={15} />
-            실행 중단
+            {tr('workflow.stopRun')}
           </MenuItem>
         )}
         <MenuItem
           disabled={disabled || !isClosed(post.status)}
-          title="업무 삭제"
+          title={tr('tasks.deleteTask')}
           sx={{ gap: 1, color: 'var(--danger)' }}
           onClick={action(() => requestDelete(post))}
         >
           <Trash2 size={16} />
-          {isClosed(post.status) ? '업무 삭제' : '업무 삭제 (실행 종료 후 가능)'}
+          {isClosed(post.status) ? tr('tasks.deleteTask') : tr('tasks.deleteTaskAfterRunEnds')}
         </MenuItem>
       </Menu>
     </section>

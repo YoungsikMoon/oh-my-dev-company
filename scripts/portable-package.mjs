@@ -175,15 +175,18 @@ write(
   '\uFEFF' +
     [
       'Oh My Dev Company ' + productVersion + ' · Windows x64',
-      'Extract the entire ZIP into a new folder and run omdc.exe. The interface is in Korean.',
-      'Choose 예시 프로젝트 열기 on the welcome screen to explore without signing in. You can also run omdc.exe --demo.',
+      'Extract the entire ZIP into a new folder and run omdc.exe. Choose English or 한국어 on first launch.',
+      'Change your choice later in Settings → Language (전역 설정 → 언어).',
+      'Choose Open sample project (예시 프로젝트 열기) to explore without signing in. You can also run omdc.exe --demo.',
+      'Choose the AI response language independently. Changing the display language keeps existing conversations and reports intact.',
       unpublished
         ? 'Local build. See CHANGELOG.md and SECURITY.md in this folder.'
         : 'Help  https://github.com/YoungsikMoon/oh-my-dev-company/blob/v' +
           productVersion +
           '/README.md',
       '',
-      'ZIP 전체를 새 폴더에 풀고 omdc.exe를 실행하세요. 주변 파일도 함께 있어야 합니다.',
+      'ZIP 전체를 새 폴더에 풀고 omdc.exe를 실행하세요. 첫 화면에서 한국어 또는 English를 선택하세요.',
+      '전역 설정 → 언어에서 화면과 AI 응답 언어를 따로 설정합니다. 영어 메뉴에서는 Settings → Language를 여세요.',
       '처음 시작할 때 예시 프로젝트 열기를 누르면 로그인 없이 둘러볼 수 있습니다. 별도 실행은 omdc.exe --demo를 사용하세요.',
       '업데이트 시 기존 앱을 종료하고 업무 데이터를 백업한 뒤 새 버전 폴더에서 실행하세요. 인증 폴더 codex-home은 백업에서 제외하세요.',
       '데이터 위치  %LOCALAPPDATA%\\Oh My Dev Company\\ai-office-os-data',

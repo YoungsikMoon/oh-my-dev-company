@@ -1,3 +1,4 @@
+import { counter, t as tr } from './i18n.ts';
 import { useEffect, useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Sparkles, Trash2 } from 'lucide-react';
@@ -20,19 +21,45 @@ import { DomainForm, initialDomain } from './DomainFields';
 import type { DomainProps } from './DomainManager';
 
 const labels: Record<string, string> = {
-  project: '프로젝트',
-  description: '설명',
-  domains: '공유된 도메인',
-  domain: '도메인',
-  channels: '공유된 도메인의 채널',
-  tasks: '최근 업무 제목',
-  roles: '활성 역할',
-  files: '상대 경로',
-  documents: '문서 발췌',
-  title: '근거 업무',
-  mode: '업무 방식',
-  applied: '코드 반영',
-  report: '최종 보고 발췌',
+  get project() {
+    return tr('projects.project');
+  },
+  get description() {
+    return tr('projects.description');
+  },
+  get domains() {
+    return tr('projects.sharedDomains');
+  },
+  get domain() {
+    return tr('projects.domain');
+  },
+  get channels() {
+    return tr('projects.channelsInSharedDomains');
+  },
+  get tasks() {
+    return tr('projects.recentTaskTitles');
+  },
+  get roles() {
+    return tr('projects.activeRoles');
+  },
+  get files() {
+    return tr('projects.relativePaths');
+  },
+  get documents() {
+    return tr('projects.documentExcerpts');
+  },
+  get title() {
+    return tr('projects.sourceTask');
+  },
+  get mode() {
+    return tr('projects.workMode');
+  },
+  get applied() {
+    return tr('projects.codeApplied');
+  },
+  get report() {
+    return tr('projects.reportExcerpt');
+  },
 };
 function Ask({
   project,
@@ -85,8 +112,8 @@ function Ask({
     <div className="dm-assist">
       <p>
         {source
-          ? '최신 완료 보고에서 재사용할 결정과 검증 결과를 요약합니다.'
-          : '허용된 파일 경로, 지정 문서 발췌와 업무 정보를 바탕으로 새 도메인을 제안합니다.'}
+          ? tr('projects.summarizeDecisionsAndChecksFromTheLatestCompleted')
+          : tr('projects.suggestDomainsFromPermittedPathsSelectedExcerptsAnd')}
       </p>
       {preview && (
         <>
@@ -104,16 +131,16 @@ function Ask({
                           ? (project.members.find((m) => m.role === row)?.position ?? row)
                           : key === 'mode'
                             ? row === 'analysis'
-                              ? '분석'
-                              : '개발'
+                              ? tr('projects.analysis')
+                              : tr('projects.development')
                             : key === 'applied' && preview.context.mode === 'analysis'
-                              ? '해당 없음'
+                              ? tr('projects.notApplicable')
                               : typeof row === 'object'
                                 ? row.path + '\n' + row.excerpt
                                 : typeof row === 'boolean'
                                   ? row
-                                    ? '반영'
-                                    : '미반영'
+                                    ? tr('projects.applied')
+                                    : tr('projects.notApplied')
                                   : row,
                       )
                       .join('\n')}
@@ -123,8 +150,11 @@ function Ask({
             })}
           </dl>
           <small>
-            위 자료를 OpenAI에 한 번 보냅니다. {preview.model} 사용량이 발생할 수 있습니다.{' '}
-            {source ? '초안은 검토 후 저장하세요.' : '기존 채널이나 업무는 이동하지 않습니다.'}
+            {tr('projects.sendTheMaterialAboveToOpenaiOnce')} {preview.model}{' '}
+            {tr('projects.usageMayApply')}{' '}
+            {source
+              ? tr('projects.reviewTheDraftBeforeSaving')
+              : tr('projects.existingChannelsAndTasksWillStayInPlace')}
           </small>
         </>
       )}
@@ -133,13 +163,13 @@ function Ask({
         <Sparkles size={15} />
         {waiting
           ? preview
-            ? 'AI 응답 대기 중…'
-            : '확인 중…'
+            ? tr('projects.waitingForAi')
+            : tr('projects.checking')
           : preview
             ? source
-              ? '전송하고 요약하기'
-              : '전송하고 추천받기'
-            : '전송할 자료 확인'}
+              ? tr('projects.sendAndSummarize')
+              : tr('projects.sendForSuggestions')
+            : tr('projects.reviewSharedData')}
       </button>
     </div>
   );
@@ -185,8 +215,8 @@ export function DomainIdeas({ project, busy, save, close, show, openAi }: Domain
   }
   return (
     <Editor
-      title="AI로 도메인 구성하기"
-      label={'추천 구성 적용 · ' + selected.length + '개'}
+      title={tr('projects.planDomainsWithAi')}
+      label={tr('projects.applySuggestions') + selected.length + counter('items')}
       close={close}
       busy={busy}
       stale={version !== project.version}
@@ -214,10 +244,10 @@ export function DomainIdeas({ project, busy, save, close, show, openAi }: Domain
           />
           <div className="dm-actions">
             <button type="button" className="plain" onClick={openAi}>
-              AI 작업 환경 열기
+              {tr('projects.openAiWorkspace')}
             </button>
             <button type="button" className="link" onClick={() => show('new-domain')}>
-              추천 없이 직접 만들기
+              {tr('projects.createManually')}
             </button>
           </div>
         </>
@@ -225,10 +255,10 @@ export function DomainIdeas({ project, busy, save, close, show, openAi }: Domain
         <>
           <p>
             {list.length
-              ? '선택한 도메인과 새 채널만 추가합니다. 구성 편집에서 내용을 바꿀 수 있습니다.'
-              : '새 도메인으로 추천할 항목이 없습니다. 직접 추가할 수 있습니다.'}
+              ? tr('projects.onlySelectedDomainsAndNewChannelsWillBe')
+              : tr('projects.noNewDomainsSuggestedAddOneManually')}
           </p>
-          {duplicate && <p role="alert">중복된 도메인 이름을 변경해 주세요.</p>}
+          {duplicate && <p role="alert">{tr('projects.chooseAUniqueDomainName')}</p>}
           {list.map(({ draft, selected: checked, reason, existingChannels, existingTasks }, i) => (
             <div key={i} className="dm-idea">
               <label className="mg-toggle">
@@ -241,18 +271,26 @@ export function DomainIdeas({ project, busy, save, close, show, openAi }: Domain
                     )
                   }
                 />
-                {draft.name || '새 도메인'}
-                <small>채널 {draft.presets.length}개</small>
+                {draft.name || tr('projects.newDomain')}
+                <small>
+                  {tr('projects.channel')} {draft.presets.length}
+                  {counter('items')}
+                </small>
               </label>
               {reason && <p>{reason}</p>}
               {!!existingTasks?.length && (
-                <small>분류를 추천하는 업무 · {existingTasks.join(', ')} (이동하지 않음)</small>
+                <small>
+                  {tr('projects.suggestedTasks')} {existingTasks.join(', ')} {tr('projects.noMove')}
+                </small>
               )}
               {!!existingChannels.length && (
-                <small>기존 채널 이동 검토 · {existingChannels.join(', ')} (별도 이동)</small>
+                <small>
+                  {tr('projects.channelsToReview')} {existingChannels.join(', ')}{' '}
+                  {tr('projects.moveSeparately')}
+                </small>
               )}
               <details open={!reason || undefined}>
-                <summary>구성 편집</summary>
+                <summary>{tr('projects.editStructure')}</summary>
                 <fieldset className="mg-fields" disabled={!checked}>
                   <DomainForm
                     project={project}
@@ -280,7 +318,7 @@ export function DomainIdeas({ project, busy, save, close, show, openAi }: Domain
             }
           >
             <Plus size={15} />
-            직접 추가
+            {tr('projects.addManually')}
           </button>
         </>
       )}
@@ -339,8 +377,14 @@ export function DomainKnowledge({
   };
   return (
     <Editor
-      title={domain.name + ' · 업무 지식'}
-      label={remove ? '삭제' : selected || existing ? '수정 저장' : '지식 저장'}
+      title={domain.name + tr('projects.knowledge')}
+      label={
+        remove
+          ? tr('delivery.delete')
+          : selected || existing
+            ? tr('projects.saveChanges')
+            : tr('projects.saveKnowledge')
+      }
       busy={busy}
       destructive={remove}
       close={close}
@@ -370,9 +414,9 @@ export function DomainKnowledge({
     >
       {remove ? (
         <>
-          <strong>이 지식을 삭제할까요?</strong>
+          <strong>{tr('projects.deleteThisKnowledgeEntry')}</strong>
           <p>{selected?.text}</p>
-          <small>원본 업무와 보고는 유지됩니다.</small>
+          <small>{tr('projects.theSourceTaskAndReportWillRemain')}</small>
         </>
       ) : (
         <>
@@ -380,25 +424,25 @@ export function DomainKnowledge({
             (!source || detail.isError ? (
               <p role="status">
                 {detail.isPending
-                  ? '보고를 확인하고 있습니다.'
-                  : '이 도메인에 속한 업무를 다시 선택해 주세요.'}
+                  ? tr('projects.checkingReport')
+                  : tr('projects.selectATaskInThisDomainAgain')}
               </p>
             ) : (
               <>
                 <details className="dm-extra">
-                  <summary>근거 보고 · {post?.title}</summary>
+                  <summary>
+                    {tr('projects.sourceReport')} {post?.title}
+                  </summary>
                   <p className="dm-report">{report?.body}</p>
                 </details>
                 {post?.status !== 'succeeded' ? (
-                  <p role="alert">최신 업무가 완료된 후 등록하세요.</p>
+                  <p role="alert">{tr('projects.waitForTheLatestTaskToFinish')}</p>
                 ) : unapproved ? (
-                  <p role="alert">원본에 반영된 뒤 개발 결과를 저장할 수 있습니다.</p>
+                  <p role="alert">{tr('projects.saveDevelopmentResultsOnceAppliedToTheSource')}</p>
                 ) : !report?.actual ? (
-                  <small>모의 보고는 AI가 참고할 지식에서 제외됩니다.</small>
+                  <small>{tr('projects.aiKnowledgeExcludesSimulatedReports')}</small>
                 ) : !domain.share ? (
-                  <small>
-                    AI 요약은 도메인 설정에서 AI 맥락 공유를 허용한 후 사용할 수 있습니다.
-                  </small>
+                  <small>{tr('projects.enableAiContextSharingForThisDomainTo')}</small>
                 ) : (
                   !draft &&
                   !text && (
@@ -417,19 +461,23 @@ export function DomainKnowledge({
                 )}
                 {existing && (
                   <button className="link" type="button" onClick={() => update(existing.text)}>
-                    등록된 지식 불러오기
+                    {tr('projects.loadSavedKnowledge')}
                   </button>
                 )}
               </>
             ))}
           <label>
-            {draft ? 'AI가 작성한 초안' : selected || existing ? '지식 수정' : '새 지식'}
+            {draft
+              ? tr('projects.aiDraft')
+              : selected || existing
+                ? tr('projects.editKnowledge')
+                : tr('projects.newKnowledge')}
             <textarea
               maxLength={1200}
               rows={4}
               value={text}
               onChange={(e) => update(e.target.value)}
-              placeholder="확인된 결정, 검증 결과나 회귀 주의점을 적어 주세요."
+              placeholder={tr('projects.recordDecisionsChecksOrRegressionRisks')}
             />
           </label>
           {draft && (
@@ -439,15 +487,14 @@ export function DomainKnowledge({
                 checked={confirmed}
                 onChange={(e) => check(e.target.checked)}
               />
-              근거 보고와 실제 반영 여부를 확인했습니다.
+              {tr('projects.iReviewedTheSourceReportAndWhetherThe')}
             </label>
           )}
           <small>
             {domain.share
-              ? '관련 업무 시 OpenAI에 공유될 수 있습니다.'
-              : 'AI 맥락 공유가 꺼져 있습니다.'}{' '}
-            90일이 지난 지식과 이 도메인의 새 코드 반영 전에 보고에서 저장한 지식은 재검토할 때까지
-            제외됩니다.
+              ? tr('projects.mayBeSharedWithOpenaiForRelatedTasks')
+              : tr('projects.aiContextSharingIsOff')}{' '}
+            {tr('projects.entriesOver90DaysOldOrSavedFrom')}
           </small>
           {!postId && (
             <>
@@ -460,15 +507,15 @@ export function DomainKnowledge({
                     write('');
                   }}
                 >
-                  수정 취소
+                  {tr('projects.cancelEditing')}
                 </button>
               )}
               {domain.memories.map((m) => (
                 <article className="dm-idea" key={m.id}>
                   <small>
                     {m.updatedAt.slice(0, 10)}
-                    {m.stale && ' · 재검토 필요'}
-                    {m.synthetic && ' · 모의 보고'}
+                    {m.stale && tr('projects.reviewNeeded')}
+                    {m.synthetic && tr('projects.simulation')}
                   </small>
                   <p className="dm-report">{m.text}</p>
                   <div className="dm-actions">
@@ -479,7 +526,7 @@ export function DomainKnowledge({
                         className="link"
                         onClick={() => openPost(m.postId!, m.runId)}
                       >
-                        {m.title || '근거 보고'}
+                        {m.title || tr('projects.sourceReport2')}
                       </button>
                     )}
                     <button
@@ -490,7 +537,7 @@ export function DomainKnowledge({
                         write(m.text);
                       }}
                     >
-                      {m.stale ? '재검토' : '수정'}
+                      {m.stale ? tr('projects.reviewAgain') : tr('delivery.edit')}
                     </button>
                     <button
                       type="button"
@@ -501,7 +548,7 @@ export function DomainKnowledge({
                       }}
                     >
                       <Trash2 size={14} />
-                      삭제
+                      {tr('delivery.delete')}
                     </button>
                   </div>
                 </article>

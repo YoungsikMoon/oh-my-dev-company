@@ -14,15 +14,18 @@ import { skillLocal } from './skillLocal.ts';
 import { saveSkillFrames, pruneSkillFrames } from './skillFrames.ts';
 import { saveSkillFileIn } from './skillExport.ts';
 import type { Runner } from './team.ts';
-import type {
-  FollowInput,
-  ListResult,
-  PostDetail,
-  PostInput,
-  Project,
-  Run,
+import {
+  presets,
+  type FollowInput,
+  type ListResult,
+  type PostDetail,
+  type PostInput,
+  type Project,
+  type Run,
+  type Workflow,
 } from '../../packages/contracts/index.ts';
-import { migrateWorkspace } from './migration.ts';
+import { initializeWorkspace, migrateWorkspace } from './migration.ts';
+import { builtIn } from './localDefaults.ts';
 import { activeBoard, configure, fields, projects, reject } from './projects.ts';
 import { schema } from './schema.ts';
 import {
@@ -67,9 +70,11 @@ import {
 
 export class Store {
   private readonly db: DatabaseSync;
+  private pendingDemo = false;
+  readonly legacyProfile: boolean;
 
   readonly live: LiveQueue;
-  constructor(path: string, seed = true) {
+  constructor(path: string, seed: boolean | 'session' = true) {
     this.db = new DatabaseSync(path);
     this.live = new LiveQueue(
       this.db,
@@ -78,38 +83,68 @@ export class Store {
     );
     try {
       this.db.exec('PRAGMA busy_timeout=2000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');
-      transaction(this.db, () => {
+      this.legacyProfile = transaction(this.db, () => {
         // An initialized office can be empty after its last project is deleted.
         const fresh = !one(
           this.db,
           "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='projects'",
         );
         this.db.exec(schema);
-        if (fresh)
-          this.db.exec(`INSERT INTO projects(id,name) VALUES
-          ('p-demo','주문 관리'), ('p-attendance','근태 관리'), ('p-tools','사내 도구')`);
         migrateWorkspace(this.db);
         pruneSkillFrames(this.db);
         execute(this.db, 'DELETE FROM chat_images WHERE expiresAt<=?', Date.now());
-        if (seed && fresh) {
-          insertPost(
-            this.db,
-            {
-              projectId: 'p-demo',
-              mode: 'development',
-              title: '주문 목록 검색 조건 유지',
-              instruction: '주문 목록의 검색 조건과 페이지를 복원하고 검증해 주세요.',
-            },
-            true,
-          );
-          while (advance(this.db)) {
-            /* Materialize the sample through the same event path. */
-          }
-        }
+        if (fresh && seed === 'session') this.pendingDemo = true;
+        else if (fresh) this.examples(seed === true);
+        if (fresh) return false;
+        if (one(this.db, "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='locale_origin'"))
+          return !!one(this.db, 'SELECT 1 FROM locale_origin WHERE id=1 AND legacy=1');
+        return !!one(this.db, 'SELECT 1 FROM projects UNION ALL SELECT 1 FROM ai_global LIMIT 1');
       });
     } catch (error) {
       this.db.close();
       throw error;
+    }
+  }
+
+  // Wait for the selected language before creating the shared demo snapshot.
+  // A session re-open, locale change or existing database must not reset it.
+  startDemo() {
+    if (!this.pendingDemo) return;
+    transaction(this.db, () => {
+      if (!one(this.db, 'SELECT 1 FROM projects')) this.examples(true);
+    });
+    this.pendingDemo = false;
+  }
+
+  private examples(sample: boolean) {
+    const workflows = Object.keys(presets) as Workflow[];
+    for (const [id, name, color] of [
+      ['p-demo', '주문 관리', '#4f46e5'],
+      ['p-attendance', '근태 관리', '#008674'],
+      ['p-tools', '사내 도구', '#bf6312'],
+    ] as const) {
+      execute(
+        this.db,
+        'INSERT INTO projects(id,name,color) VALUES(?,?,?)',
+        id,
+        builtIn(name),
+        color,
+      );
+      initializeWorkspace(this.db, id, workflows);
+    }
+    if (!sample) return;
+    insertPost(
+      this.db,
+      {
+        projectId: 'p-demo',
+        mode: 'development',
+        title: builtIn('주문 목록 검색 조건 유지'),
+        instruction: builtIn('주문 목록의 검색 조건과 페이지를 복원하고 검증해 주세요.'),
+      },
+      true,
+    );
+    while (advance(this.db)) {
+      /* Materialize the sample through the same event path. */
     }
   }
 

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useEffect, useId, useState } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { Copy, LoaderCircle, RefreshCw, Send } from 'lucide-react';
@@ -24,13 +25,13 @@ export function CopyAnswer({ text }: { text: string }) {
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
-          setResult('복사됨');
+          setResult(tr('chat.copied'));
         } catch {
-          setResult('직접 선택해 복사하세요');
+          setResult(tr('chat.selectAndCopyManually'));
         }
       }}
     >
-      <Copy size={13} /> {result || '답변 복사'}
+      <Copy size={13} /> {result || tr('chat.copyAnswer')}
     </button>
   );
 }
@@ -62,11 +63,11 @@ export function DirectorProgress({
             <span role="status" className="om-state">
               {online && <LoaderCircle className="om-thinking" size={14} aria-hidden="true" />}
               {!online
-                ? '다시 연결되면 답변을 확인합니다.'
+                ? tr('chat.wellCheckForAResponseWhenReconnected')
                 : message.state === 'writing'
-                  ? '답변 작성 중'
-                  : '메시지 확인 중'}
-              {online && slow && ' · 평소보다 오래 걸리고 있습니다.'}
+                  ? tr('chat.writingAResponse')
+                  : tr('chat.checkingMessage')}
+              {online && slow && tr('chat.takingLongerThanUsual')}
             </span>
           </div>
           {message.preview && (
@@ -102,7 +103,11 @@ export function ForwardMessage({
   const attached =
     retry && !retry.sharedCommentId ? attachmentLabel(comment.imageCount, comment.fileCount) : '';
   const mustAsk = !retry && alreadyShared && !question.trim();
-  const label = retry ? '다시 시도' : alreadyShared ? '이 글로 질문' : '기술이사에게 전달';
+  const label = retry
+    ? tr('desk.retry')
+    : alreadyShared
+      ? tr('chat.askAboutThis')
+      : tr('chat.sendToDirector');
   const locked = disabled || !!director.pending || director.chat.uncertain;
   function send() {
     if (locked || !director.ready || mustAsk || (attached && !consent)) return;
@@ -148,7 +153,7 @@ export function ForwardMessage({
           onClose={() => show(false)}
         >
           <DialogTitle id={id}>
-            {retry ? '기술이사에게 다시 요청' : '선택한 댓글을 기술이사에게 전달'}
+            {retry ? tr('chat.askTheDirectorAgain') : tr('chat.shareThisCommentWithTheDirector')}
           </DialogTitle>
           <DialogContent className="om-follow-summary">
             <p className="om-shared-text">
@@ -157,23 +162,23 @@ export function ForwardMessage({
             </p>
             {!retry && (
               <label className="om-share-question">
-                {alreadyShared ? '질문' : '함께 보낼 질문 (선택)'}
+                {alreadyShared ? tr('chat.question') : tr('chat.questionToIncludeOptional')}
                 <textarea
                   value={question}
                   rows={3}
                   maxLength={2000}
                   className="om-prompt-text"
                   onChange={(e) => edit(e.target.value)}
-                  placeholder="예) 이 내용을 기존 보고와 비교해 주세요."
+                  placeholder={tr('chat.compareThisWithThePreviousReport')}
                 />
               </label>
             )}
             <p>
               {retry
-                ? '답변을 다시 요청하면 계정 사용량이 추가될 수 있습니다. '
-                : '선택한 댓글은 이번 요청에만 공유합니다. 새 질문과 답변에 인용된 내용은 이후 대화에도 포함될 수 있습니다. '}
-              이 업무의 공유 가능한 대화·보고 일부와 함께 OpenAI에 전송합니다.
-              {(!retry || sharedNote) && ' 원래 댓글의 첨부 자료는 보내지 않습니다.'}
+                ? tr('chat.retryingMayCountTowardAccountUsage')
+                : tr('chat.theCommentIsSharedForThisRequestOnly')}
+              {tr('chat.openaiWillAlsoReceivePermittedExcerptsFromThis')}
+              {(!retry || sharedNote) && tr('chat.attachmentsFromTheOriginalCommentAreExcluded')}
             </p>
             {!!attached && (
               <label className="om-retry-consent">
@@ -183,18 +188,18 @@ export function ForwardMessage({
                   onChange={(e) => agree(e.target.checked)}
                 />{' '}
                 {attached}
-                {comment.fileCount ? ' (파일명과 추출된 텍스트)' : ''} 다시 전송
+                {comment.fileCount ? tr('chat.fileNamesAndExtractedText') : ''} {tr('chat.resend')}
               </label>
             )}
             {!director.ready && (
               <p role="alert">
-                {director.notice || '먼저 이 프로젝트의 기술이사 대화를 켜 주세요.'}
+                {director.notice || tr('chat.enableDirectorChatForThisProjectFirst')}
               </p>
             )}
           </DialogContent>
           <DialogActions className="om-follow-actions">
             <button type="button" className="plain" autoFocus onClick={() => show(false)}>
-              닫기
+              {tr('chat.close')}
             </button>
             <button
               className="primary"
@@ -202,7 +207,7 @@ export function ForwardMessage({
               disabled={locked || !director.ready || mustAsk || (!!attached && !consent)}
               onClick={send}
             >
-              {retry ? '다시 요청' : '전송'}
+              {retry ? tr('chat.retryRequest') : tr('chat.send')}
             </button>
           </DialogActions>
         </Dialog>

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { builtIn } from './localDefaults.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   presets,
@@ -233,10 +234,10 @@ export function changeDomain(
           randomUUID(),
           projectId,
           id,
-          preset.name,
+          builtIn(preset.name),
           preset.icon,
           flow,
-          preset.collaboration,
+          builtIn(preset.collaboration),
           projectId,
         );
       }

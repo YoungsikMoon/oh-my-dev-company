@@ -13,6 +13,7 @@ import { aiSettings } from './aiSettings.ts';
 import { claimImages } from './chatImages.ts';
 import { repairRequest } from './ciRepair.ts';
 import { access, liveSettings } from './liveQueue.ts';
+import { responseLanguage } from './responseLanguage.ts';
 import { snapshot } from './projects.ts';
 import { scenario } from './scenario.ts';
 import { claimSkillFrames } from './skillFrames.ts';
@@ -221,11 +222,23 @@ function beginRound(
   round: number,
   input: { title: string; instruction: string; mode: Mode; live?: PolicyInput['live'] },
   createdAt: string,
-  settings: RunSettings,
+  settings: RunSettings & { ciRepair?: string },
   sample = false,
   legacy = false,
 ) {
   const id = sample ? 'r1' : randomUUID();
+  // An unattended repair has no new owner message. Inherit its approved
+  // parent, never infer a language from CI logs or a system-generated prompt.
+  if (settings.ciRepair) {
+    const parent = db
+      .prepare(
+        "SELECT json_extract(settings,'$.responseLanguage') AS language FROM runs WHERE id=? AND postId=?",
+      )
+      .get(settings.ciRepair, postId);
+    settings.responseLanguage = parent?.language === 'en' ? 'en' : 'ko';
+  } else {
+    settings.responseLanguage = responseLanguage(input.instruction);
+  }
   if (input.live) {
     if (sample || legacy || !['analysis', 'development'].includes(input.mode))
       fail(422, '등록된 프로젝트에서 분석 또는 개발을 선택해 주세요.');

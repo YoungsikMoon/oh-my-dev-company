@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogTitle, useMediaQuery } from '@mui/material';
 import {
@@ -5,6 +6,7 @@ import {
   FileText,
   Info,
   Library,
+  Languages,
   Plug,
   Plus,
   Puzzle,
@@ -30,18 +32,69 @@ import { useAiSettings, WorkRules } from './useAiSettings';
 import './aiSettings.css';
 import './aiWorkspace.css';
 import './globalSettings.css';
+import { LanguageSettings } from './LanguageSettings';
+import { language as settingsLanguage } from './i18n.ts';
 
 const About = lazy(() => import('./About'));
 const AgentSettings = lazy(() => import('./AgentSettings'));
 
 const sections = [
-  { id: 'connection', title: 'AI 연동', Icon: Cable },
-  { id: 'rules', title: '공통 업무 규칙', Icon: FileText },
-  { id: 'skill', title: '스킬', Icon: Library },
-  { id: 'mcp', title: 'MCP 서버', Icon: Plug },
-  { id: 'plugin', title: '플러그인', Icon: Puzzle },
-  { id: 'external', title: '외부 AI 연동', Icon: Unplug },
-  { id: 'about', title: '앱 정보', Icon: Info },
+  {
+    id: 'language',
+    get title() {
+      return settingsLanguage() === 'ko' ? '언어 · Language' : 'Language · 한국어';
+    },
+    Icon: Languages,
+  },
+  {
+    id: 'connection',
+    get title() {
+      return tr('desk.aiConnection');
+    },
+    Icon: Cable,
+  },
+  {
+    id: 'rules',
+    get title() {
+      return tr('desk.sharedRules');
+    },
+    Icon: FileText,
+  },
+  {
+    id: 'skill',
+    get title() {
+      return tr('desk.skills');
+    },
+    Icon: Library,
+  },
+  {
+    id: 'mcp',
+    get title() {
+      return tr('desk.mcpServers');
+    },
+    Icon: Plug,
+  },
+  {
+    id: 'plugin',
+    get title() {
+      return tr('desk.plugins');
+    },
+    Icon: Puzzle,
+  },
+  {
+    id: 'external',
+    get title() {
+      return tr('desk.externalAi');
+    },
+    Icon: Unplug,
+  },
+  {
+    id: 'about',
+    get title() {
+      return tr('desk.about');
+    },
+    Icon: Info,
+  },
 ] as const;
 
 export type GlobalPage = (typeof sections)[number]['id'];
@@ -55,7 +108,7 @@ export default function GlobalSettings({
   initialPage?: GlobalPage;
 }) {
   const [page, setPage] = useState<GlobalPage>(initialPage);
-  const standalone = page === 'about' || page === 'external';
+  const standalone = page === 'about' || page === 'external' || page === 'language';
   const [revealId, setRevealId] = useState<string>();
   const [adding, setAdding] = useState<ToolImport['kind']>();
   const [confirm, setConfirm] = useState<{ item: CatalogItem; action: 'verify' | 'remove' }>();
@@ -85,7 +138,7 @@ export default function GlobalSettings({
   }));
   function dismiss() {
     if (pending) return;
-    if (!dirty || window.confirm('저장하지 않은 전역 설정을 버리고 닫을까요?')) close();
+    if (!dirty || window.confirm(tr('desk.discardUnsavedSettingsAndClose'))) close();
   }
   function update(patch: Partial<AiPolicy>) {
     if (data) edit({ ...data, system: { ...data.system, ...patch } });
@@ -93,7 +146,7 @@ export default function GlobalSettings({
   const selected = new Set(data?.system.allow);
   const info = useMemo(
     () => globalCatalogInfo(data?.inventory?.items ?? [], data?.system.allow ?? []),
-    [data?.inventory?.items, data?.system.allow],
+    [data?.inventory?.items, data?.system.allow, settingsLanguage()],
   );
   const count =
     data?.inventory?.items.filter(
@@ -118,17 +171,17 @@ export default function GlobalSettings({
       }
     >
       <DialogTitle className="global-heading" id="office-global-title">
-        전역 설정
+        {tr('desk.settings')}
         {!standalone && (
           <button type="button" className="plain" onClick={() => void reload()} disabled={busy}>
             <RefreshCw size={14} />
-            다시 불러오기
+            {tr('desk.reload')}
           </button>
         )}
         <button
           type="button"
           className="icon"
-          aria-label="전역 설정 닫기"
+          aria-label={tr('desk.closeSettings')}
           onClick={dismiss}
           disabled={!!pending}
         >
@@ -136,7 +189,7 @@ export default function GlobalSettings({
         </button>
       </DialogTitle>
       <div className="global-body mg ai-settings">
-        <nav className="global-menu" aria-label="전역 설정 항목">
+        <nav className="global-menu" aria-label={tr('desk.settingsSections')}>
           {sections.map(({ id, title, Icon }) => (
             <button
               key={id}
@@ -160,7 +213,7 @@ export default function GlobalSettings({
                 title
               )}
               {attention?.some(({ before }) => before.kind === id) && (
-                <small className="global-review">확인 필요</small>
+                <small className="global-review">{tr('delivery.reviewNeeded')}</small>
               )}
               {(id === 'skill' || id === 'mcp' || id === 'plugin') && data?.inventory && (
                 <span>{data.inventory.items.filter((item) => item.kind === id).length}</span>
@@ -176,12 +229,14 @@ export default function GlobalSettings({
             aria-label={sections.find((s) => s.id === page)?.title}
             aria-busy={!standalone && busy}
           >
-            {page === 'about' ? (
-              <Suspense fallback={<p role="status">앱 정보를 불러오고 있습니다.</p>}>
+            {page === 'language' ? (
+              <LanguageSettings />
+            ) : page === 'about' ? (
+              <Suspense fallback={<p role="status">{tr('desk.loadingAppDetails')}</p>}>
                 <About />
               </Suspense>
             ) : page === 'external' ? (
-              <Suspense fallback={<p role="status">외부 AI 연동 설정을 불러오고 있습니다.</p>}>
+              <Suspense fallback={<p role="status">{tr('desk.loadingExternalAiSettings')}</p>}>
                 <AgentSettings demo={demo} />
               </Suspense>
             ) : !data ? (
@@ -200,7 +255,7 @@ export default function GlobalSettings({
                     />
                     <LegacyCatalogChanges data={data} change={(allow) => update({ allow })} />
                     <details className="aw-model">
-                      <summary>모델과 추론 강도 · 고급 설정</summary>
+                      <summary>{tr('desk.modelsAndReasoningAdvanced')}</summary>
                       <AiModelSettings
                         models={data.connection?.models ?? []}
                         inherited={[]}
@@ -239,12 +294,12 @@ export default function GlobalSettings({
                           }}
                         >
                           <Plus size={16} />
-                          {sections.find((s) => s.id === page)?.title} 추가
+                          {sections.find((s) => s.id === page)?.title} {tr('delivery.add')}
                         </button>
                       </ToolDiscovery>
                     ) : (
                       <p className="mg-text">
-                        예시 모드에서는 PC 검색과 외부 연결을 지원하지 않습니다.
+                        {tr('desk.pcDiscoveryAndExternalConnectionsAreUnavailableIn')}
                       </p>
                     )}
                     <AiCatalog
@@ -292,8 +347,14 @@ export default function GlobalSettings({
       )}
       {confirm && (
         <Editor
-          title={confirm.action === 'verify' ? 'MCP 서버 연결 확인' : '추가한 항목 삭제'}
-          label={confirm.action === 'verify' ? '연결하고 도구 확인' : '앱에서 삭제'}
+          title={
+            confirm.action === 'verify' ? tr('desk.checkMcpConnection') : tr('desk.removeItem')
+          }
+          label={
+            confirm.action === 'verify'
+              ? tr('desk.connectAndInspectTools')
+              : tr('desk.removeFromApp')
+          }
           busy={busy}
           destructive={confirm.action === 'remove'}
           close={() => {
@@ -313,16 +374,14 @@ export default function GlobalSettings({
           {confirm.action === 'verify' ? (
             <>
               <code style={{ overflowWrap: 'anywhere' }}>{confirm.item.endpoint}</code>
-              <p>
-                이 주소에 접속해 도구 목록을 받습니다. 지금은 도구를 실행하거나 업무 자료를 보내지
-                않습니다. 변경된 도구의 허용과 조회값은 초기화됩니다.
-              </p>
-              <p>읽기 전용 표시는 서버가 제공합니다. 신뢰하는 서버인지 주소를 확인하세요.</p>
+              <p>{tr('desk.connectToThisAddressToListToolsNo')}</p>
+              <p>{tr('desk.theServerReportsReadOnlyStatusVerifyThe')}</p>
             </>
           ) : (
             <p>
-              모든 프로젝트에서 이 항목{confirm.item.kind === 'plugin' ? '과 포함된 스킬·서버' : ''}
-              의 앱 사본과 사용 설정을 삭제합니다. PC의 원본 파일은 유지됩니다.
+              {tr('desk.removeThisItem')}
+              {confirm.item.kind === 'plugin' ? tr('desk.andItsSkillsAndServers') : ''}
+              {tr('desk.fromAllProjectsIncludingAppCopiesAndSettings')}
             </p>
           )}
           {error && (

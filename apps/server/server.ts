@@ -6,6 +6,7 @@ import type { ServerResponse } from 'node:http';
 import { chooseFolder, chooseSource, inspectFolder } from './folders.ts';
 import { workflow } from './projects.ts';
 import { Store } from './store.ts';
+import { withLanguage } from './responseLanguage.ts';
 import { goalInput } from './taskGoal.ts';
 import { productVersion } from '../../packages/contracts/product.ts';
 import { scanSettingsInventory } from './inventory.ts';
@@ -127,7 +128,7 @@ interface Options {
 
 export function createOffice(opts: Options) {
   const demo = opts.demo === true;
-  const store = new Store(opts.database, opts.seed ?? demo);
+  const store = new Store(opts.database, demo && opts.seed !== false ? 'session' : !!opts.seed);
   let accountRequest: AbortController | undefined;
   let activeChat: Promise<unknown> | undefined;
   let changingSettings = 0;
@@ -176,6 +177,9 @@ export function createOffice(opts: Options) {
       return reply.code(401).send({ message: '연결이 만료됐습니다. 대표실에 다시 연결해 주세요.' });
     }
   });
+  app.addHook('preHandler', (req, _reply, done) => {
+    withLanguage(req.headers['x-omdc-language'], req.headers['x-omdc-ai-language'], done);
+  });
   app.setErrorHandler((error: Error & { statusCode?: number }, _req, reply) => {
     const status = error.statusCode ?? 500;
     if (status >= 500) console.error('대표실 요청 처리 오류', error.name);
@@ -190,6 +194,12 @@ export function createOffice(opts: Options) {
     reply.code(404).send({ message: '대상을 찾을 수 없습니다.' }),
   );
   app.get(api + '/session', async (req, reply) => {
+    const probe = req.headers['x-omdc-language-probe'];
+    if (probe !== undefined) {
+      if (probe !== '1' || req.url !== api + '/session') return reply.code(400).send({});
+      return { legacyProfile: !demo && store.legacyProfile };
+    }
+    if (demo) store.startDemo();
     reply.header(
       'Set-Cookie',
       cookie(req.raw.socket.localPort!) + '; HttpOnly; SameSite=Strict; Path=/api/v1',

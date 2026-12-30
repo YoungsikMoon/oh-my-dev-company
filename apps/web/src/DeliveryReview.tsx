@@ -1,3 +1,4 @@
+import { counter, t as tr, locale } from './i18n.ts';
 import { useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
@@ -37,7 +38,8 @@ export function useDelivery(props: DeliveryProps) {
     queryKey: ['delivery', run.id, post.projectId],
     queryFn: async ({ signal }) => {
       const result = await api<Delivery>(path + '/delivery', { signal });
-      if (!matchesDelivery(props, result)) throw new Error('다른 회차의 결과입니다.');
+      if (!matchesDelivery(props, result))
+        throw new Error(tr('delivery.theseResultsAreFromAnotherRun'));
       return result;
     },
     enabled: visible && !reason,
@@ -77,37 +79,33 @@ export function useDelivery(props: DeliveryProps) {
         onClick={() => void query.refetch()}
         disabled={query.isFetching}
       >
-        다시 조회
+        {tr('delivery.refresh')}
       </button>
     </div>
   ) : !review ? (
     <p className="rd-note" role="status">
       {query.isFetching
-        ? '작업본의 접근 권한과 변경 내역을 확인하고 있습니다.'
-        : '변경 내역을 확인할 수 없습니다.'}
+        ? tr('delivery.checkingWorkspacePermissionsAndChanges')
+        : tr('delivery.changesUnavailable')}
     </p>
   ) : review.applied || props.report?.appliedAt ? (
     <p className="rd-applied">
       <Check size={16} />
-      원본 반영 완료 · {review.branch}
+      {tr('delivery.appliedToSource')} {review.branch}
       {props.report?.appliedAt && (
         <time dateTime={props.report.appliedAt}>
-          {new Date(props.report.appliedAt).toLocaleString('ko-KR')}
+          {new Date(props.report.appliedAt).toLocaleString(locale())}
         </time>
       )}
     </p>
   ) : !isCurrent(props) ? (
-    <p className="rd-note">이전 회차는 조회만 가능합니다. 최신 보고에서 반영 여부를 확인하세요.</p>
+    <p className="rd-note">{tr('delivery.pastRunsAreReadOnlyCheckTheLatest')}</p>
   ) : !eligible ? (
-    <p className="rd-note">검토할 변경과 커밋을 확인할 수 없어 원본 반영이 제한됩니다.</p>
+    <p className="rd-note">{tr('delivery.theChangesAndCommitCantBeVerifiedApplying')}</p>
   ) : blocked ? (
-    <p className="rd-note">
-      현재 원본 반영이 잠겼습니다. 연결 상태와 처리 중인 요청, 프로젝트 권한을 확인하세요.
-    </p>
+    <p className="rd-note">{tr('delivery.applyingChangesIsLockedCheckTheConnectionPending')}</p>
   ) : (
-    <p className="rd-note">
-      원본 미반영 · 승인 시 원본 브랜치와 기준 커밋, 충돌 여부를 다시 확인합니다.
-    </p>
+    <p className="rd-note">{tr('delivery.notAppliedApprovalRechecksTheSourceBranchBase')}</p>
   );
   return { review, parsed, approvalButton, notice };
 }
@@ -117,19 +115,19 @@ export type DeliveryState = ReturnType<typeof useDelivery>;
 function Target({ review, project }: { review: Delivery; project: Project }) {
   return (
     <dl className="rd-target">
-      <dt>대상 프로젝트</dt>
+      <dt>{tr('delivery.targetProject')}</dt>
       <dd>
         <strong>{project.name}</strong> · {project.folder?.path}
       </dd>
-      <dt>원본 브랜치</dt>
+      <dt>{tr('delivery.sourceBranch')}</dt>
       <dd>
         <code>{review.branch}</code>
       </dd>
-      <dt>기준 커밋</dt>
+      <dt>{tr('delivery.baseCommit')}</dt>
       <dd>
         <code>{review.base}</code>
       </dd>
-      <dt>검토한 커밋</dt>
+      <dt>{tr('delivery.reviewedCommit')}</dt>
       <dd>
         <code>{review.commit}</code>
       </dd>
@@ -165,7 +163,7 @@ function Approval({
         aria-haspopup="dialog"
       >
         <GitMerge size={16} />
-        승인 및 원본 반영
+        {tr('delivery.approveAndApplyLocally')}
       </button>
       <Dialog
         open={open}
@@ -174,16 +172,13 @@ function Approval({
         fullWidth
         aria-labelledby={label}
       >
-        <DialogTitle id={label}>원본 반영 전 최종 확인</DialogTitle>
+        <DialogTitle id={label}>{tr('delivery.confirmLocalChanges')}</DialogTitle>
         <DialogContent className="rd-dialog">
           <Target review={review} project={project} />
           <RemovedFiles review={review} />
-          <ReviewChecks checks={review.checks} />
+          <ReviewChecks checks={review.checks} statuses={review.checkStatuses} />
           <ReviewDiff diff={review.diff} view={view} />
-          <p>
-            승인하면 원본의 로컬 브랜치와 파일이 변경됩니다. 원격 저장소에 푸시하거나 배포하지
-            않습니다.
-          </p>
+          <p>{tr('delivery.approvalUpdatesYourLocalBranchAndFilesNothing')}</p>
           <label className="rd-confirm">
             <input
               type="checkbox"
@@ -192,13 +187,14 @@ function Approval({
               onChange={(event) => setConfirmed(event.target.checked)}
             />
             <span>
-              커밋 <code>{review.commit.slice(0, 12)}</code>을 원본 <strong>{review.branch}</strong>{' '}
-              브랜치에 반영하는 데 동의합니다.
+              {tr('delivery.commit')} <code>{review.commit.slice(0, 12)}</code>
+              {tr('delivery.toSourceBranch')} <strong>{review.branch}</strong>{' '}
+              {tr('delivery.iAgreeToApplyTheseChanges')}
             </span>
           </label>
           <div className="rd-actions">
             <button className="outline" type="button" onClick={() => setOpen(false)}>
-              취소
+              {tr('tasks.cancel')}
             </button>
             <button
               className="primary"
@@ -210,7 +206,8 @@ function Approval({
                 approve();
               }}
             >
-              {review.branch}에 반영
+              {review.branch}
+              {tr('delivery.apply')}
             </button>
           </div>
         </DialogContent>
@@ -245,28 +242,28 @@ export function DeliveryReview({
       </details>
       <RemovedFiles review={review} />
       <ReviewDiff diff={review.diff} view={view} />
-      <ReviewChecks checks={review.checks} />
+      <ReviewChecks checks={review.checks} statuses={review.checkStatuses} />
       {notice}
     </>
   );
   return (
     <>
       <div className="rd-toolbar">
-        <h2>코드 변경</h2>
+        <h2>{tr('delivery.codeChanges')}</h2>
         <button className="link" type="button" onClick={() => setFull(true)} aria-haspopup="dialog">
           <Maximize2 size={15} />
-          전체 화면 검토
+          {tr('delivery.reviewInFullScreen')}
         </button>
       </div>
       {content}
       {approvalButton()}
       <Dialog open={full} fullScreen onClose={() => setFull(false)} aria-labelledby={label}>
         <DialogTitle id={label} className="rd-toolbar">
-          변경 검토 · {project.name}
+          {tr('delivery.reviewChanges')} {project.name}
           <button
             className="icon"
             type="button"
-            aria-label="전체 화면 닫기"
+            aria-label={tr('delivery.exitFullScreen')}
             onClick={() => setFull(false)}
           >
             <X size={20} />
@@ -284,15 +281,19 @@ export function DeliveryReview({
 function RemovedFiles({ review }: { review: Delivery }) {
   if (!review.removed?.length) return null;
   return (
-    <section className="rd-checks" aria-label="이동 및 삭제 확인">
-      <h3>{review.applied ? '원본에서 사라진 경로' : '승인하면 원본에서 사라지는 경로'}</h3>
+    <section className="rd-checks" aria-label={tr('delivery.reviewMovedAndDeletedFiles')}>
+      <h3>
+        {review.applied
+          ? tr('delivery.pathsRemovedFromSource')
+          : tr('delivery.pathsRemovedUponApproval')}
+      </h3>
       {review.removed.map((path) => {
         const move = review.moved?.find((m) => m.from === path);
         return (
           <div key={path} className="rd-partial">
             <TriangleAlert size={15} aria-hidden="true" />
             <span>
-              {move ? '이동' : '삭제'} · <bdi>{path}</bdi>
+              {move ? tr('delivery.move') : tr('delivery.delete')} · <bdi>{path}</bdi>
               {move && (
                 <>
                   {' '}
@@ -306,7 +307,13 @@ function RemovedFiles({ review }: { review: Delivery }) {
     </section>
   );
 }
-export function ReviewChecks({ checks }: { checks: string[] }) {
+export function ReviewChecks({
+  checks,
+  statuses,
+}: {
+  checks: string[];
+  statuses?: import('../../../packages/contracts/index.ts').CheckStatus[];
+}) {
   const realTests = checks.some(
     (check) =>
       /^통과 · 실제 (?:Vitest|pytest|Cargo test) ·/.test(check) && !check.includes(' (변경 전'),
@@ -319,10 +326,10 @@ export function ReviewChecks({ checks }: { checks: string[] }) {
         /^(?:통과|일부 미검증|미검증|실패) · 격리 테스트 .+ · 통과 \d+건 · 실패 \d+건/.test(check),
     );
   return (
-    <section className="rd-checks" aria-label="자동 검사 결과">
-      <h3>자동 검사</h3>
+    <section className="rd-checks" aria-label={tr('delivery.automatedCheckResults')}>
+      <h3>{tr('delivery.automatedChecks')}</h3>
       {checks.map((check, i) => {
-        const tone = checkTone(check);
+        const tone = checkTone(check, statuses?.[i]);
         const Icon = tone === 'failed' ? CircleX : tone === 'partial' ? TriangleAlert : CircleCheck;
         return (
           <div className={'rd-' + tone} key={i}>
@@ -336,16 +343,16 @@ export function ReviewChecks({ checks }: { checks: string[] }) {
           <TriangleAlert size={15} aria-hidden="true" />
           <span>
             {checks.length
-              ? '프로젝트의 기존 테스트 결과는 포함되지 않았습니다.'
-              : '기록된 자동 검사 결과가 없습니다.'}
+              ? tr('delivery.existingProjectTestsAreNotIncluded')
+              : tr('delivery.noAutomatedChecksRecorded')}
           </span>
         </div>
       )}
       {hasProjectTests && (
         <small>
           {realTests
-            ? '후보 커밋의 별도 사본에서 프로젝트 설정으로 검사했습니다. 전체 빌드는 실행하지 않았습니다.'
-            : '선택한 파일에 대한 결과입니다. 프로젝트 전체를 빌드하거나 검사하지 않았습니다.'}
+            ? tr('delivery.checkedASeparateCopyOfTheCandidateCommit')
+            : tr('delivery.onlySelectedFilesWereCheckedNoFullProject')}
         </small>
       )}
     </section>
@@ -355,8 +362,14 @@ export function ReviewChecks({ checks }: { checks: string[] }) {
 export function LineStats({ counts }: { counts: { added: number; removed: number } }) {
   return (
     <span className="rd-stats">
-      <span>추가 {counts.added}줄</span>
-      <span>삭제 {counts.removed}줄</span>
+      <span>
+        {tr('delivery.add')} {counts.added}
+        {tr('chat.lines')}
+      </span>
+      <span>
+        {tr('delivery.delete')} {counts.removed}
+        {tr('chat.lines')}
+      </span>
     </span>
   );
 }
@@ -364,7 +377,11 @@ export function LineStats({ counts }: { counts: { added: number; removed: number
 export function FileKind({ file }: { file: ReviewFile }) {
   return (
     <span className={'rd-kind ' + (file.created ? 'rd-new' : file.deleted ? 'rd-old' : '')}>
-      {file.created ? '추가' : file.deleted ? '삭제' : '수정'}
+      {file.created
+        ? tr('delivery.add')
+        : file.deleted
+          ? tr('delivery.delete')
+          : tr('delivery.edit')}
     </span>
   );
 }
@@ -428,20 +445,20 @@ export function FileReview({
         id={id}
         className="rd-lines"
         role="region"
-        aria-label={file.path + '의 변경 내용'}
+        aria-label={file.path + tr('delivery.changes')}
         tabIndex={0}
       >
         {expanded && (
-          <table aria-label={file.path + '의 줄별 비교'}>
+          <table aria-label={file.path + tr('delivery.lineComparison')}>
             <thead>
               <tr>
                 <th scope="col" colSpan={split ? 2 : 1}>
-                  원본
+                  {tr('delivery.original')}
                 </th>
                 <th scope="col" colSpan={split ? 2 : 1}>
-                  변경
+                  {tr('delivery.modified')}
                 </th>
-                {!split && <th scope="col">내용</th>}
+                {!split && <th scope="col">{tr('delivery.contents')}</th>}
               </tr>
             </thead>
             {file.hunks.map((hunk, i) => (
@@ -472,10 +489,13 @@ function ReviewDiff({ diff, view }: { diff: string; view: ReturnType<typeof useD
   const { mode, setMode, expanded, setExpanded } = view;
   const all = parsed && expanded.size === parsed.files.length;
   return (
-    <section className="rd-diff" aria-label="변경 내용">
+    <section className="rd-diff" aria-label={tr('delivery.changes2')}>
       {parsed ? (
         <div className="rd-toolbar">
-          <h3>변경 {parsed.files.length}개</h3>
+          <h3>
+            {tr('delivery.modified')} {parsed.files.length}
+            {counter('items')}
+          </h3>
           <LineStats counts={parsed} />
           {mode !== 'raw' && parsed.files.length > 1 && (
             <button
@@ -483,26 +503,28 @@ function ReviewDiff({ diff, view }: { diff: string; view: ReturnType<typeof useD
               className="link"
               onClick={() => setExpanded(new Set(all ? [] : parsed.files.map((_, i) => i)))}
             >
-              {all ? '모두 접기' : '모두 펼치기'}
+              {all ? tr('delivery.collapseAll') : tr('delivery.expandAll')}
             </button>
           )}
-          <div role="group" className="rd-modes" aria-label="비교 방식">
-            {Object.entries({ unified: '통합', split: '나란히', raw: '원문' }).map(
-              ([key, label]) => (
-                <button
-                  type="button"
-                  key={key}
-                  aria-pressed={key === mode}
-                  onClick={() => setMode(key)}
-                >
-                  {label}
-                </button>
-              ),
-            )}
+          <div role="group" className="rd-modes" aria-label={tr('delivery.diffLayout')}>
+            {Object.entries({
+              unified: tr('delivery.unified'),
+              split: tr('delivery.sideBySide'),
+              raw: tr('delivery.raw'),
+            }).map(([key, label]) => (
+              <button
+                type="button"
+                key={key}
+                aria-pressed={key === mode}
+                onClick={() => setMode(key)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
       ) : (
-        <p>파일별로 표시하기 어려운 변경입니다. 전체 원문을 확인하세요.</p>
+        <p>{tr('delivery.thisChangeCantBeDisplayedPerFileReview')}</p>
       )}
       {parsed && mode !== 'raw' ? (
         parsed.files.map((file, i) => (
@@ -519,7 +541,7 @@ function ReviewDiff({ diff, view }: { diff: string; view: ReturnType<typeof useD
           />
         ))
       ) : (
-        <pre tabIndex={0} aria-label="원본과 개발 결과의 전체 차이">
+        <pre tabIndex={0} aria-label={tr('delivery.fullDiffAgainstTheSource')}>
           <code>{diff}</code>
         </pre>
       )}

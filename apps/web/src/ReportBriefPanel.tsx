@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type { ReactNode } from 'react';
 import type { DeliveryState } from './DeliveryReview';
 import type { WorkScope } from './resultData';
@@ -8,7 +9,7 @@ export function ReportBrief({
   scope,
   delivery,
   children,
-  label = '보고 원문과 근거',
+  label = tr('workflow.originalReportAndEvidence'),
 }: {
   scope: WorkScope;
   delivery: DeliveryState;
@@ -19,31 +20,31 @@ export function ReportBrief({
   if (!summary) return <>{children}</>;
   return (
     <>
-      <dl className="report-brief" aria-label="최종 보고 요약">
+      <dl className="report-brief" aria-label={tr('workflow.reportSummary')}>
         <div className="report-outcome">
-          <dt>결론</dt>
+          <dt>{tr('workflow.conclusion')}</dt>
           <dd>
             <strong>{summary.conclusion}</strong>
           </dd>
         </div>
         <div className="report-next">
-          <dt>대표 결정</dt>
+          <dt>{tr('workflow.ownerDecision2')}</dt>
           <dd>{summary.decision}</dd>
         </div>
         <div>
-          <dt>미확인·위험</dt>
+          <dt>{tr('workflow.risksAndUnknowns')}</dt>
           <dd>{summary.risk}</dd>
         </div>
         <div className="report-description">
-          <dt>주요 내용</dt>
+          <dt>{tr('workflow.highlights')}</dt>
           <dd>{summary.changes}</dd>
         </div>
         <div>
-          <dt>검증 결과</dt>
+          <dt>{tr('workflow.checks')}</dt>
           <dd>{summary.checks}</dd>
         </div>
         <div>
-          <dt>변경 파일</dt>
+          <dt>{tr('delivery.changedFiles')}</dt>
           <dd>{summary.files}</dd>
         </div>
       </dl>

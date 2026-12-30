@@ -1,6 +1,8 @@
+import { catalogSource, catalogDescription, catalogName, featureLabel } from './skillCopy.ts';
+import { t, locale } from './i18n.ts';
 import { useId, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { catalogSource, inboxId, type CatalogItem } from '../../../packages/contracts/ai.ts';
+import { inboxId, type CatalogItem } from '../../../packages/contracts/ai.ts';
 import type { CatalogProps } from './AiCatalog';
 import { CatalogTools } from './CatalogTools';
 import { matchesTool, origin, type Kind } from './catalogModel';
@@ -8,31 +10,42 @@ import type { GlobalCatalogInfo } from './globalCatalogModel';
 
 type Common = Extract<CatalogProps, { scope: 'system' }>;
 type Condition = {
+  id: string;
   label: string;
   matches: (item: CatalogItem, info: GlobalCatalogInfo) => boolean;
 };
 export function toolFilters(kind: Kind): Condition[] {
   const source: Condition[] = [
-    { label: '직접 추가', matches: (item) => !!item.managed },
-    { label: 'PC에서 발견', matches: (item) => !item.managed && item.id !== inboxId },
+    { id: 'managed', label: t('tools.addedManually'), matches: (item) => !!item.managed },
+    {
+      id: 'pc',
+      label: t('tools.foundOnPc'),
+      matches: (item) => !item.managed && item.id !== inboxId,
+    },
   ];
   if (kind === 'plugin')
     return [
       {
-        label: '스킬 포함',
+        id: 'skills',
+        label: t('tools.includesSkills'),
         matches: (_, info) => info.children.some((child) => child.kind === 'skill'),
       },
       {
-        label: 'MCP 서버 포함',
+        id: 'servers',
+        label: t('tools.includesMcpServers'),
         matches: (_, info) => info.children.some((child) => child.kind === 'mcp'),
       },
-      { label: '설정 항목 없음', matches: (_, info) => !info.total },
+      { id: 'empty', label: t('tools.noSettings'), matches: (_, info) => !info.total },
       ...source,
     ];
   return [
-    { label: '앱 내장', matches: (item) => item.id === inboxId },
-    { label: '연결 확인 가능', matches: (_, info) => info.canVerify },
-    { label: '도구 있음', matches: (_, info) => info.total > 0 },
+    { id: 'builtIn', label: t('tools.builtIn'), matches: (item) => item.id === inboxId },
+    {
+      id: 'verifiable',
+      label: t('tools.canVerifyConnection'),
+      matches: (_, info) => info.canVerify,
+    },
+    { id: 'hasTools', label: t('tools.hasTools'), matches: (_, info) => info.total > 0 },
     ...source,
   ];
 }
@@ -43,27 +56,27 @@ function subtitle(item: CatalogItem, info: GlobalCatalogInfo, parent?: CatalogIt
     const servers = info.total - skills;
     return [
       item.version,
-      skills ? '스킬 ' + skills + '개' : '',
-      servers ? 'MCP 서버 ' + servers + '개' : '',
-      !info.total && (item.features?.join(' · ') || origin(item)),
+      skills ? t('tools.skills', { count: skills }) : '',
+      servers ? t('tools.mcpServers', { count: servers }) : '',
+      !info.total && (item.features?.map(featureLabel).join(' · ') || origin(item)),
     ]
       .filter(Boolean)
       .join(' · ');
   }
   const provider =
     item.id === inboxId
-      ? '업무 인계문 조회'
+      ? t('tools.readTaskHandoffs')
       : parent
         ? [parent.name, parent.version].filter(Boolean).join(' · ')
         : item.managed
           ? item.endpoint
-            ? 'HTTP 서버'
-            : '앱에 추가됨'
+            ? t('tools.httpServer')
+            : t('tools.addedToApp')
           : catalogSource(item).split(/[\\/]/).pop();
   const usage = info.total
     ? info.canGrant
-      ? '도구 ' + info.allowedCount + ' / ' + info.total + '개 허용'
-      : '도구 ' + info.total + '개 발견'
+      ? t('tools.toolsAllowed', { allowed: info.allowedCount, total: info.total })
+      : t('tools.toolsFound', { count: info.total })
     : '';
   return [provider, usage].filter(Boolean).join(' · ');
 }
@@ -87,17 +100,16 @@ function PluginContents({
   const filtered = query.trim()
     ? info.children.filter((child) => matchesTool(child, query, item))
     : info.children;
-  if (!info.total)
-    return <p className="mg-text">이 앱에서 따로 설정할 수 있는 스킬이나 MCP 서버가 없습니다.</p>;
+  if (!info.total) return <p className="mg-text">{t('tools.noSkillsOrMcpServersInThis')}</p>;
   return (
     <div className="plugin-contents">
       <div className="ai-row">
-        <strong>포함된 기능 {filtered.length}개</strong>
+        <strong>{t('tools.globalToolRowIncludedFeatures', { count: filtered.length })}</strong>
         {(info.total > 6 || query) && (
           <input
             type="search"
-            aria-label={item.name + ' 포함 기능 검색'}
-            placeholder="포함된 기능 검색"
+            aria-label={t('tools.searchFeaturesIn', { name: catalogName(item) })}
+            placeholder={t('tools.searchIncludedFeatures')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -108,15 +120,22 @@ function PluginContents({
           {filtered.map((child) => {
             const selected = catalog.data.system.allow.includes(child.id);
             const server = child.kind === 'mcp' && catalog.info.get(child.id);
-            const label = selected ? '허용' : server && !server.canGrant ? server.status : '미허용';
+            const label = selected
+              ? t('tools.allow')
+              : server && !server.canGrant
+                ? server.status
+                : t('tools.notAllowed');
             return (
               <button
                 key={child.id}
                 type="button"
                 onClick={() => catalog.openItem(child)}
-                aria-label={child.name + ' 설정 보기 · ' + label}
+                aria-label={t('tools.globalToolRowViewSettings', {
+                  name: child.name,
+                  feature: label,
+                })}
               >
-                <small>{child.kind === 'skill' ? '스킬' : 'MCP 서버'}</small>
+                <small>{child.kind === 'skill' ? t('tools.skill') : t('tools.mcpServer')}</small>
                 <span>{child.name}</span>
                 <small>{label}</small>
                 <ChevronRight size={14} aria-hidden="true" />
@@ -125,7 +144,7 @@ function PluginContents({
           })}
         </div>
       ) : (
-        <p>일치하는 기능이 없습니다.</p>
+        <p>{t('tools.noMatchingFeatures')}</p>
       )}
     </div>
   );
@@ -148,7 +167,7 @@ export function GlobalToolRow({ catalog, item, info, parent, search, choose, rem
   const allow = catalog.data.system.allow;
   const selected = allow.includes(item.id);
   const label = subtitle(item, info, parent);
-  const title = [item.name, label].filter(Boolean).join(' · ');
+  const title = [catalogName(item), label].filter(Boolean).join(' · ');
   const source = catalogSource(item);
   const internal = item.id === inboxId;
   const legacy = selected && !info.canGrant;
@@ -164,7 +183,7 @@ export function GlobalToolRow({ catalog, item, info, parent, search, choose, rem
         >
           <ChevronRight size={15} aria-hidden="true" />
           <span>
-            <strong>{item.name}</strong>
+            <strong>{catalogName(item)}</strong>
             <small>{label}</small>
           </span>
           <span className="tool-state" data-tone={info.tone}>
@@ -178,10 +197,13 @@ export function GlobalToolRow({ catalog, item, info, parent, search, choose, rem
                 type="button"
                 className="link"
                 disabled={catalog.locked}
-                aria-label={title + (item.verified ? ' 다시 확인' : ' 연결 확인')}
+                aria-label={
+                  title +
+                  (item.verified ? t('tools.recheckSuffix') : t('tools.checkConnectionSuffix'))
+                }
                 onClick={() => catalog.manage('verify', item)}
               >
-                {item.verified ? '다시 확인' : '연결 확인'}
+                {item.verified ? t('tools.checkAgain') : t('tools.checkConnection')}
               </button>
             )}
             {(info.canGrant || legacy) && (
@@ -191,14 +213,17 @@ export function GlobalToolRow({ catalog, item, info, parent, search, choose, rem
                   checked={selected}
                   disabled={!selected && !remaining}
                   aria-label={
-                    item.name + ' · ' + source + (plugin ? ' 기존 선택 해제' : ' 서버 허용')
+                    catalogName(item) +
+                    ' · ' +
+                    source +
+                    (plugin ? t('tools.clearSelectionSuffix') : t('tools.allowServerSuffix'))
                   }
                   onChange={(e) => {
                     choose(item.id, e.target.checked);
                     if (e.target.checked && info.total) setOpen(true);
                   }}
                 />
-                {legacy ? '기존 선택 해제' : '허용'}
+                {legacy ? t('tools.clearSelection') : t('tools.allow')}
               </label>
             )}
           </div>
@@ -217,41 +242,41 @@ export function GlobalToolRow({ catalog, item, info, parent, search, choose, rem
               />
             )}
             <dl>
-              {item.managed && item.description && (
+              {item.managed && catalogDescription(item) && (
                 <>
-                  <dt>설명</dt>
-                  <dd>{item.description}</dd>
+                  <dt>{t('tools.description')}</dt>
+                  <dd>{catalogDescription(item)}</dd>
                 </>
               )}
               {item.endpoint && (
                 <>
-                  <dt>서버 주소</dt>
+                  <dt>{t('tools.serverAddress')}</dt>
                   <dd>{item.endpoint}</dd>
                 </>
               )}
               {item.verified && (
                 <>
-                  <dt>마지막 확인</dt>
-                  <dd>{new Date(item.verified.at).toLocaleString('ko-KR')}</dd>
+                  <dt>{t('tools.lastChecked')}</dt>
+                  <dd>{new Date(item.verified.at).toLocaleString(locale())}</dd>
                 </>
               )}
               {plugin && !!item.features?.length && (
                 <>
-                  <dt>등록 정보</dt>
-                  <dd>{item.features.join(' · ')}</dd>
+                  <dt>{t('tools.registrationDetails')}</dt>
+                  <dd>{item.features.map(featureLabel).join(' · ')}</dd>
                 </>
               )}
-              <dt>출처</dt>
+              <dt>{t('tools.globalSkillRowSource')}</dt>
               <dd>{source}</dd>
               {!internal && !item.managed && (
                 <>
-                  <dt>PC 설정</dt>
+                  <dt>{t('tools.globalSkillRowPcSettings')}</dt>
                   <dd>
                     {item.enabled === undefined
-                      ? '활성 여부 미확인'
+                      ? t('tools.activationUnknown')
                       : item.enabled
-                        ? '활성'
-                        : '비활성'}
+                        ? t('tools.enabled')
+                        : t('tools.disabled')}
                   </dd>
                 </>
               )}
@@ -259,18 +284,18 @@ export function GlobalToolRow({ catalog, item, info, parent, search, choose, rem
             {!plugin && (
               <>
                 {!internal && !item.managed && (
-                  <p className="mg-text">
-                    PC에서 발견한 설정입니다. 실제 연결과 인증은 확인하지 않았습니다. 사용하려면
-                    신뢰하는 HTTP 서버 주소를 ‘MCP 서버 추가’에서 등록하세요.
-                  </p>
+                  <p className="mg-text">{t('tools.foundOnThisPcConnectionAndAuthentication')}</p>
                 )}
                 {item.verified && !info.total && (
-                  <p className="mg-text">지원하는 읽기 전용 도구가 없습니다.</p>
+                  <p className="mg-text">{t('tools.noSupportedReadOnlyTools')}</p>
                 )}
                 {info.total > 0 && (
                   <div className="tool-options">
                     <strong>
-                      {info.canGrant ? '도구 선택' : '발견된 도구'} · {info.total}개
+                      {info.canGrant
+                        ? t('tools.chooseTools')
+                        : t('tools.globalToolRowDiscoveredTools')}{' '}
+                      {t('tools.toolCount', { count: info.total })}
                     </strong>
                     <CatalogTools
                       item={item}
@@ -288,11 +313,11 @@ export function GlobalToolRow({ catalog, item, info, parent, search, choose, rem
               <button
                 className="link"
                 type="button"
-                aria-label={item.name + ' 삭제'}
+                aria-label={t('tools.delete', { name: catalogName(item) })}
                 disabled={catalog.locked}
                 onClick={() => catalog.manage('remove', item)}
               >
-                앱에서 삭제
+                {t('tools.removeFromApp')}
               </button>
             )}
           </>

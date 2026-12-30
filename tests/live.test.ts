@@ -1,4 +1,5 @@
 import test, { type TestContext } from 'node:test';
+import { withLanguage } from '../apps/server/responseLanguage.ts';
 import assert from 'node:assert/strict';
 import {
   existsSync,
@@ -807,6 +808,42 @@ async function fixture(t: TestContext, run: Runner = answer) {
     policy: { ...policy, version: saved.version },
   };
 }
+test('시작 전에 다른 언어로 취소해도 중단 보고는 원래 실행 언어를 사용한다', async (t) => {
+  const f = await fixture(t);
+  const { runId } = await withLanguage('ko', 'en', () => f.create());
+  withLanguage('ko', 'ko', () => f.store.cancel(randomUUID(), runId!));
+  const run = f.store.run(runId!);
+  assert.equal(run.status, 'cancelled');
+  assert.match(
+    run.events.at(-1)?.report?.summary ?? '',
+    /The owner stopped the run before it started\.\nOriginal unchanged/,
+  );
+  assert.equal(f.calls.length, 0);
+});
+
+test('영문으로 접수한 업무는 한국어 환경에서 실행해도 배정·분석·QA와 최종 보고에 같은 언어를 쓴다', async (t) => {
+  const f = await fixture(t, async (request) => {
+    const result = await answer(request);
+    const message = JSON.parse(result.text);
+    message.summary = message.role ? 'Review the total.' : 'Cancelled orders are included.';
+    return { ...result, text: JSON.stringify(message) };
+  });
+  const { runId } = await withLanguage('ko', 'en', () => f.create());
+  f.poll();
+  await until(() => ['succeeded', 'failed'].includes(f.store.run(runId!).status));
+  const run = f.store.run(runId!);
+  const summary = run.events.at(-1)?.report?.summary ?? '';
+  assert.equal(run.status, 'succeeded', summary);
+  assert.equal(f.calls.length, 3);
+  for (const prompt of f.calls) assert.match(prompt, /Use clear English/);
+  assert.match(summary, /Codex read-only · Reviewed.*합계 점검/);
+  assert.match(summary, /Cancelled orders are included/);
+  assert.match(summary, /sum\.ts:1/);
+  assert.match(summary, /### Verification scope/);
+  assert.match(summary, /### Execution record/);
+  assert.match(summary, /12 tokens/);
+  assert.doesNotMatch(summary, /정적 분석|검토 완료|총 작업 시간/);
+});
 test(
   '허용한 프로젝트에서 실제 React Vitest와 tsc를 통과한 검토본을 QA와 최종 보고까지 전달한다',
   {
@@ -3079,6 +3116,15 @@ test('설문 임시 저장 · 두 패키지의 동시 수정, 응답 연결, 독
   const route = '/runs/' + run.id;
   const review = await f.http<Delivery>(route + '/delivery');
   assert(review.checks.some((s) => s.startsWith('통과 · 두 모듈 연결')));
+  assert.equal(
+    review.checkStatuses?.[review.checks.findIndex((s) => s.startsWith('통과 · 두 모듈 연결'))],
+    'passed',
+  );
+  const checked = run.events.find((e) => e.kind === 'integration.finished')?.activity;
+  assert.equal(
+    checked?.checkStatuses?.[checked.names.findIndex((s) => s.startsWith('통과 · 두 모듈 연결'))],
+    'passed',
+  );
   assert.equal(graph.nodes.find((n) => n.id === 'Q')?.verifiedTree, review.tree);
   const { commit, tree, reportId, approvalScope } = review;
   await f.http(

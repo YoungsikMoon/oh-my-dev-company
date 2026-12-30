@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { memo, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy } from 'lucide-react';
 import type { Run } from '../../../packages/contracts/index.ts';
@@ -13,9 +14,9 @@ function Code({ text, lang, preview }: { text: string; lang: string; preview: bo
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
-      setMessage('복사됨');
+      setMessage('ok');
     } catch {
-      setMessage('직접 선택해 복사해 주세요');
+      setMessage('failed');
     }
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setMessage(''), 3000);
@@ -23,11 +24,17 @@ function Code({ text, lang, preview }: { text: string; lang: string; preview: bo
   return (
     <div className="om-code">
       <div>
-        <span>{lang || '코드'}</span>
+        <span>{lang || tr('projects.code')}</span>
         {!preview && (
           <button type="button" aria-live="polite" onClick={() => void copy()}>
-            {message === '복사됨' ? <Check size={13} /> : <Copy size={13} />}
-            {message || '코드 복사'}
+            {message === 'ok' ? <Check size={13} /> : <Copy size={13} />}
+            {tr(
+              message === 'ok'
+                ? 'chat.copied'
+                : message
+                  ? 'chat.selectAndCopyManually2'
+                  : 'chat.copyCode',
+            )}
           </button>
         )}
       </div>
@@ -55,6 +62,7 @@ export const Markdown = memo(function Markdown({
 }) {
   const [open, setOpen] = useState(false);
   const parent = useSources();
+  useTranslation();
   const scope = parent && runId ? { ...parent, runId } : parent;
   const { body: source, files } = scope ? reportFiles(text, scope.root) : { body: text, files: [] };
   const members = report?.run?.settings?.members;
@@ -153,13 +161,13 @@ export const Markdown = memo(function Markdown({
           onClick={() => setOpen(!open)}
         >
           {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          {open ? '접기' : reply ? '답변 전체 보기' : '전체 보기'}
+          {open ? tr('chat.collapse') : reply ? tr('chat.viewFullAnswer') : tr('chat.showMore')}
         </button>
       )}
       {[
-        ['품질 검토 내용', details],
-        ['업무 배정', assignment],
-        ['참여자와 실행 기록', activity],
+        [tr('chat.qaReview'), details],
+        [tr('chat.assignment'), assignment],
+        [tr('chat.teamAndRunHistory'), activity],
       ].map(
         ([label, value]) =>
           value && (
@@ -173,3 +181,4 @@ export const Markdown = memo(function Markdown({
     </div>
   );
 });
+import { useTranslation } from 'react-i18next';

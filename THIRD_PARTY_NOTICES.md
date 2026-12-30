@@ -2,7 +2,7 @@
 
 Oh My Dev Company의 자체 소스 코드에는 [MIT 라이선스](LICENSE)가 적용됩니다. 데스크톱 아이콘은 [자체 제작한 도안](scripts/icon.mjs)입니다. 외부 구성 요소에는 각 저작권자의 라이선스가 적용됩니다.
 
-총 475개 항목의 [저작권 표시와 라이선스 원문](apps/web/src/thirdParty.json)은 **전역 설정 → 앱 정보 → 오픈소스 고지**에서 검색할 수 있습니다. 같은 생태계에서 이름과 버전이 같은 항목은 한 번만 표시합니다. JSON의 각 항목에 있는 `texts` 번호는 최상위 `texts` 배열의 0부터 시작하는 위치입니다.
+총 478개 항목의 [저작권 표시와 라이선스 원문](apps/web/src/thirdParty.json)은 **전역 설정 → 앱 정보 → 오픈소스 고지**에서 검색할 수 있습니다. 같은 생태계에서 이름과 버전이 같은 항목은 한 번만 표시합니다. JSON의 각 항목에 있는 `texts` 번호는 최상위 `texts` 배열의 0부터 시작하는 위치입니다.
 
 - Windows x64 앱의 직접·간접 의존성과 빌드·개발 도구를 포함합니다. 별도 검증 환경에만 설치하는 패키지는 저장소의 외부 구성 요소 문서에서 확인할 수 있습니다.
 - MPL 2.0 구성 요소는 각 항목의 고지문에서 해당 버전의 소스 다운로드 주소를 확인하세요.
@@ -40,7 +40,7 @@ Oh My Dev Company의 자체 소스 코드에는 [MIT 라이선스](LICENSE)가 �
 
 Windows x64에서 `npm.cmd ci`와 두 Rust 앱 빌드를 마친 후 `npm.cmd run notices`로 이 문서와 앱 고지를 다시 만듭니다. 동일한 빌드 환경에서 `npm.cmd run notices:check`로 결과를 대조합니다. 릴리스에 사용하는 Rust 버전이나 대상 플랫폼이 달라졌다면 그 환경에서 다시 생성하세요. 빌드 산출물에 별도로 추가한 자산과 런타임은 실제 배포 전에 확인하세요.
 
-## JavaScript와 TypeScript · 208개
+## JavaScript와 TypeScript · 211개
 
 | 구성 요소 및 출처 | 버전 | 라이선스 |
 | --- | --- | --- |
@@ -178,6 +178,8 @@ Windows x64에서 `npm.cmd ci`와 두 Rust 앱 빌드를 마친 후 `npm.cmd run
 | [gensync](https://www.npmjs.com/package/gensync/v/1.0.0-beta.2) | 1.0.0-beta.2 | MIT |
 | [hasown](https://www.npmjs.com/package/hasown/v/2.0.4) | 2.0.4 | MIT |
 | [hoist-non-react-statics](https://www.npmjs.com/package/hoist-non-react-statics/v/3.3.2) | 3.3.2 | BSD-3-Clause |
+| [html-parse-stringify](https://www.npmjs.com/package/html-parse-stringify/v/4.0.1) | 4.0.1 | MIT |
+| [i18next](https://www.npmjs.com/package/i18next/v/27.2.17) | 27.2.17 | MIT |
 | [import-fresh](https://www.npmjs.com/package/import-fresh/v/3.3.1) | 3.3.1 | MIT |
 | [ipaddr.js](https://www.npmjs.com/package/ipaddr.js/v/2.5.0) | 2.5.0 | MIT |
 | [is-arrayish](https://www.npmjs.com/package/is-arrayish/v/0.2.1) | 0.2.1 | MIT |
@@ -215,6 +217,7 @@ Windows x64에서 `npm.cmd ci`와 두 Rust 앱 빌드를 마친 후 `npm.cmd run
 | [quick-format-unescaped](https://www.npmjs.com/package/quick-format-unescaped/v/4.0.4) | 4.0.4 | MIT |
 | [quickjs-emscripten-core](https://www.npmjs.com/package/quickjs-emscripten-core/v/0.32.0) | 0.32.0 | MIT |
 | [react-dom](https://www.npmjs.com/package/react-dom/v/19.3.1) | 19.3.1 | MIT |
+| [react-i18next](https://www.npmjs.com/package/react-i18next/v/18.0.5) | 18.0.5 | MIT |
 | [react-is](https://www.npmjs.com/package/react-is/v/16.13.1) | 16.13.1 | MIT |
 | [react-is](https://www.npmjs.com/package/react-is/v/19.3.1) | 19.3.1 | MIT |
 | [react-refresh](https://www.npmjs.com/package/react-refresh/v/0.18.0) | 0.18.0 | MIT |

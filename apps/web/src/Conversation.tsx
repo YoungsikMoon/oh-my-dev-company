@@ -1,3 +1,4 @@
+import { t as tr, locale } from './i18n.ts';
 import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { GitHubSummary } from './GitHubRun';
@@ -48,7 +49,20 @@ type Props = ChatComposerProps & {
   openSeparate?: (answer: Comment) => void;
 };
 
-const transfers = { question: '질문', answer: '답변', advice: '의견 요청', handoff: '인계' };
+const transfers = {
+  get question() {
+    return tr('chat.question');
+  },
+  get answer() {
+    return tr('chat.answer');
+  },
+  get advice() {
+    return tr('chat.feedbackRequest');
+  },
+  get handoff() {
+    return tr('chat.handoff');
+  },
+};
 function ProgressMessage({
   row,
   graph,
@@ -61,7 +75,9 @@ function ProgressMessage({
   const { task, delivery, state, to } = row.progress!;
   const [position, name] = person(task);
   const topic = delivery
-    ? transfers[delivery] + (to ? ' · ' + person(to)[1] + '에게' : '')
+    ? to
+      ? tr('chat.addressedTo', { type: transfers[delivery], name: person(to)[1] })
+      : transfers[delivery]
     : task.title;
   return (
     <div className="om-message">
@@ -77,8 +93,8 @@ function ProgressMessage({
           <button
             type="button"
             className="om-node"
-            title="업무 흐름에서 노드 보기"
-            aria-label={name + ' · ' + topic + ' · 업무 흐름에서 보기'}
+            title={tr('chat.showNodeInWorkflow')}
+            aria-label={name + ' · ' + topic + tr('chat.showInWorkflow')}
             onClick={() => graph(row.runId, task.id)}
           >
             <GitFork size={13} />
@@ -89,7 +105,7 @@ function ProgressMessage({
         {delivery === 'question' && answer && (
           <button type="button" className="om-answer" onClick={answer}>
             <Reply size={13} />
-            답변 남기기
+            {tr('chat.reply2')}
           </button>
         )}
       </div>
@@ -120,27 +136,27 @@ function Running({
   const elapsed = run ? Math.floor((now - Date.parse(run.createdAt)) / 60000) : 0;
   const interrupted = post.status === 'reconciling';
   const message = !online
-    ? '다시 연결되면 진행 상황을 확인합니다.'
+    ? tr('chat.wellCheckProgressWhenReconnected')
     : interrupted
-      ? '종료 확인이 필요합니다. 같은 지시를 다시 보내지 마세요.'
+      ? tr('chat.confirmWhetherTheRunEndedDontSendThe')
       : post.status === 'cancelling'
-        ? '중단 여부 확인 중'
+        ? tr('chat.checkingCancellation')
         : post.status === 'queued'
-          ? '실행 대기 중'
+          ? tr('chat.queued')
           : post.status === 'finalizing'
-            ? '최종 보고 준비 중'
+            ? tr('chat.preparingFinalReport')
             : active
-              ? person(active)[1] + ' · ' + active.title + ' 진행 중'
-              : post.round + '차 업무 진행 중';
+              ? tr('chat.employeeWorking', { name: person(active)[1], task: active.title })
+              : tr('chat.taskRunning', { round: post.round });
   return (
     <div className="om-running" role="status">
       {interrupted ? <CircleAlert size={14} /> : <CircleDashed size={14} />}
       <span>
         {message}
-        {!interrupted && elapsed > 0 && online ? ' · ' + elapsed + '분 경과' : ''}
+        {!interrupted && elapsed > 0 && online ? tr('chat.elapsedTime', { minutes: elapsed }) : ''}
       </span>
       <button type="button" onClick={() => graph(post.runId, active?.id)}>
-        업무 흐름 보기
+        {tr('chat.viewWorkflow')}
       </button>
     </div>
   );
@@ -209,7 +225,7 @@ export function Conversation(props: Props) {
   const comments = index.byId;
   const rows = useMemo(
     () => timeline(post, [...(prior ? [prior] : []), ...(current ? [current] : [])]),
-    [post, prior, current],
+    [post, prior, current, locale()],
   );
   const { scroller, away, newCount, capture, goTo } = useChatScroll(
     thread,
@@ -274,7 +290,7 @@ export function Conversation(props: Props) {
       return (
         <div className="om-applied">
           <CheckCircle2 size={15} />
-          {row.round}차 {row.body}
+          {tr('chat.runNumber', { round: row.round })} {row.body}
           <Stamp date={row.createdAt} />
         </div>
       );
@@ -327,8 +343,8 @@ export function Conversation(props: Props) {
                 <div role="status" className="om-meta om-alert">
                   <CircleAlert size={14} />
                   {receipt.state === 'cancelled'
-                    ? '답변 생성을 취소했습니다.'
-                    : '응답 실패' + (receipt.error ? ' · ' + receipt.error : '')}
+                    ? tr('chat.responseCancelled')
+                    : tr('chat.responseFailed') + (receipt.error ? ' · ' + receipt.error : '')}
                 </div>
               )}
             </>
@@ -340,14 +356,14 @@ export function Conversation(props: Props) {
             <div className="om-meta" role="status">
               {history.isError ? (
                 <button type="button" onClick={() => void history.refetch()}>
-                  기록 다시 불러오기
+                  {tr('chat.reloadHistory')}
                 </button>
               ) : !online && !prior ? (
-                '다시 연결되면 기록을 불러옵니다.'
+                tr('chat.historyWillReloadWhenReconnected')
               ) : history.isPending ? (
-                '협업 기록을 불러오는 중'
+                tr('chat.loadingCollaborationHistory')
               ) : !rows.some((r) => r.progress && r.runId === previous) ? (
-                '이 회차에 표시할 협업 메시지가 없습니다.'
+                tr('chat.noTeamMessagesForThisRun')
               ) : null}
             </div>
           )
@@ -384,7 +400,7 @@ export function Conversation(props: Props) {
                 disabled={locked || !!controller.pending}
                 onClick={() => props.openSeparate?.(c)}
               >
-                <SquarePen size={14} /> 새 업무로 의논
+                <SquarePen size={14} /> {tr('chat.discussAsANewTask')}
               </button>
             )}
             {suggested && (
@@ -396,12 +412,12 @@ export function Conversation(props: Props) {
               >
                 <FilePenLine size={14} />{' '}
                 {response.kind === 'draft'
-                  ? '프롬프트 편집'
+                  ? tr('chat.editPrompt')
                   : response.kind === 'review'
-                    ? '검토 범위 확인'
+                    ? tr('chat.reviewScope')
                     : response.kind === 'resume'
-                      ? '재개 범위 확인'
-                      : '작업 검토'}
+                      ? tr('chat.reviewResumeScope')
+                      : tr('chat.reviewTask2')}
               </button>
             )}
             {(report || instruction) && (
@@ -414,12 +430,12 @@ export function Conversation(props: Props) {
                     onClick={props.onComplete}
                     title={
                       post.completedAt
-                        ? '검토 대기로 되돌리기'
-                        : '이 회차의 최종 보고를 수락하고 업무 완료'
+                        ? tr('chat.returnToReview')
+                        : tr('chat.acceptThisReportAndCompleteTheTask')
                     }
                   >
                     <CheckCheck size={15} />
-                    {post.completedAt ? '완료 취소' : '업무 완료'}
+                    {post.completedAt ? tr('chat.reopen') : tr('chat.markComplete')}
                   </button>
                 )}
                 {report && showReport && (
@@ -429,7 +445,7 @@ export function Conversation(props: Props) {
                     onClick={() => showReport(row.runId)}
                   >
                     <FileText size={14} />
-                    최종 보고
+                    {tr('chat.finalReport')}
                   </button>
                 )}
                 {report &&
@@ -438,13 +454,15 @@ export function Conversation(props: Props) {
                   (!matchedRun || matchedRun.status === 'succeeded') && (
                     <button type="button" onClick={() => showChanges(row.runId)}>
                       <GitCompareArrows size={14} />
-                      {c.appliedAt ? '변경 보기' : '변경 검토'}
+                      {c.appliedAt ? tr('chat.viewChanges2') : tr('chat.reviewChanges')}
                     </button>
                   )}
                 {(report || instruction) && (
                   <button type="button" onClick={() => graph(row.runId)}>
                     <GitFork size={13} />
-                    {report ? row.round + '차 흐름' : '업무 흐름 보기'}
+                    {report
+                      ? tr('chat.runWorkflow', { round: row.round })
+                      : tr('chat.viewWorkflow')}
                   </button>
                 )}
                 {report && old && (
@@ -458,7 +476,9 @@ export function Conversation(props: Props) {
                     }}
                   >
                     <History size={14} />
-                    {previous === row.runId ? '협업 기록 접기' : '협업 기록 보기'}
+                    {previous === row.runId
+                      ? tr('chat.hideCollaborationHistory')
+                      : tr('chat.showCollaborationHistory')}
                   </button>
                 )}
               </>
@@ -477,7 +497,7 @@ export function Conversation(props: Props) {
           onScroll={capture}
           role="log"
           aria-live="off"
-          aria-label="업무 대화"
+          aria-label={tr('chat.taskChat')}
           tabIndex={0}
         >
           {rows.map((row, i) => {
@@ -493,7 +513,7 @@ export function Conversation(props: Props) {
               >
                 {showDate && (
                   <div className="om-date">
-                    {date.toLocaleDateString('ko-KR', {
+                    {date.toLocaleDateString(locale(), {
                       year: 'numeric',
                       month: 'long',
                       day: 'numeric',
@@ -509,7 +529,8 @@ export function Conversation(props: Props) {
             <DirectorProgress
               message={progress}
               name={
-                current?.settings?.members.find((m) => m.role === 'lead')?.name || 'AI 기술이사'
+                current?.settings?.members.find((m) => m.role === 'lead')?.name ||
+                tr('chat.aiDirector')
               }
               online={online}
             />
@@ -518,7 +539,9 @@ export function Conversation(props: Props) {
         {away && (
           <button type="button" aria-live="polite" className="om-jump" onClick={() => goTo()}>
             <ArrowDown size={14} />
-            {newCount > 0 ? '새 메시지 ' + newCount + '개' : '최신 메시지로 이동'}
+            {newCount > 0
+              ? tr('chat.newMessageCount', { count: newCount })
+              : tr('chat.jumpToLatest')}
           </button>
         )}
       </div>

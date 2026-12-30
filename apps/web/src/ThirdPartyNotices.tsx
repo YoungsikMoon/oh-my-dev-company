@@ -1,3 +1,4 @@
+import { counter, t as tr } from './i18n.ts';
 import { useMemo, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import license from '../../../LICENSE?raw';
@@ -11,13 +12,13 @@ function NoticeText({ index }: { index: number }) {
     queryFn: async () => (await loaders[group]()).default,
     staleTime: Infinity,
   });
-  if (query.isPending) return <p role="status">고지문을 불러오고 있습니다.</p>;
+  if (query.isPending) return <p role="status">{tr('desk.loadingNotices')}</p>;
   if (query.isError)
     return (
       <p role="alert">
-        고지문을 불러오지 못했습니다.{' '}
+        {tr('desk.couldntLoadNotices')}{' '}
         <button type="button" className="link" onClick={() => void query.refetch()}>
-          다시 시도
+          {tr('desk.retry')}
         </button>
       </p>
     );
@@ -40,13 +41,13 @@ function DependencyNotice({ item }: { item: Dependency }) {
         <div>
           {item.url && (
             <p>
-              출처 <code>{item.url}</code>
+              {tr('desk.source')} <code>{item.url}</code>
             </p>
           )}
           {item.texts.map((index) => (
             <NoticeText key={index} index={index} />
           ))}
-          {!item.texts.length && <p>별도 고지문이 없습니다. 라이선스와 출처를 확인하세요.</p>}
+          {!item.texts.length && <p>{tr('desk.noSeparateNoticeCheckTheLicenseAndSource')}</p>}
         </div>
       )}
     </details>
@@ -70,14 +71,14 @@ export default function ThirdPartyNotices() {
     <div className="about-notices">
       <details>
         <summary>
-          앱 라이선스 · MIT
+          {tr('desk.appLicenseMit')}
           <ChevronDown size={15} aria-hidden="true" />
         </summary>
         <pre tabIndex={0}>{license}</pre>
       </details>
       <details>
         <summary>
-          오픈소스 목록 범위
+          {tr('desk.openSourceScope')}
           <ChevronDown size={15} aria-hidden="true" />
         </summary>
         {scope.map((text, index) => (
@@ -89,8 +90,8 @@ export default function ThirdPartyNotices() {
           <Search size={16} aria-hidden="true" />
           <input
             type="search"
-            placeholder="이름, 버전, 라이선스 검색"
-            aria-label="오픈소스 검색"
+            placeholder={tr('desk.searchNamesVersionsOrLicenses')}
+            aria-label={tr('desk.searchOpenSource')}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -99,17 +100,18 @@ export default function ThirdPartyNotices() {
           />
         </label>
         <span role="status">
-          {results.length} / {packages.length}개
+          {results.length} / {packages.length}
+          {counter('items')}
         </span>
       </div>
       {results.slice(0, limit).map((item) => (
         <DependencyNotice key={[item.kind, item.name, item.version].join('/')} item={item} />
       ))}
-      {!results.length && <p>검색 조건에 맞는 오픈소스가 없습니다.</p>}
+      {!results.length && <p>{tr('desk.noMatchingPackages')}</p>}
       {limit < results.length && (
         <button type="button" className="link" onClick={() => setLimit(limit + pageSize)}>
-          {Math.min(pageSize, results.length - limit)}개 더 보기{' '}
-          <ChevronDown size={15} aria-hidden="true" />
+          {Math.min(pageSize, results.length - limit)}
+          {tr('chat.more')} <ChevronDown size={15} aria-hidden="true" />
         </button>
       )}
     </div>

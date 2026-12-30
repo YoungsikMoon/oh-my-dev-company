@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import test from 'node:test';
 import {
   checkScreenshots,
@@ -6,6 +7,24 @@ import {
   publicPath,
   sensitiveText,
 } from '../scripts/public-files.ts';
+
+test('번역 파일은 한국어·영어 UI 목록만 허용하고 사용자 JSON과 임시 파일을 거부한다', () => {
+  for (const code of ['ko', 'en']) {
+    const dir = 'apps/web/src/locales/' + code + '/';
+    const files = readdirSync(new URL('../' + dir, import.meta.url));
+    assert.ok(files.includes('common.json'));
+    for (const file of files) assert.ok(publicPath(dir + file), file);
+    for (const path of [
+      'auth.json',
+      'local.json',
+      'common.json.bak',
+      'private/tasks.json',
+      '../common.json',
+    ])
+      assert.equal(publicPath(dir + path), false, path);
+  }
+  assert.equal(publicPath('apps/web/src/locales/private/common.json'), false);
+});
 
 test('공개 후보에 빌드 필수 파일과 고지를 포함하고 업무 데이터, 숨김 경로와 실행 파일은 제외한다', () => {
   for (const path of [

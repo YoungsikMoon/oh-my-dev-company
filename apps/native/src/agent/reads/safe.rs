@@ -94,6 +94,14 @@ pub(super) fn sensitive(s: &str) -> bool {
         })
 }
 
+fn redaction_notice() -> &'static str {
+    if crate::locale::current().language == "en" {
+        "[Sensitive content omitted]"
+    } else {
+        "[민감한 내용 생략]"
+    }
+}
+
 pub(super) fn text(raw: &str, limit: usize) -> String {
     let mut code = false;
     let mut secret = false;
@@ -102,7 +110,14 @@ pub(super) fn text(raw: &str, limit: usize) -> String {
     for line in raw.lines() {
         if line.contains("\u{0060}\u{0060}\u{0060}") || line.contains("~~~") {
             if !code {
-                lines.push("[코드 생략]".to_owned())
+                lines.push(
+                    if crate::locale::current().language == "en" {
+                        "[Code omitted]"
+                    } else {
+                        "[코드 생략]"
+                    }
+                    .to_owned(),
+                )
             }
             if (line.matches("\u{0060}\u{0060}\u{0060}").count() + line.matches("~~~").count()) % 2
                 == 1
@@ -116,7 +131,7 @@ pub(super) fn text(raw: &str, limit: usize) -> String {
         }
         if line.contains("-----BEGIN ") {
             secret = true;
-            lines.push("[민감한 내용 생략]".into());
+            lines.push(redaction_notice().into());
         }
         if secret {
             if line.contains("-----END ") {
@@ -131,7 +146,7 @@ pub(super) fn text(raw: &str, limit: usize) -> String {
             })
             .collect();
         let visible = if sensitive(&clean) {
-            "[민감한 내용 생략]".to_owned()
+            redaction_notice().to_owned()
         } else {
             clean
         };
@@ -237,7 +252,7 @@ pub(in crate::agent) fn diff(args: &Value, delivery: &Value) -> Result<Value> {
         }
         if (page.offset..page.offset + page.limit).contains(&i) {
             let excerpt = if hide {
-                "[민감한 내용 생략]".to_owned()
+                redaction_notice().to_owned()
             } else {
                 text(line, if page.full { 1024 } else { 300 })
             };

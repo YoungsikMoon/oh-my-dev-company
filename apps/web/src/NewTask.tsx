@@ -1,7 +1,9 @@
+import { counter, t as tr } from './i18n.ts';
 import { useId, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
 import { Check, Copy, X, ArrowLeft } from 'lucide-react';
-import { workflows, type PolicyInput, type Project } from '../../../packages/contracts/index.ts';
+import { workflows } from './channelPresets.ts';
+import { type PolicyInput, type Project } from '../../../packages/contracts/index.ts';
 import { defaultMode, type Execution } from './execution';
 import { useAiChoice } from './AiChoice';
 import { useTaskFrames } from './TaskFrames';
@@ -69,9 +71,15 @@ export function NewTask(props: Props) {
       }}
     >
       <DialogTitle id="new-title" aria-live="polite">
-        {props.practice && '연습 · '}
-        {reviewing ? '업무 지시 검토' : '새 업무 지시'}
-        <button type="button" className="icon" aria-label="닫기" disabled={locked} onClick={close}>
+        {props.practice && tr('tasks.practice')}
+        {reviewing ? tr('tasks.reviewTask') : tr('desk.newTask')}
+        <button
+          type="button"
+          className="icon"
+          aria-label={tr('chat.close')}
+          disabled={locked}
+          onClick={close}
+        >
           <X size={19} />
         </button>
       </DialogTitle>
@@ -179,33 +187,33 @@ function TaskReview({
   async function copy() {
     try {
       await navigator.clipboard.writeText(promptText(form));
-      setCopied('복사 완료');
+      setCopied('ok');
     } catch {
-      setCopied('복사 실패');
+      setCopied('failed');
     }
   }
   const summary = practice
-    ? '연습 · 업무 등록 및 외부 전송 없음'
+    ? tr('tasks.practiceNoTaskOrExternalTransfer')
     : execution === 'demo'
-      ? '모의 실행 · 외부 전송 없음'
+      ? tr('tasks.simulationNoExternalTransfer')
       : form.mode === 'development'
-        ? '개발·검증 · 격리 작업본에서만 수정'
-        : '분석·설계 · 읽기 전용';
+        ? tr('tasks.buildAndTestIsolatedCopyOnly')
+        : tr('tasks.analyzeAndPlanReadOnly');
   return (
     <div className="new-task plan-review" inert={locked}>
       <div className="plan-bar">
-        <strong>{boardPath(project, board?.id) || '등록 위치를 선택해 주세요.'}</strong>
+        <strong>{boardPath(project, board?.id) || tr('tasks.selectADestination')}</strong>
         <button type="button" className="plan-small" onClick={copy} aria-live="polite">
-          {copied === '복사 완료' ? <Check size={14} /> : <Copy size={14} />}
-          {copied || '프롬프트 복사'}
+          {copied === 'ok' ? <Check size={14} /> : <Copy size={14} />}
+          {tr(copied === 'ok' ? 'tasks.copied2' : copied ? 'tasks.copyFailed' : 'tasks.copyPrompt')}
         </button>
       </div>
       <label>
-        제목
+        {tr('tasks.title')}
         <input
           value={form.title}
           autoFocus={!fromAI}
-          placeholder="어떤 업무인가요?"
+          placeholder={tr('tasks.whatsTheTask')}
           required
           maxLength={90}
           onChange={(e) => {
@@ -215,13 +223,13 @@ function TaskReview({
         />
       </label>
       <label>
-        지시 내용
+        {tr('tasks.instructions')}
         <textarea
           rows={fromAI && form.instruction.length > 200 ? 7 : 4}
           value={form.instruction}
           required
           maxLength={3000}
-          placeholder="목표와 원하는 결과를 적어 주세요."
+          placeholder={tr('tasks.describeYourGoalAndExpectedOutcome')}
           onBlur={recovery.flush}
           onChange={(e) => {
             setCopied('');
@@ -242,15 +250,17 @@ function TaskReview({
               if (e.target.checked && criteriaPanel.current) criteriaPanel.current.open = true;
             }}
           />
-          첫 회차부터 목표 추적
+          {tr('tasks.trackGoalFromTheFirstRun')}
         </label>
       )}
       <details className="plan-section" ref={criteriaPanel} id={criteriaId}>
         <summary>
-          {track ? '목표와 완료 기준 · 추가 ' + budget + '회 한도' : '완료 기준·제한 사항'}
-          {consent.checked && ' · 자동 보완 허용'}
+          {track ? tr('tasks.goalBudget', { count: budget }) : tr('tasks.criteriaAndConstraints')}
+          {consent.checked && tr('tasks.automaticRevisionsEnabled')}
           {!!form.restrictions.trim() && (
-            <span className="plan-constraint">제한 사항 · {form.restrictions.trim()}</span>
+            <span className="plan-constraint">
+              {tr('tasks.constraints')} {form.restrictions.trim()}
+            </span>
           )}
         </summary>
         {track ? (
@@ -269,10 +279,10 @@ function TaskReview({
               }}
             />
             <p className="goal-help">
-              후속 지시와 자동 보완이 이 한도를 함께 씁니다.{' '}
+              {tr('tasks.followUpsAndAutomaticRevisionsShareThisLimit')}{' '}
               {execution === 'demo'
-                ? '모의 실행은 실제 검증과 자동 보완을 하지 않습니다.'
-                : '목표와 기준은 독립 QA에 전달되며 조회 권한이 있는 외부 AI에도 보입니다.'}
+                ? tr('tasks.simulationsSkipRealVerificationAndAutomaticRevisions')
+                : tr('tasks.goalsAndCriteriaGoToIndependentQaAnd')}
             </p>
             {choice.live?.auto && (
               <GoalConsent {...consent} repairs={budget} turns={choice.live.turns} />
@@ -280,7 +290,7 @@ function TaskReview({
           </>
         ) : (
           <label>
-            완료 기준
+            {tr('chat.acceptanceCriteria')}
             <textarea
               rows={3}
               maxLength={1000}
@@ -293,7 +303,7 @@ function TaskReview({
           </label>
         )}
         <label>
-          제한 사항
+          {tr('workflow.constraints')}
           <textarea
             rows={2}
             maxLength={1000}
@@ -307,16 +317,18 @@ function TaskReview({
       </details>
       {track && !goal?.input && (
         <small className="goal-missing" role="status">
-          목표 추적에서 목표와 완료 기준을 확인해 주세요.
+          {tr('tasks.checkTheGoalAndCriteriaInGoals')}
         </small>
       )}
       <details className="plan-section" open={!board || undefined}>
         <summary>
-          {board ? workflows[form.workflow] + ' · ' + summary : '업무 위치와 실행 방식 선택'}
+          {board
+            ? workflows[form.workflow] + ' · ' + summary
+            : tr('tasks.chooseADestinationAndRunMode')}
         </summary>
         <div className="form-pair">
           <label>
-            프로젝트
+            {tr('projects.project')}
             <select
               required
               disabled={fromAI}
@@ -325,19 +337,19 @@ function TaskReview({
             >
               {!project && (
                 <option disabled value="">
-                  프로젝트 선택
+                  {tr('tasks.selectAProject')}
                 </option>
               )}
               {targets.map(({ project: p }) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
-                  {p.folder ? '' : ' (예시)'}
+                  {p.folder ? '' : tr('tasks.demo')}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            업무 채널
+            {tr('tasks.taskChannel')}
             <select
               disabled={!project}
               required
@@ -346,7 +358,7 @@ function TaskReview({
             >
               {!board && (
                 <option disabled value="">
-                  채널 선택
+                  {tr('tasks.selectAChannel')}
                 </option>
               )}
               {boards.map((b) => (
@@ -375,12 +387,14 @@ function TaskReview({
           >
             <span>
               {choice.invalid
-                ? '실행 전 확인이 필요합니다'
-                : 'OpenAI 전송 · 업무 지시 및 지침' +
-                  (choice.sharedFiles ? ' · 파일 ' + choice.sharedFiles + '개' : '') +
-                  (choice.externalTools ? ' · 외부 조회 가능' : '')}
+                ? tr('tasks.reviewBeforeStarting')
+                : tr('tasks.sentToOpenaiInstructionsAndRules') +
+                  (choice.sharedFiles
+                    ? tr('projects.files') + choice.sharedFiles + counter('items')
+                    : '') +
+                  (choice.externalTools ? tr('tasks.externalReadAccess') : '')}
             </span>
-            {!choice.invalid && <span>{transfer ? '접기' : '자세히'}</span>}
+            {!choice.invalid && <span>{transfer ? tr('chat.collapse') : tr('tasks.details')}</span>}
           </button>
           {!transfer && !choice.invalid && choice.dailyWarning && (
             <div role="alert" className="ai-warn">
@@ -392,28 +406,28 @@ function TaskReview({
       )}
       {board && choice.mediaVersion !== undefined && (
         <details className="plan-section">
-          <summary>업무에 이미지·영상 첨부</summary>
+          <summary>{tr('tasks.attachImagesOrVideos')}</summary>
           {frames.control}
         </details>
       )}
-      {frames.uploading && <p role="status">첨부할 장면을 준비하고 있습니다.</p>}
+      {frames.uploading && <p role="status">{tr('tasks.preparingSelectedFrames')}</p>}
       <div className="actions">
         {discussion ? (
           <button type="button" className="plan-small" onClick={() => edit(resumeDiscussion(form))}>
             <ArrowLeft size={15} />
-            {fromAI ? '더 의논하기' : '의논하기'}
+            {fromAI ? tr('tasks.keepDiscussing') : tr('tasks.discuss')}
           </button>
         ) : null}
         <button type="button" className="primary" disabled={!valid || locked} onClick={confirm}>
           {practice
-            ? '연습 마치기'
+            ? tr('tasks.finishPractice')
             : busy
-              ? '등록 중'
+              ? tr('tasks.creating')
               : execution === 'demo'
-                ? '모의 실행 시작'
+                ? tr('tasks.startSimulation')
                 : consent.checked
-                  ? '자동 보완 포함해 지시'
-                  : '이대로 업무 지시'}
+                  ? tr('tasks.startWithRevisions')
+                  : tr('tasks.startTask')}
         </button>
       </div>
     </div>

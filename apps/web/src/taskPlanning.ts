@@ -1,4 +1,6 @@
-import { presets, workflows, type Board, type Project } from '../../../packages/contracts/index.ts';
+import { t as tr } from './i18n.ts';
+import { presets, workflows } from './channelPresets.ts';
+import { type Board, type Project } from '../../../packages/contracts/index.ts';
 import {
   taskPlanLimits as limits,
   type TaskPlanRequest,
@@ -50,8 +52,8 @@ export function promptText(form: TaskForm) {
   return [
     form.title.trim(),
     form.instruction.trim(),
-    form.criteria.trim() && '완료 기준\n' + form.criteria.trim(),
-    form.restrictions.trim() && '제한 사항\n' + form.restrictions.trim(),
+    form.criteria.trim() && tr('tasks.criteria') + form.criteria.trim(),
+    form.restrictions.trim() && tr('tasks.constraints2') + form.restrictions.trim(),
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -90,7 +92,7 @@ export function planCapacity(d: Discussion) {
       draft > previous &&
       !capacity(activeMessages({ ...d, contextFrom: draft }, d.input)).near
     )
-      shorten = { from: draft, label: '첫 요청과 마지막 초안 이후만 포함' };
+      shorten = { from: draft, label: tr('tasks.firstRequestAndMessagesSinceTheLastDraft') };
     else {
       const from = d.messages.findIndex(
         (m, i) => i > previous && i >= d.messages.length - 4 && m.role === 'user',
@@ -98,7 +100,7 @@ export function planCapacity(d: Discussion) {
       if (from >= 0)
         shorten = {
           from,
-          label: '첫 요청과 최근 대화 ' + (d.messages.length - from) + '개만 포함',
+          label: tr('tasks.lastMessages', { count: d.messages.length - from }),
         };
     }
   }
@@ -107,9 +109,9 @@ export function planCapacity(d: Discussion) {
 export function planMessages(d: Discussion, input: string) {
   const messages = activeMessages(d, input);
   if (!messages.length || messages[0].role !== 'user')
-    throw Error('원하는 업무를 먼저 적어 주세요.');
+    throw Error(tr('tasks.describeTheTaskFirst'));
   if (capacity(messages).full)
-    throw Error('대화가 길어졌습니다. 보낼 범위나 입력 내용을 줄여 주세요.');
+    throw Error(tr('tasks.conversationTooLongShortenTheMessageOrShared'));
   return messages;
 }
 export function acceptPlan(
@@ -145,7 +147,7 @@ export function acceptPlan(
         (!d.boardId || b.id === d.boardId),
     )
   )
-    throw Error('추천한 채널을 사용할 수 없습니다. 등록 위치를 다시 확인해 주세요.');
+    throw Error(tr('tasks.suggestedChannelUnavailableCheckTheDestination'));
   return { ...form, ...draft, discussion: { ...next, view: 'draft', hasDraft: true } };
 }
 export function resumeDiscussion(form: TaskEditor): TaskEditor {
@@ -157,9 +159,9 @@ export function resumeDiscussion(form: TaskEditor): TaskEditor {
   messages[messages.length - 1] = {
     role: 'director',
     text: [
-      '검토 중인 업무 초안',
+      tr('tasks.draftUnderReview'),
       workflows[form.workflow],
-      form.mode === 'development' ? '개발·검증' : '분석·설계',
+      form.mode === 'development' ? tr('tasks.buildTest') : tr('tasks.analyzePlan'),
       promptText(form),
     ].join('\n'),
   };
@@ -204,7 +206,7 @@ function parseResult(value: unknown): TaskPlanResult {
       };
     }
   }
-  throw Error('업무 초안의 형식을 확인할 수 없습니다. 다시 의논해 주세요.');
+  throw Error(tr('tasks.invalidTaskDraftDiscussAgain'));
 }
 export async function readPlanStream(
   response: Response,
@@ -215,10 +217,10 @@ export async function readPlanStream(
     throw Error(
       validText(error?.message, 500)
         ? error.message
-        : '기술이사 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+        : tr('tasks.couldntConnectToTheDirectorTryAgainShortly'),
     );
   }
-  const invalid = '기술이사의 응답이 완성되지 않았습니다. 다시 시도해 주세요.';
+  const invalid = tr('tasks.incompleteResponsePleaseTryAgain');
   if (
     !response.body ||
     !/^application\/x-ndjson(?:;|$)/i.test(response.headers.get('content-type') ?? '')
@@ -288,6 +290,7 @@ export async function askPlanner(
     cache: 'no-store',
     signal: AbortSignal.any([signal, AbortSignal.timeout(170000)]),
     headers: {
+      ...languageHeaders(),
       'X-Office-Client': 'board',
       'Idempotency-Key': key,
       'Content-Type': 'application/json',
@@ -307,7 +310,7 @@ export function practiceProject(): Project {
   return {
     ...counts,
     id: projectId,
-    name: '예시 상점',
+    name: tr('tasks.sampleStore'),
     description: '',
     color: 'var(--accent)',
     icon: 'folder',
@@ -319,7 +322,7 @@ export function practiceProject(): Project {
       {
         ...common,
         id: 'orders',
-        name: '주문 관리',
+        name: tr('tasks.orders'),
         color: 'var(--accent)',
         icon: 'folder',
         share: false,
@@ -351,33 +354,37 @@ export function demoPlan(req: TaskPlanRequest, boards: Board[]): TaskPlanResult 
   if (req.purpose === 'discuss' && !req.messages.some((m) => m.role === 'director'))
     return {
       kind: 'question',
-      text: '이 업무에서 어떤 결과를 원하시나요?',
-      options: ['원인과 개선안만 정리해 주세요.', '수정한 뒤 검증 결과도 알려 주세요.'],
+      text: tr('tasks.whatOutcomeDoYouWant'),
+      options: [
+        tr('tasks.identifyCausesAndSuggestImprovements'),
+        tr('tasks.makeChangesAndReportTheChecks'),
+      ],
     };
   if (req.purpose === 'discuss')
     return {
       kind: 'answer',
-      text: '요청에 답변을 반영했습니다. 더 의논하거나 프롬프트를 만들어 검토하세요.',
+      text: tr('tasks.answerAddedToTheRequestContinueDiscussingOr'),
       options: [],
     };
   const input = req.messages.filter((m) => m.role === 'user').map((m) => m.text);
   const instruction = input.join('\n\n');
   if (instruction.length > limits.instruction)
-    throw Error('데모에서는 지시 내용을 3,000자 이내로 줄여 주세요.');
+    throw Error(tr('tasks.keepDemoInstructionsUnder3000Characters'));
   const board = boards.find((b) => !req.boardId || req.boardId === b.id);
-  if (!board) throw Error('채널을 선택해 주세요.');
+  if (!board) throw Error(tr('tasks.selectAChannel2'));
   return {
     kind: 'draft',
-    text: '모의 업무 초안입니다.',
+    text: tr('tasks.simulatedTaskDraft'),
     options: [],
     draft: {
       title: input[0].split('\n')[0].slice(0, 80),
       instruction,
-      criteria: '요청한 내용을 반영하고 결과를 보고합니다.',
-      restrictions: '원본에 반영하지 않습니다.',
+      criteria: tr('tasks.addressTheRequestAndReportResults'),
+      restrictions: tr('tasks.leaveSourceFilesUnchanged'),
       boardId: board.id,
       mode: 'analysis',
       workflow: board.workflow,
     },
   };
 }
+import { languageHeaders } from './i18n.ts';

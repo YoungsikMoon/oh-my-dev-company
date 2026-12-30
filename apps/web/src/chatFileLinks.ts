@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { sourceExtension as extension, reserved } from '../../../packages/contracts/sourceNames.ts';
 export type Citation = { path: string; line?: number; hash?: string };
 export type LinkPart = string | Citation;
@@ -85,14 +86,29 @@ export function reportOutline(
   reviewer?: string,
   record?: { lead?: string; plan?: string; review?: string },
 ): Outline {
-  const dev = body.startsWith('[Codex 격리 개발 · 검토 완료] ' + title + '\n');
-  if (!dev && !body.startsWith('[Codex 읽기 전용 · 검토 완료] ' + title + '\n'))
+  const english =
+    body.startsWith('[Codex isolated development · Reviewed] ') ||
+    body.startsWith('[Codex read-only · Reviewed] ');
+  const dev = body.startsWith(
+    (english ? '[Codex isolated development · Reviewed] ' : '[Codex 격리 개발 · 검토 완료] ') +
+      title +
+      '\n',
+  );
+  if (
+    !dev &&
+    !body.startsWith(
+      (english ? '[Codex read-only · Reviewed] ' : '[Codex 읽기 전용 · 검토 완료] ') + title + '\n',
+    )
+  )
     return { main: body };
   let main = body.slice(body.indexOf('\n') + 1);
   const result: Outline = { main };
-  const history = '\n\n### 실행 기록\n';
-  const at = main.lastIndexOf(history + '담당 · ');
-  if (at > 0 && /\n총 작업 시간 \d+초 · AI 요금은 [^\n]+$/.test(main)) {
+  const history = english ? '\n\n### Execution record\n' : '\n\n### 실행 기록\n';
+  const at = main.lastIndexOf(history + (english ? 'Assignee · ' : '담당 · '));
+  if (
+    at > 0 &&
+    /\n(?:총 작업 시간 \d+초 · AI 요금은 |Elapsed time · \d+ s · AI costs are )[^\n]+$/.test(main)
+  ) {
     result.activity = main.slice(at + history.length);
     main = main.slice(0, at);
   } else if (record?.lead && record.plan) {
@@ -122,8 +138,8 @@ export function reportOutline(
   }
   if (dev)
     main = main.replace(
-      /(^|\n)작업본 커밋 [\da-f]{40,64} · 대표 승인 전까지 원본 변경 없음(?=\n|$)/,
-      '$1작업본에 저장했습니다. 대표 승인 전까지 원본은 그대로 유지됩니다.',
+      /(^|\n)(?:작업본 커밋 [\da-f]{40,64} · 대표 승인 전까지 원본 변경 없음|Workspace commit [\da-f]{40,64} · Original unchanged pending owner approval)(?=\n|$)/,
+      tr('chat.value1savedInTheWorkingCopyTheSourceRemains'),
     );
   result.main = main;
   return result;

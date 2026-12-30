@@ -3,6 +3,7 @@ import { lstatSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { checkedPath, localRoot } from './inventory-files.ts';
 import { capturePage } from './browserPlan.ts';
 import { browserFixture, type Asset } from './browserFixture.ts';
@@ -87,6 +88,8 @@ function launch(exe: string, dir: string, fixture: Fixture) {
       '--disable-quic',
       '--disable-default-apps',
       '--disable-breakpad',
+      '--disable-crash-reporter',
+      '--disable-crashpad-for-testing',
       '--disable-domain-reliability',
       '--disable-background-timer-throttling',
       '--metrics-recording-only',
@@ -138,12 +141,16 @@ function launch(exe: string, dir: string, fixture: Fixture) {
   const failure = new Promise<never>((_, reject) => {
     interrupt = reject;
   });
-  const closed = new Promise<void>((resolve) =>
-    browser.once('close', () => {
+  const closed = new Promise<void>((resolve) => {
+    // Windows can keep the debugging pipe open in a helper process after
+    // Chromium exits. Confirm the process exit, then dispose both pipe ends.
+    // A failed spawn has no exit event, but still emits close.
+    browser.once('exit', () => {
       resolve();
       if (!closing) fatal();
-    }),
-  );
+    });
+    browser.once('close', () => resolve());
+  });
   const unavailable = '격리된 브라우저 연결이 종료되었습니다.';
   const fatal = (message = unavailable) => {
     const err = Error(message);
@@ -334,7 +341,7 @@ function launch(exe: string, dir: string, fixture: Fixture) {
       browser.kill();
       channel?.destroy();
       receive?.destroy();
-    }, 1800);
+    }, 12_000);
     let hardStop: NodeJS.Timeout | undefined;
     try {
       void call('Browser.close', {}, '').catch(() => {});
@@ -343,7 +350,7 @@ function launch(exe: string, dir: string, fixture: Fixture) {
         new Promise<never>((_, reject) => {
           hardStop = setTimeout(
             () => reject(Error('검사용 브라우저 종료를 확인할 수 없습니다.')),
-            4300,
+            45_000,
           );
         }),
       ]);
@@ -396,8 +403,21 @@ export async function withBrowser<T>(
       await fixture.close();
     } finally {
       if (dir && owned) {
-        if (identity(dir) !== owned) throw Error('브라우저 임시 폴더가 바뀌었습니다.');
-        await rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 160 });
+        // A helper may release its profile after the browser process exits.
+        // Only retry cleanup of this invocation's original directory.
+        const deadline = Date.now() + 30_000;
+        for (;;) {
+          if (identity(dir) !== owned) throw Error('브라우저 임시 폴더가 바뀌었습니다.');
+          try {
+            await rm(dir, { recursive: true, force: true });
+            break;
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (Date.now() >= deadline || !['EPERM', 'EBUSY', 'ENOTEMPTY'].includes(code ?? ''))
+              throw error;
+            await delay(350);
+          }
+        }
       }
     }
   }

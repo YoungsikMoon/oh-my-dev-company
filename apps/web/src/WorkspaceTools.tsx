@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useState, useEffect, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog, DialogTitle, DialogContent, Menu, MenuItem } from '@mui/material';
@@ -60,8 +61,8 @@ export function OfficeSearch({ projects, go, close }: NavActions & { close: () =
   return (
     <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby="search-title">
       <DialogTitle id="search-title" className="desk-dialog-title">
-        통합 검색
-        <button className="desk-icon" onClick={close} aria-label="닫기">
+        {tr('desk.searchEverywhere')}
+        <button className="desk-icon" onClick={close} aria-label={tr('chat.close')}>
           <X size={17} />
         </button>
       </DialogTitle>
@@ -77,28 +78,28 @@ export function OfficeSearch({ projects, go, close }: NavActions & { close: () =
           <Search size={17} />
           <input
             autoFocus
-            aria-label="프로젝트, 도메인, 채널, 업무 검색"
+            aria-label={tr('desk.searchProjectsDomainsChannelsAndTasks')}
             maxLength={200}
-            placeholder="프로젝트, 도메인, 채널, 업무 검색"
+            placeholder={tr('desk.searchProjectsDomainsChannelsAndTasks')}
             type="search"
             value={value}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}
             onChange={(e) => set(e.target.value)}
           />
-          <button type="submit" aria-label="전체 업무에서 검색">
+          <button type="submit" aria-label={tr('desk.searchAllTasks')}>
             <CornerDownLeft size={16} />
           </button>
         </form>
         <div className="omni-matches">
-          {!!groups.length && <h3>프로젝트</h3>}
+          {!!groups.length && <h3>{tr('projects.project')}</h3>}
           {groups.map((p) => (
             <button key={p.id} onClick={() => go({ project: p.id })}>
               <Folder size={16} color={p.color} />
               {p.name}
             </button>
           ))}
-          {!!domains.length && <h3>도메인</h3>}
+          {!!domains.length && <h3>{tr('projects.domain')}</h3>}
           {domains.map(({ d, p }) => (
             <button key={d.id} onClick={() => go({ project: p.id, domain: d.id })}>
               <i style={{ color: d.color }}>
@@ -107,19 +108,19 @@ export function OfficeSearch({ projects, go, close }: NavActions & { close: () =
               {p.name} / {d.name}
             </button>
           ))}
-          {!!boards.length && <h3>채널</h3>}
+          {!!boards.length && <h3>{tr('projects.channel')}</h3>}
           {boards.map(({ b, p }) => (
             <button key={b.id} onClick={() => go({ project: p.id, board: b.id })}>
               <Hash size={16} />
               {boardPath(p, b.id)}
             </button>
           ))}
-          <h3>{q ? '업무 검색 결과' : '최근 업무'}</h3>
-          {results.isPending && <p role="status">검색 중…</p>}
+          <h3>{q ? tr('desk.taskResults') : tr('projects.recentTasks')}</h3>
+          {results.isPending && <p role="status">{tr('desk.searching')}</p>}
           {results.isError && (
             <p role="alert">
               {explain(results.error)}{' '}
-              <button onClick={() => void results.refetch()}>다시 시도</button>
+              <button onClick={() => void results.refetch()}>{tr('desk.retry')}</button>
             </p>
           )}
           {results.data?.items.map((p) => (
@@ -139,10 +140,11 @@ export function OfficeSearch({ projects, go, close }: NavActions & { close: () =
               </span>
             </button>
           ))}
-          {results.data && !results.data.total && <p>일치하는 업무가 없습니다.</p>}
+          {results.data && !results.data.total && <p>{tr('desk.noMatchingTasks2')}</p>}
           {!!results.data?.total && (
             <button className="link" onClick={() => go({ q })}>
-              업무 {results.data.total}건 목록에서 보기
+              {tr('desk.task')} {results.data.total}
+              {tr('desk.viewList')}
             </button>
           )}
         </div>
@@ -169,7 +171,7 @@ export function WorkspaceActions({
       {firstProject ? (
         <button className="primary" disabled={blocked} onClick={firstProject}>
           <Plus size={17} />
-          프로젝트 추가
+          {tr('desk.addProject')}
         </button>
       ) : (
         <button
@@ -177,19 +179,21 @@ export function WorkspaceActions({
           disabled={!available || blocked}
           title={
             blocked
-              ? '연결 및 처리 중인 요청을 확인하세요.'
+              ? tr('desk.checkTheConnectionAndPendingRequests')
               : available
-                ? '새 업무 작성'
-                : '활성 프로젝트와 채널이 필요합니다.'
+                ? tr('desk.newTask2')
+                : tr('desk.anActiveProjectAndChannelAreRequired')
           }
           onClick={compose}
         >
-          <SquarePen size={16} />새 업무 지시
+          <SquarePen size={16} />
+          {tr('desk.newTask')}
         </button>
       )}
       <button className="nav-quick" onClick={search} aria-keyshortcuts="Control+k Meta+k">
         <Search size={16} />
-        통합 검색<kbd>Ctrl K</kbd>
+        {tr('desk.searchEverywhere')}
+        <kbd>Ctrl K</kbd>
       </button>
     </div>
   );
@@ -217,7 +221,7 @@ export function WorkspaceFooter({
           if (p) go({ panel: kind, project: p.id, edit: kind === 'ai' ? 'team' : undefined });
           else if (projects.length) set({ kind, target: e.currentTarget });
           else if (kind === 'ai') go({});
-          else notify('먼저 프로젝트를 등록해 주세요.');
+          else notify(tr('desk.addAProjectFirst'));
         }}
       >
         {icon}
@@ -227,13 +231,17 @@ export function WorkspaceFooter({
   }
   return (
     <footer className="nav-bottom">
-      {show('조직도', 'organization', <Network size={16} />)}
-      {show('AI 직원 관리', 'ai', <Bot size={17} />)}
-      <button onClick={global} aria-label="대표 프로필 및 전역 설정" aria-haspopup="dialog">
-        <Avatar role="owner" name="대표" size={29} />
-        <b>대표</b>
+      {show(tr('projects.team'), 'organization', <Network size={16} />)}
+      {show(tr('desk.aiTeam'), 'ai', <Bot size={17} />)}
+      <button
+        onClick={global}
+        aria-label={tr('desk.ownerProfileAndSettings')}
+        aria-haspopup="dialog"
+      >
+        <Avatar role="owner" name={tr('chat.owner')} size={29} />
+        <b>{tr('chat.owner')}</b>
         <span>
-          전역 설정 <Settings size={16} />
+          {tr('desk.settings')} <Settings size={16} />
         </span>
       </button>
       <Menu open={!!picker} anchorEl={picker?.target} onClose={() => set(null)}>
@@ -250,7 +258,7 @@ export function WorkspaceFooter({
             }}
           >
             {p.name}
-            {p.archived ? ' · 보관함' : ''}
+            {p.archived ? tr('desk.archive2') : ''}
           </MenuItem>
         ))}
       </Menu>

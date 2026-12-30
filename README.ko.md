@@ -1,18 +1,38 @@
 # Oh My Dev Company
 
-[English](README.md) · [화면 둘러보기](docs/tour.md) · Windows x64 · 한국어 화면 · [MIT 라이선스](LICENSE)
+[English](README.md) · **한국어** · [전체 언어 안내](docs/readme/README.md)
 
-**오마이데브컴퍼니(OMDC)는 하나의 대화창에서 AI 개발팀에 업무를 맡기고 결과를 검토하는 Windows 앱입니다.** 원하는 결과를 적고 기술이사와 의논한 뒤, 업무를 시작하기 전에 지시문을 검토하세요.
+[日本語](docs/readme/ja/README.md) · [简体中文](docs/readme/zh-Hans/README.md) · [繁體中文](docs/readme/zh-Hant/README.md) · [Español](docs/readme/es/README.md) · [Français](docs/readme/fr/README.md) · [Deutsch](docs/readme/de/README.md) · [Português (Brasil)](docs/readme/pt-BR/README.md)
 
-**프로젝트 → 도메인 → 채널**에서 업무를 열면 직원 간 인계 과정을 볼 수 있습니다. 개발자는 격리된 Git 작업본에서 수정하고, 품질 검증 담당자가 별도로 확인합니다. 원본 반영과 GitHub 푸시, 최종 업무 완료는 대표가 결정합니다.
+**대화 한 곳에서 AI 개발팀에 일을 맡기고 결과를 검토하세요.** 원하는 결과를 설명하면 AI 기술이사가 함께 계획을 세우고 담당자를 배정합니다. 개발부터 독립 검토까지 진행 상황을 확인하고, 원본 반영과 GitHub 푸시, 업무 완료는 직접 결정합니다.
 
-**[Windows x64 v1.0.0 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip.sha256) · [릴리스 노트](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0) · [변경 이력](CHANGELOG.md)
+**[Windows x64 v1.1.0 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip.sha256) · [릴리스 노트](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.1.0) · [화면 둘러보기](docs/tour.md) · [MIT 라이선스](LICENSE)
 
-[Windows 설치·업데이트 방법](#windows에서-실행하기)을 확인하세요. **처음 설치했다면** **omdc.exe**를 열고 **예시 프로젝트 열기**를 누르세요. 로그인 없이 둘러볼 수 있습니다. **업데이트할 때는** 데이터를 먼저 백업하세요. 기존 프로젝트는 유지되며 [데모를 별도로 실행](#모의-업무로-시작하기)할 수 있습니다.
+[![주문 관리 예시 프로젝트에서 대화와 업무 흐름, 검토 대기 중인 최종 보고를 확인하는 화면](docs/images/office-ko-110.jpg)](docs/tour.md)
 
-[![로그인, 프로젝트 등록과 업무 연습을 선택할 수 있는 데스크톱 시작 화면](docs/images/desktop-start-100.jpg)](docs/tour.md)
+## 첫 실행에서 언어 선택하기
 
-*등록한 프로젝트와 로그인한 계정이 없는 가상 데스크톱 환경에서 촬영했습니다.*
+1. [Windows 설치·업데이트 방법](#windows에서-실행하기)을 확인한 뒤 ZIP 전체를 풀고 **omdc.exe**를 여세요.
+2. 첫 화면에서 **한국어** 또는 **English**를 선택하세요. 다음부터는 선택한 언어로 바로 열립니다. 기존 대표실은 이전 설정을 유지합니다.
+3. **예시 프로젝트 열기**를 누르면 로그인 없이 모의 업무를 둘러볼 수 있습니다. 별도 창에서 체험하려면 `.\omdc.exe --demo`를 실행하세요.
+
+[![대표실에 들어가기 전에 한국어와 영어 중 하나를 선택하는 화면](docs/images/first-run-110.jpg)](docs/images/first-run-110.jpg)
+
+## AI 개발팀 만나기
+
+새 프로젝트에는 AI 직원 10명이 배정됩니다. 예를 들어 기술이사 젠슨 황이 업무를 나누고, 디자이너 수전 케어가 사용 흐름을 검토하고, 품질 검증 담당 그레이스 호퍼가 결과를 확인합니다. **조직도**에서 이름과 담당 업무를 바꿀 수 있습니다. 기본 이름은 AI 직원의 별칭이며 실제 인물의 참여나 보증을 뜻하지 않습니다.
+
+[![AI 직원 10명의 담당 역할과 전문 분야, 보고 관계가 표시된 조직도](docs/images/org-ko-110.jpg)](docs/images/org-ko-110.jpg)
+
+**프로젝트 → 도메인 → 채널**에서 업무를 열면 직원 간 인계 과정을 볼 수 있습니다. 개발자가 격리된 Git 작업본에서 수정하고 검토자가 따로 확인한 뒤, 대표가 반영할 내용을 결정합니다.
+
+## 언어 설정하기
+
+**전역 설정 → 언어 · Language**에서 표시 언어를 즉시 바꾸거나 **시스템 언어 사용**을 선택하세요. 영어 화면에서는 **Settings → Language · 한국어**를 여세요. 앱 화면은 한국어와 영어를 지원합니다.
+
+**AI 응답 언어**의 기본값은 **표시 언어와 동일**입니다. **업무 지시 언어에 맞춤**을 선택하거나 한 언어로 고정할 수 있습니다. 특정 보고서만 영어로 받으려면 지시에 “보고서는 영어로 작성해 주세요”를 덧붙이세요. 이전 대화, 직원 이름, 보고서는 원문으로 유지됩니다. [언어 사용 안내](docs/i18n.md#한국어-안내)
+
+[![표시 언어와 AI 응답 언어를 따로 선택하는 전역 설정](docs/images/language-ko-110.jpg)](docs/images/language-ko-110.jpg)
 
 ## 검토할 업무 찾기
 
@@ -23,7 +43,7 @@
 - **전송 결과가 불확실하면** **확인 후 재시도**를 누르세요. 저장된 메시지가 있는지 확인하고 기록이 없을 때만 같은 요청을 다시 보냅니다.
 - **최종 보고**에서 **결론**, **대표 결정**, **미확인·위험**을 살핀 뒤 원문과 근거를 펼쳐 보세요. 보고서를 읽어도 업무는 **검토 대기**에 남습니다. 검토를 마치면 **업무 완료**를 누르세요.
 
-[![대표 확인에서 검토 대기 중인 보고와 완료·보완 선택지 보기](docs/images/decision-100.jpg)](docs/images/decision-100.jpg)
+[![업무를 시작하기 전에 AI 기술이사와 지시 내용을 의논하는 화면](docs/images/new-task-ko-110.jpg)](docs/images/new-task-ko-110.jpg)
 
 ## 이미지와 문서를 함께 질문하기
 
@@ -39,7 +59,7 @@
 
 ## 개발과 검토 과정 따라가기
 
-[![예시 프로젝트의 업무 흐름에서 AI 직원의 처리 단계와 과거 기록의 위치를 확인하는 화면](docs/images/replay-100.jpg)](docs/images/replay-100.jpg)
+[![예시 프로젝트의 업무 흐름에서 AI 직원의 처리 단계와 과거 기록의 위치를 확인하는 화면](docs/images/flow-ko-110.jpg)](docs/images/flow-ko-110.jpg)
 
 예시 업무에서 **보완 요청**을 누르면 QA가 왜 수정을 요청했는지 확인할 수 있습니다. 다음 카드를 열어 개발자가 고친 내용과 재검토 결과를 살펴보세요. **현재로**를 누르면 최신 단계로 돌아옵니다.
 
@@ -48,8 +68,8 @@
 ## Windows에서 실행하기
 
 1. **기존 ZIP 사용자**는 OMDC를 먼저 종료하세요. `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data` 아래의 업무 DB와 부속 파일, 보존할 작업본을 함께 백업하세요. 인증 정보가 있는 `codex-home`은 제외하세요. 새 ZIP도 일반 모드에서 같은 데이터를 사용합니다. [백업과 복구 방법](#기록-보관과-이전-버전-이관)
-2. [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip)을 받아 [SHA-256 체크섬](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip.sha256)과 대조한 뒤 **압축 파일 전체를 새 로컬 폴더**에 푸세요. 코드 서명이 없어 Windows 경고가 표시될 수 있습니다. Node.js는 포함돼 있고 [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)가 필요합니다.
-3. **omdc.exe**를 더블클릭하세요. 기존 데이터가 없으면 **처음 시작하기**가 열립니다. **예시 프로젝트 열기**를 누르면 별도 창에서 [모의 업무](#모의-업무-따라-하기)를 살펴볼 수 있습니다. **업무 지시 연습**에서는 AI 호출이나 업무 등록 없이 초안을 작성합니다. 이미 프로젝트가 있다면 압축을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. [데모 화면](docs/images/first-run-100.jpg)
+2. [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip)을 받아 [SHA-256 체크섬](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip.sha256)과 대조한 뒤 **압축 파일 전체를 새 로컬 폴더**에 푸세요. 코드 서명이 없어 Windows 경고가 표시될 수 있습니다. Node.js는 포함돼 있고 [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)가 필요합니다.
+3. **omdc.exe**를 더블클릭하세요. 신규 설치에서는 언어를 고르면 **처음 시작하기**가 열립니다. **예시 프로젝트 열기**를 누르면 별도 창에서 [모의 업무](#모의-업무-따라-하기)를 살펴볼 수 있습니다. **업무 지시 연습**에서는 AI 호출이나 업무 등록 없이 초안을 작성합니다. 이미 프로젝트가 있다면 압축을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. [데모 화면](docs/images/first-run-100.jpg)
 4. **실제 업무**에는 지원하는 Microsoft Store용 Codex 앱이 필요합니다. **ChatGPT로 로그인**을 누르고 브라우저에서 인증하세요. 지시와 허용한 자료가 OpenAI로 전송되고 계정 사용량이 발생할 수 있습니다. 개발 업무에는 Git도 필요합니다.
 
 [![로컬 폴더를 기본 도메인과 일반 업무 채널로 등록하는 화면](docs/images/registration-100.jpg)](docs/tour.md#registration)
@@ -69,7 +89,7 @@
 
 </details>
 
-## v0.9.0 이후 달라진 점
+## v1.0.0에서 추가된 주요 기능
 
 - **대표실에서 판단할 업무 찾기** — [업무 현황](docs/images/owner-013.jpg)에 승인 대기, 지연, CI 문제가 프로젝트별로 모입니다. 모두 끝난 프로젝트를 열면 [완료 목록](docs/images/owner-100.jpg)이 보입니다. 앱을 재시작한 뒤 [미전송 초안](docs/owner.md)을 확인하고 보낼지 결정할 수 있습니다.
 - **검증된 규칙을 다음 업무에 쓰기** — [프로젝트 지식](docs/knowledge.md)에서 [AI 기억 제안](docs/images/memory-012.jpg)과 근거를 확인한 뒤 저장과 공유 범위를 결정하세요. 오래된 기억과 자동으로 감지한 일부 충돌을 다시 살펴볼 수 있습니다.

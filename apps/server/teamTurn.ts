@@ -1,3 +1,4 @@
+import { runText as tr } from './responseLanguage.ts';
 import type { Unit } from './autoTeam.ts';
 import type { Replan } from './goalLoop.ts';
 import type { Member } from '../../packages/contracts/index.ts';
@@ -113,8 +114,13 @@ export function assignTurn(session: TeamSession, ...input: TurnArgs) {
   }
   if (stage === 'lead' && domain && !correcting)
     report.activity.push(
-      '도메인 맥락 반영' +
-        (domain.memories.length ? ' · 관련 지식 ' + domain.memories.length + '건 참고' : ''),
+      tr('도메인 맥락 반영', 'Used domain context') +
+        (domain.memories.length
+          ? tr(
+              ' · 관련 지식 ' + domain.memories.length + '건 참고',
+              ' · Relevant notes · ' + domain.memories.length,
+            )
+          : ''),
     );
   const hints = local?.domain.skills;
   const decision = choose(

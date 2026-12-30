@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useId, useLayoutEffect, useState } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import type { Comment } from '../../../packages/contracts/index.ts';
@@ -10,7 +11,14 @@ import { useAiChoice } from './AiChoice';
 import { followDecision } from './followDecision';
 import { goalFollow } from './goalView';
 import { GoalConsent, useGoalConsent } from './GoalFields';
-const labels = { follow: '추가 지시', revise: '보완 요청' };
+const labels = {
+  get follow() {
+    return tr('chat.additionalInstructions');
+  },
+  get revise() {
+    return tr('chat.revisionRequest');
+  },
+};
 
 export type ReviewData = {
   report: Comment;
@@ -127,59 +135,58 @@ export default function FollowReview({
     >
       <DialogTitle id={id}>
         {stale
-          ? '전송 조건이 바뀌었습니다'
+          ? tr('tasks.sharingConditionsChanged')
           : confirming
-            ? '원본에 반영할 변경이 남아 있습니다'
-            : labels[review.intent] + ' 확인'}
+            ? tr('tasks.unappliedChangesRemain')
+            : labels[review.intent] + tr('tasks.confirmation')}
       </DialogTitle>
       <DialogContent className="om-follow-summary">
         {goal && !stale && (
           <p role={goalBlocked ? 'alert' : 'status'}>
             {goalBlocked
-              ? '목표가 일시정지 상태이거나 한도에 도달했습니다. 업무 상단에서 목표를 확인하세요.'
-              : '목표 한도에서 1회를 사용합니다. 이후 ' +
+              ? tr('tasks.theGoalIsPausedOrOutOfRuns')
+              : tr('tasks.usesOneGoalRun') +
                 (remaining - 1) +
-                '회 남음 · ' +
-                (checksGoal && choice.live ? '기준별 QA 점검 포함' : '별도 목표 점검 없음') +
-                (consent.checked ? ' · 자동 보완 최대 ' + (remaining - 1) + '회' : '')}
+                tr('tasks.remaining') +
+                (checksGoal && choice.live
+                  ? tr('tasks.qaForEachCriterion')
+                  : tr('tasks.noSeparateGoalCheck')) +
+                (consent.checked ? tr('tasks.revisionLimit', { count: remaining - 1 }) : '')}
           </p>
         )}
         {stale ? (
-          <p role="alert">
-            새 작업을 시작하지 않았습니다. 업무 상태와 작성 내용을 다시 확인해 주세요.
-          </p>
+          <p role="alert">{tr('tasks.nothingStartedCheckTheTaskStatusAndInstructions')}</p>
         ) : confirming ? (
           <>
             <strong>
-              {post.title} · {post.round + 1}차 {labels[review.intent]}
+              {post.title} · {post.round + 1}
+              {tr('chat.run')} {labels[review.intent]}
             </strong>
             <p>
-              다음 회차를 시작하면 {post.round}차 변경을 더 이상 승인할 수 없습니다. 이어서
-              사용하려면 먼저 검토하고 원본에 반영하세요.
+              {tr('tasks.startingAnotherRunPreventsApprovalOfRun')} {post.round}
+              {tr('tasks.reviewAndApplyThoseChangesFirstIfYou')}
             </p>
-            <p>
-              취소하면 원래 초안이 남습니다. 이전 변경을 검토할 때는 수정한 지시도 입력창에
-              남습니다.
-            </p>
+            <p>{tr('tasks.cancellingKeepsTheOriginalDraftReviewingChangesKeeps')}</p>
           </>
         ) : (
           <>
             <strong>
-              {post.title} · {post.round + 1}차
+              {post.title} · {post.round + 1}
+              {tr('chat.run')}
             </strong>
             {draft.directorSent && review.original.length <= 2000 && <p>{localSave.hint}</p>}
             {(!!draft.images?.length || !!draft.files?.length) && (
-              <p>첨부 자료는 대화에만 보관합니다. 다음 작업에는 아래 지시만 전달합니다.</p>
+              <p>{tr('tasks.attachmentsStayInTheConversationOnlyTheFollowing')}</p>
             )}
             <textarea
-              aria-label="실행할 지시"
+              aria-label={tr('tasks.instructionsToRun')}
               rows={5}
               maxLength={3000 - prefix.length}
               className="om-prompt-text"
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
-            {edited && <p role="status">취소하면 원래 초안으로 돌아갑니다.</p>}
+            {edited && <p role="status">{tr('tasks.cancelToRestoreTheOriginalDraft')}</p>}
             <div className="om-options">
               <div className="form-pair">
                 <WorkflowSelect
@@ -201,7 +208,7 @@ export default function FollowReview({
                     openSettings();
                   }}
                 >
-                  지시를 입력창에 남기고 AI 작업 환경 열기
+                  {tr('tasks.keepInstructionsAndOpenAiWorkspace')}
                 </button>
               )}
             </div>
@@ -210,7 +217,7 @@ export default function FollowReview({
       </DialogContent>
       <DialogActions className="om-follow-actions">
         <button type="button" className="plain" autoFocus onClick={close}>
-          {stale ? '닫기' : '취소'}
+          {stale ? tr('chat.close') : tr('tasks.cancel')}
         </button>
         {!stale &&
           (confirming ? (
@@ -223,11 +230,11 @@ export default function FollowReview({
                 showChanges(post.runId);
               }}
             >
-              이전 변경 검토
+              {tr('tasks.reviewPreviousChanges')}
             </button>
           ) : edited ? (
             <button type="button" className="plain" onClick={keepEdits}>
-              수정한 지시를 입력창에 남기기
+              {tr('tasks.keepEditedInstructionsInComposer')}
             </button>
           ) : (
             review.original.length <= 2000 && (
@@ -244,11 +251,11 @@ export default function FollowReview({
             onClick={proceed}
           >
             {confirming
-              ? '반영하지 않고 다음 회차 시작'
+              ? tr('tasks.startNextRunWithoutApplying')
               : typeof decision === 'object'
-                ? '미반영 변경 확인'
+                ? tr('tasks.reviewPendingChanges')
                 : consent.checked
-                  ? '자동 보완 포함해 시작'
+                  ? tr('tasks.startWithAutomaticRevisions')
                   : choice.action}
           </button>
         )}

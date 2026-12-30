@@ -1,18 +1,17 @@
+import {
+  catalogSource,
+  diagnoseSkill,
+  skillLabels,
+  catalogDescription,
+  catalogName,
+} from './skillCopy.ts';
+import { t } from './i18n.ts';
 import { useId, useRef, useState } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle, useMediaQuery } from '@mui/material';
 import { useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import {
-  catalogSource,
-  inboxId,
-  type AiSettingsData,
-  type CatalogItem,
-} from '../../../packages/contracts/ai.ts';
-import {
-  automationCandidate,
-  diagnoseSkill,
-  skillLabels,
-} from '../../../packages/contracts/skillAvailability.ts';
+import { inboxId, type AiSettingsData, type CatalogItem } from '../../../packages/contracts/ai.ts';
+import { automationCandidate } from '../../../packages/contracts/skillAvailability.ts';
 import type { Project, Role } from '../../../packages/contracts/index.ts';
 import { api, explain } from './api';
 import { projectPath } from './ManagementForms';
@@ -37,7 +36,17 @@ interface Props {
   onSaved: () => void;
 }
 
-const uses = { optional: '자동 선택 후보', required: '항상 사용', off: '사용 안 함' };
+const uses = {
+  get optional() {
+    return t('tools.automaticCandidate');
+  },
+  get required() {
+    return t('tools.catalogEntryAlwaysUse');
+  },
+  get off() {
+    return t('tools.catalogEntryDonTUse');
+  },
+};
 type Draft = Omit<ToolSelection, 'role'> & { role: Role | '' };
 // Keep cancelled edits only for this project's in-memory settings snapshot. Never retain consent.
 const drafts = new WeakMap<AiSettingsData, Map<string, Draft>>();
@@ -58,7 +67,11 @@ function Review({
   const skill = item.kind === 'skill';
   const stop = selection.use === 'off';
   const describe = (ids: string[]) =>
-    skill ? '스킬 허용' : ids.map((id) => (id === item.id ? '서버 허용' : '도구 허용')).join(' · ');
+    skill
+      ? t('tools.allowSkill')
+      : ids
+          .map((id) => (id === item.id ? t('tools.allowServer') : t('tools.allowTool')))
+          .join(' · ');
   const external = item.endpoint && !stop;
   const values = Object.entries(selection.values).filter(([, value]) => value.trim());
   return (
@@ -66,20 +79,20 @@ function Review({
       <dl className="tool-scope">
         {!!plan.globalIds.length && (
           <>
-            <dt>모든 프로젝트</dt>
+            <dt>{t('tools.allProjects')}</dt>
             <dd>{describe(plan.globalIds)}</dd>
           </>
         )}
         {!!plan.projectIds.length && (
           <>
-            <dt>이 프로젝트</dt>
+            <dt>{t('tools.thisProject')}</dt>
             <dd>{describe(plan.projectIds)}</dd>
           </>
         )}
         {plan.valuesChanged && (
           <>
-            <dt>공통 조회값</dt>
-            <dd>이 프로젝트에서 변경</dd>
+            <dt>{t('tools.sharedQueryValues')}</dt>
+            <dd>{t('tools.changeInProject')}</dd>
           </>
         )}
         <dt>
@@ -88,19 +101,18 @@ function Review({
         <dd>
           {skill
             ? selection.use === 'optional' && !plan.inherited
-              ? '직원 지정 후보'
+              ? t('tools.assignedCandidate')
               : uses[selection.use]
             : stop
-              ? '도구 사용 중지'
+              ? t('tools.disableTool')
               : plan.memberIds.length
                 ? describe(plan.memberIds)
-                : '허용됨'}
+                : t('tools.taskToolApplyAllowed')}
         </dd>
       </dl>
       {stop && (
         <p className="ai-note">
-          이 직원의 {skill ? '스킬 사용' : '도구 조회'}만 중지합니다. 다른 직원과 상위 허용 범위는
-          유지합니다.
+          {skill ? t('tools.disableMemberSkill') : t('tools.disableMemberTool')}
         </p>
       )}
       {external && (
@@ -108,10 +120,7 @@ function Review({
           <strong>
             {item.endpoint} · {tool}
           </strong>
-          <p>
-            직원이 업무를 맡을 때마다 아래 값으로 서버에 조회하고 결과를 Codex로 보냅니다. 지금은
-            조회하지 않습니다.
-          </p>
+          <p>{t('tools.eachAssignmentSendsTheValuesBelowTo')}</p>
           {values.length ? (
             values.map(([name, value]) => (
               <p key={name}>
@@ -119,25 +128,23 @@ function Review({
               </p>
             ))
           ) : (
-            <p>전송할 조회값 없음</p>
+            <p>{t('tools.noQueryValuesToSend')}</p>
           )}
         </div>
       )}
       {!!plan.affected.length && (
         <p className="ai-warn">
-          {skill && automatic && '이 프로젝트의 스킬 자동 선택이 켜져 있습니다. '}
+          {skill && automatic && t('tools.automaticSkillSelectionIsOnForThis')}
           {skill
-            ? '다음 직원도 이 스킬을 사용할 수 있습니다.'
-            : '같은 도구를 지정한 다음 직원의 조회에도 영향을 줍니다.'}{' '}
+            ? t('tools.theseTeamMembersMayAlsoUseThis')
+            : t('tools.thisAlsoAffectsQueriesByTheseTeam')}{' '}
           {plan.affected.map((person) => person.name).join(', ')}
         </p>
       )}
       {plan.global && (
         <p className="ai-warn">
-          모든 프로젝트에서 이 {skill ? '스킬' : '연결'}을 허용할 수 있게 됩니다. 이미 지정한 다른
-          프로젝트에서는 사용이 재개될 수 있습니다.
-          {plan.localSave &&
-            ' 전역 권한을 먼저 저장하므로 다음 단계가 실패해도 전역 허용은 유지됩니다.'}
+          {skill ? t('tools.allowAllProjectsSkill') : t('tools.allowAllProjectsConnection')}
+          {plan.localSave && t('tools.globalPermissionIsSavedFirstAndRemains')}
         </p>
       )}
     </>
@@ -178,7 +185,7 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState(() =>
-    drafts.get(data)?.has(key) ? '저장하지 않은 입력을 불러왔습니다.' : '',
+    drafts.get(data)?.has(key) ? t('tools.unsavedInputRestored') : '',
   );
   const lock = useRef(false);
   const request = useRef<ReturnType<typeof toolSave> | null>(null);
@@ -202,7 +209,7 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
     (!item.projectId || item.projectId === project.id) &&
     project.members.some((m) => mayRevoke(m.role));
   const problem = changed
-    ? '항목이 변경되었거나 삭제되었습니다. 닫고 목록에서 다시 선택하세요.'
+    ? t('tools.itemChangedOrDeletedCloseThisDialog')
     : revokeOnly
       ? ''
       : toolProblem(project.id, latest, tool);
@@ -211,8 +218,10 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
   const stopped = draft.use === 'off';
   const permission = (label: string, allowed: string[] = []) => (
     <p>
-      {label} · 서버 {allowed.includes(item.id) ? '허용' : '미허용'} · 도구{' '}
-      {allowed.includes(toolId) ? '허용' : '미허용'}
+      {t('tools.server', { label })}{' '}
+      {allowed.includes(item.id) ? t('tools.allow') : t('tools.notAllowed')}{' '}
+      {t('tools.taskToolApplyTool')}
+      {allowed.includes(toolId) ? t('tools.allow') : t('tools.notAllowed')}
     </p>
   );
 
@@ -234,14 +243,14 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
   }
 
   function review() {
-    if (!draft.role) return setIssue('적용할 직원을 선택하세요.');
+    if (!draft.role) return setIssue(t('tools.selectATeamMember'));
     try {
       const proposal = planToolUse(project, base, item, tool, { ...draft, role: draft.role });
       if (!proposal.global && !proposal.localSave)
-        return setIssue('이미 이 설정이 적용되어 있습니다. 바꿀 항목을 선택하거나 창을 닫으세요.');
+        return setIssue(t('tools.theseSettingsAlreadyApplyChooseWhatTo'));
       step(proposal);
     } catch (error) {
-      setIssue(error instanceof Error ? error.message : '선택한 항목을 확인하세요.');
+      setIssue(error instanceof Error ? error.message : t('tools.checkTheSelectedItem'));
     }
   }
 
@@ -260,7 +269,7 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
   async function refresh() {
     if (lock.current) return;
     lock.current = true;
-    setBusy('최신 권한 확인 중…');
+    setBusy(t('tools.checkingCurrentPermissions'));
     try {
       const latest = await api<AiSettingsData>(path);
       const oldValues = base.project.mcpValues?.[toolId] ?? {};
@@ -273,8 +282,8 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
       step();
       setNotice(
         edited && JSON.stringify(oldValues) !== JSON.stringify(newValues)
-          ? '다른 창에서 공통 조회값을 변경했습니다. 아래 초안을 저장하면 새 값을 덮어씁니다.'
-          : '최신 설정을 불러왔습니다. 적용할 직원과 허용 범위를 다시 확인하세요.',
+          ? t('tools.sharedQueryValuesChangedInAnotherWindow')
+          : t('tools.loadedTheLatestSettingsRecheckTheSelected'),
       );
     } catch (error) {
       setIssue(explain(error));
@@ -289,25 +298,32 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
     lock.current = true;
     setIssue('');
     const action = (request.current ??= toolSave(plan, path, api));
-    setBusy(plan.global && !action.globalSaved ? '전역 권한 저장 중…' : '프로젝트 설정 저장 중…');
+    setBusy(
+      plan.global && !action.globalSaved
+        ? t('tools.savingGlobalPermissions')
+        : t('tools.savingProjectSettings'),
+    );
     try {
       const updated = await action.run(({ version, system }) => {
         remember({ ...base, version, system });
-        if (plan.localSave) setBusy('전역 허용 완료 · 프로젝트 설정 저장 중…');
+        if (plan.localSave) setBusy(t('tools.globalPermissionSavedSavingProjectSettings'));
       });
       if (updated) remember(updated);
       drafts.get(base)?.delete(key);
       onSaved();
     } catch (error) {
       const status = error instanceof Error && 'status' in error ? error.status : undefined;
-      const stage = !plan.global || action.globalSaved ? '프로젝트와 직원 설정' : '전역 권한';
+      const stage =
+        !plan.global || action.globalSaved
+          ? t('tools.projectAndTeamSettings')
+          : t('tools.globalPermissions');
       setConflict(status === 409);
       setIssue(
-        (action.globalSaved ? '전역 허용은 저장됐습니다. ' : '') +
+        (action.globalSaved ? t('tools.globalPermissionSaved') : '') +
           stage +
           (status && status !== 409
-            ? '을 저장하지 못했습니다. '
-            : '의 저장 여부를 확인하지 못했습니다. ') +
+            ? t('tools.saveFailedSuffix')
+            : t('tools.saveUncertainSuffix')) +
           (error instanceof Error && status === 409 ? error.message : explain(error)),
       );
     } finally {
@@ -327,11 +343,11 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
       aria-labelledby={title}
     >
       <DialogTitle className="mg-line" id={title}>
-        {skill ? '스킬' : '도구'} 적용
+        {skill ? t('tools.skill') : t('tools.tool')} {t('tools.apply')}
         <button
           type="button"
           className="icon"
-          aria-label="닫기"
+          aria-label={t('tools.close')}
           disabled={!!busy}
           onClick={dismiss}
         >
@@ -356,37 +372,37 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
         >
           <fieldset disabled={!!busy || !!problem || project.archived}>
             <h3 tabIndex={-1} ref={inputTitle}>
-              {plan ? '허용 범위와 영향 확인' : '적용할 직원 선택'}
+              {plan ? t('tools.reviewScopeAndImpact') : t('tools.chooseTeamMember')}
             </h3>
             <div className="tool-target">
-              <small>{project.name} · 이 프로젝트</small>
+              <small>{t('tools.taskToolApplyThisProject', { project: project.name })}</small>
               <strong>
-                {item.name}
+                {catalogName(item)}
                 {tool && ' · ' + tool}
               </strong>
               {item.endpoint ? (
                 <small>
                   {item.endpoint}
-                  {item.verified && !problem && ' · 연결 확인됨'}
+                  {item.verified && !problem && t('tools.connectionVerified')}
                 </small>
               ) : (
                 <details>
-                  <summary>출처 확인</summary>
+                  <summary>{t('tools.checkSource')}</summary>
                   {catalogSource(item)}
                 </details>
               )}
-              {(schema?.description || (skill && item.description)) && (
-                <p>{schema?.description || item.description}</p>
+              {(schema?.description || (skill && catalogDescription(item))) && (
+                <p>{schema?.description || catalogDescription(item)}</p>
               )}
               {diagnosis && diagnosis.status !== 'ready' && !problem && (
                 <p className="ai-warn">
                   <strong>{skillLabels[diagnosis.status]}</strong> · {diagnosis.reason}{' '}
                   {diagnosis.action}
                   {blocked
-                    ? ' 기존 직원 지정을 해제할 수 있습니다.'
+                    ? t('tools.existingAssignmentsCanBeRemoved')
                     : automatic
-                      ? ' 확장 자동 선택으로도 업무에 따라 활용할 수 있습니다.'
-                      : ' 프로젝트 자동 선택에서 제외됩니다. 직원에게 직접 지정한 경우에만 후보가 됩니다.'}
+                      ? t('tools.extendedAutomaticSelectionMayAlsoUseThis')
+                      : t('tools.excludedFromProjectAutomaticSelectionOnlyDirect')}
                 </p>
               )}
             </div>
@@ -398,7 +414,7 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
             {!plan ? (
               <>
                 <label>
-                  담당 직원
+                  {t('tools.assignee')}
                   <select
                     required
                     value={draft.role}
@@ -416,7 +432,7 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
                     }}
                   >
                     <option value="" disabled>
-                      직원을 선택하세요
+                      {t('tools.taskToolApplySelectATeamMember')}
                     </option>
                     {project.members.map((m) => (
                       <option
@@ -427,21 +443,21 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
                         }
                       >
                         {m.name} · {m.position}
-                        {!m.active && ' (비활성)'}
-                        {inbox && m.role === 'lead' && ' (인계함 미지원)'}
+                        {!m.active && t('tools.aiSettingsInactive')}
+                        {inbox && m.role === 'lead' && t('tools.noHandoffInbox')}
                       </option>
                     ))}
                   </select>
                 </label>
                 {!skill && !problem && (
                   <div className="mg-text">
-                    {permission('모든 프로젝트', base.system.allow)}
-                    {permission('이 프로젝트', base.project.allow)}
-                    {draft.role && permission('담당 직원', base.members[draft.role]?.allow)}
+                    {permission(t('tools.allProjects'), base.system.allow)}
+                    {permission(t('tools.thisProject'), base.project.allow)}
+                    {draft.role && permission(t('tools.assignee'), base.members[draft.role]?.allow)}
                   </div>
                 )}
                 <label>
-                  사용 방법
+                  {t('tools.usage')}
                   <select
                     value={draft.use}
                     onChange={(e) => setDraft({ ...draft, use: e.target.value as Draft['use'] })}
@@ -450,40 +466,39 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
                       <option value="optional">
                         {skill
                           ? automatic
-                            ? '업무에 따라 선택 (추천)'
-                            : '직원 지정 후보'
-                          : '업무에 배정될 때 사용'}
+                            ? t('tools.useAsNeededRecommended')
+                            : t('tools.assignedCandidate')
+                          : t('tools.useOnAssignment')}
                       </option>
                     )}
-                    {skill && !blocked && <option value="required">항상 사용</option>}
-                    <option value="off">사용 안 함</option>
+                    {skill && !blocked && (
+                      <option value="required">{t('tools.catalogEntryAlwaysUse')}</option>
+                    )}
+                    <option value="off">{t('tools.catalogEntryDonTUse')}</option>
                   </select>
                 </label>
                 {skill ? (
                   <p className="mg-text">
                     {blocked
-                      ? '기존 직원 지정을 해제합니다.'
+                      ? t('tools.removeTheExistingAssignment')
                       : stopped
-                        ? '이 직원의 자동 선택과 필수 지정에서 제외합니다.'
+                        ? t('tools.excludeFromAutomaticSelectionAndRequiredSkills')
                         : draft.use === 'required'
-                          ? '배정될 때마다 본문을 전달합니다. 사용할 수 없으면 업무 시작이 차단됩니다.'
-                          : '허용된 후보 중 업무와 직무에 맞는 스킬을 최대 2개 선택합니다. 프로젝트의 자동 선택 설정은 바꾸지 않습니다.'}
-                    {!stopped &&
-                      ' 선택된 본문은 Codex에 전달되며 지침 준수 여부는 결과에서 확인하세요.'}
+                          ? t('tools.shareTheInstructionsOnEveryAssignmentIf')
+                          : t('tools.selectUpToTwoAllowedSkillsBased')}
+                    {!stopped && t('tools.selectedInstructionsGoToCodexReviewThe')}
                   </p>
                 ) : (
                   !stopped &&
                   (inbox ? (
-                    <p className="mg-text">
-                      이 작업의 인계문만 읽습니다. 외부 서버에는 연결하지 않습니다.
-                    </p>
+                    <p className="mg-text">{t('tools.readOnlyTheHandoffForThisTask')}</p>
                   ) : (
                     schema && (
                       <>
                         <p className="mg-text">
                           {schema.fields.length
-                            ? '이 프로젝트에서 같은 도구를 쓰는 직원은 조회값을 공유합니다.'
-                            : '직원이 배정될 때마다 별도 입력값 없이 서버를 조회하고 결과를 Codex에 보냅니다.'}
+                            ? t('tools.teamMembersUsingThisToolInThe')
+                            : t('tools.onEachAssignmentTheToolQueriesThe')}
                         </p>
                         {!!schema.fields.length && (
                           <ToolInputs
@@ -514,8 +529,8 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
                       onChange={(e) => setConsent(e.target.checked)}
                     />
                     {plan.global
-                      ? '다른 프로젝트에 미칠 영향을 확인하고 전역 허용에 동의합니다.'
-                      : '다른 직원에게도 적용되는 변경을 확인했습니다.'}
+                      ? t('tools.iUnderstandTheImpactOnOtherProjects')
+                      : t('tools.iReviewedChangesAffectingOtherTeamMembers')}
                   </label>
                 )}
               </>
@@ -527,23 +542,23 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
         <div className={busy ? 'tool-progress' : 'problem'} role={busy ? 'status' : 'alert'}>
           {busy ||
             problem ||
-            (project.archived && '보관된 프로젝트는 변경할 수 없습니다.') ||
+            (project.archived && t('tools.archivedProjectsCannotBeChanged')) ||
             issue ||
-            '다른 창에서 설정이 변경되었습니다.'}
+            t('tools.settingsChangedInAnotherWindow')}
           {(stale || (issue && request.current)) && !busy && !problem && !project.archived && (
             <button type="button" className="link" onClick={() => void refresh()}>
-              최신 설정 확인
+              {t('tools.checkLatestSettings')}
             </button>
           )}
         </div>
       )}
       <DialogActions className="mg-footer">
         <button type="button" className="outline" disabled={!!busy} onClick={dismiss}>
-          취소
+          {t('tools.cancel')}
         </button>
         {plan && (
           <button type="button" className="plain" disabled={!!busy} onClick={() => step()}>
-            이전
+            {t('tools.previous')}
           </button>
         )}
         <button
@@ -554,11 +569,11 @@ export function TaskToolApply({ project, data, item, tool, role, close, onSaved 
         >
           {plan
             ? issue
-              ? '다시 시도'
+              ? t('tools.retry')
               : stopped
-                ? '사용 중지 저장'
-                : '허용 후 저장'
-            : '적용 범위 확인'}
+                ? t('tools.saveAndDisable')
+                : t('tools.allowAndSave')
+            : t('tools.reviewScope')}
         </button>
       </DialogActions>
     </Dialog>

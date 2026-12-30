@@ -1,3 +1,4 @@
+import { counter, t as tr, locale } from './i18n.ts';
 import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import type {
@@ -10,16 +11,30 @@ import { canMergeMemory } from './knowledgeView';
 import type { Edit } from './KnowledgeEditor';
 
 const labels: Record<MemoryAction, string> = {
-  added: '기억 저장',
-  changed: '내용 또는 범위 변경',
-  deleted: '기억 삭제',
-  renewed: '기억 갱신',
-  merged: '기억 통합',
-  hidden: '비공개 전환',
-  dismissed: '제안 거절',
+  get added() {
+    return tr('projects.saveMemory');
+  },
+  get changed() {
+    return tr('projects.contentOrScopeChanged');
+  },
+  get deleted() {
+    return tr('projects.deleteMemory2');
+  },
+  get renewed() {
+    return tr('projects.memoryRefreshed');
+  },
+  get merged() {
+    return tr('projects.memoriesMerged');
+  },
+  get hidden() {
+    return tr('projects.madePrivate');
+  },
+  get dismissed() {
+    return tr('projects.rejectSuggestion');
+  },
 };
 export const date = (iso: string) =>
-  new Date(iso).toLocaleString('ko-KR', {
+  new Date(iso).toLocaleString(locale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -42,22 +57,24 @@ export function MemoryEvidence({ item }: { item: Reviewable }) {
   return (
     <details className="know-evidence">
       <summary>
-        {verifiedAt || files?.length || commit ? '검증 근거' : '작성 정보'}
-        {files?.length ? ' · 파일 ' + files.length + '개' : ''}
+        {verifiedAt || files?.length || commit
+          ? tr('projects.verificationEvidence')
+          : tr('projects.authorDetails')}
+        {files?.length ? tr('projects.files') + files.length + counter('items') : ''}
       </summary>
       {createdAt && (
         <div>
-          작성 <time dateTime={createdAt}>{date(createdAt)}</time>
+          {tr('projects.created')} <time dateTime={createdAt}>{date(createdAt)}</time>
         </div>
       )}
       {verifiedAt && (
         <div>
-          검증 <time dateTime={verifiedAt}>{date(verifiedAt)}</time>
+          {tr('projects.verified')} <time dateTime={verifiedAt}>{date(verifiedAt)}</time>
         </div>
       )}
       {commit && (
         <div>
-          커밋 <code>{commit}</code>
+          {tr('delivery.commit')} <code>{commit}</code>
         </div>
       )}
       {!!files?.length && (
@@ -87,18 +104,23 @@ export function MemoryComparison({
     <details className="know-comparison">
       <summary className={conflicts ? 'know-stale' : ''}>
         {[
-          conflicts ? '상충 ' + conflicts + '건' : '',
-          related.length > conflicts ? '유사 ' + (related.length - conflicts) + '건' : '',
+          conflicts ? tr('projects.conflicts') + conflicts + counter('entries') : '',
+          related.length > conflicts
+            ? tr('projects.similar') + (related.length - conflicts) + counter('entries')
+            : '',
         ]
           .filter(Boolean)
           .join(' · ')}{' '}
-        비교
+        {tr('projects.compare')}
       </summary>
       {related.map((m) => (
         <div key={m.id}>
           <div className="know-meta">
             <b>
-              {item.conflictIds?.includes(m.id) ? '상충' : '유사'} · {scope(m)}
+              {item.conflictIds?.includes(m.id)
+                ? tr('projects.conflicting')
+                : tr('projects.similar2')}{' '}
+              · {scope(m)}
             </b>
             {'id' in item && canMergeMemory(item, m) ? (
               <button
@@ -107,7 +129,7 @@ export function MemoryComparison({
                 disabled={locked}
                 onClick={() => begin({ op: 'save', memory: item, merge: m })}
               >
-                통합 검토
+                {tr('projects.reviewMerge')}
               </button>
             ) : (
               <button
@@ -116,7 +138,7 @@ export function MemoryComparison({
                 disabled={locked}
                 onClick={() => begin({ op: 'save', memory: m })}
               >
-                기존 기억 수정
+                {tr('projects.editExistingMemory')}
               </button>
             )}
           </div>
@@ -140,28 +162,31 @@ export function MemorySuggestions(
   } = props;
   if (!suggestions?.length) return null;
   return (
-    <section className="know-suggestions" aria-label="AI 기억 제안">
+    <section className="know-suggestions" aria-label={tr('projects.suggestedMemories')}>
       <header className="know-meta">
         <h2>
           <Sparkles size={16} aria-hidden />
-          AI 기억 제안 {suggestions.length}건
+          {tr('projects.suggestedMemories')} {suggestions.length}
+          {counter('entries')}
         </h2>
-        <span>대표 승인 전에는 AI가 참고하지 않습니다.</span>
+        <span>{tr('projects.theAiWontUseTheseUntilYouApprove')}</span>
       </header>
       {(all ? suggestions : suggestions.slice(0, 1)).map((item) => (
         <article key={item.stamp}>
           <div className="know-meta">
-            <b>{domain(item.domainId) ?? '이전 도메인'}</b>
+            <b>{domain(item.domainId) ?? tr('projects.previousDomain')}</b>
             {openPost ? (
               <button
                 className="link know-title"
                 type="button"
                 onClick={() => openPost(item.postId)}
               >
-                근거 업무 · {item.title}
+                {tr('projects.sourceTask2')} {item.title}
               </button>
             ) : (
-              <span>근거 업무 · {item.title}</span>
+              <span>
+                {tr('projects.sourceTask2')} {item.title}
+              </span>
             )}
           </div>
           <p>{item.text}</p>
@@ -175,7 +200,7 @@ export function MemorySuggestions(
                 className="plain"
                 onClick={() => begin({ op: 'dismiss', proposal: item })}
               >
-                거절
+                {tr('projects.reject')}
               </button>
               <button
                 type="button"
@@ -183,7 +208,7 @@ export function MemorySuggestions(
                 className="link"
                 onClick={() => begin({ op: 'save', proposal: item })}
               >
-                검토 후 승인
+                {tr('projects.reviewAndApprove')}
               </button>
             </div>
           </div>
@@ -191,7 +216,9 @@ export function MemorySuggestions(
       ))}
       {suggestions.length > 1 && (
         <button type="button" className="link" aria-expanded={all} onClick={() => expand(!all)}>
-          {all ? '제안 접기' : '제안 ' + (suggestions.length - 1) + '건 더 보기'}
+          {all
+            ? tr('projects.hideSuggestions')
+            : tr('projects.extraProposals', { count: suggestions.length - 1 })}
         </button>
       )}
     </section>
@@ -202,7 +229,10 @@ export function MemoryHistory({ changes, memories }: Pick<KnowledgeView, 'change
   if (!changes?.length) return null;
   return (
     <details className="know-changes">
-      <summary>기억 변경 이력 {changes.length}건</summary>
+      <summary>
+        {tr('projects.memoryHistory')} {changes.length}
+        {counter('entries')}
+      </summary>
       <ul className="know-list">
         {changes.map(({ id, at, action }, i) => {
           const memory =
@@ -213,7 +243,11 @@ export function MemoryHistory({ changes, memories }: Pick<KnowledgeView, 'change
                 <b>{labels[action]}</b>
                 <time dateTime={at}>{date(at)}</time>
               </div>
-              {memory && <span className="know-preview">현재 내용 · {memory.text}</span>}
+              {memory && (
+                <span className="know-preview">
+                  {tr('projects.currentText')} {memory.text}
+                </span>
+              )}
             </li>
           );
         })}

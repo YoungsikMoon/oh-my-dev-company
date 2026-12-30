@@ -1,3 +1,4 @@
+import { t as tr, locale } from './i18n.ts';
 import type { TeamUsage } from '../../../packages/contracts/ai.ts';
 
 export function dailyStatus(usage: TeamUsage | undefined, limit?: number, turns?: number) {
@@ -8,36 +9,38 @@ export function dailyStatus(usage: TeamUsage | undefined, limit?: number, turns?
   const near = !!limit && calls >= limit * 0.8;
   const narrowed = !!turns && !blocked && left < turns;
   const warning = blocked || near || narrowed;
-  const amount = limit ? calls + ' / ' + limit + '회' : calls + '회 · 무제한';
+  const amount = limit
+    ? tr('chat.dailyLimit', { used: calls, limit })
+    : tr('chat.dailyUnlimited', { used: calls });
   const state = !limit
     ? ''
     : calls >= limit
-      ? '한도 도달'
+      ? tr('workflow.limitReached')
       : blocked
-        ? '독립 QA까지 최소 3회 필요'
+        ? tr('desk.independentQaRequiresAtLeast3Calls')
         : near
-          ? '80% 이상 사용'
+          ? tr('desk.value80OrMoreUsed')
           : '';
   const text = [
-    '일일 팀 호출 ' + amount,
-    held && limit ? '진행 중인 업무에 ' + held + '회 확보' : '',
+    amount,
+    held && limit ? tr('chat.dailyReserved', { count: held }) : '',
     state,
     narrowed
-      ? '현재 최대 ' + left + '회 (시작 시 재확인)'
+      ? tr('chat.dailyAvailable', { count: left })
       : limit && calls < limit
         ? blocked
-          ? '잔여 ' + left + '회 · 새 업무 시작 불가'
-          : '추가로 ' + left + '회 가능'
+          ? tr('chat.dailyBlocked', { count: left })
+          : tr('chat.dailyAdditional', { count: left })
         : '',
-    narrowed && left < 6 ? '첫 QA 후 자동 보완까지 최소 6회 필요' : '',
+    narrowed && left < 6 ? tr('desk.automaticRevisionAfterInitialQaRequiresAtLeast') : '',
   ]
     .filter(Boolean)
     .join(' · ');
   const detail = [
-    day + ' 한국 시간 기준',
-    '응답 미확인 ' + (calls - replies) + '회',
-    '토큰 미확인 ' + (calls - known) + '회',
-    known ? '확인된 토큰 ' + tokens.toLocaleString('ko-KR') + '개' : '',
+    day + tr('desk.koreaTime'),
+    tr('chat.dailyNoResponse', { count: calls - replies }),
+    tr('chat.dailyUnknownTokens', { count: calls - known }),
+    known ? tr('chat.dailyTokens', { number: tokens.toLocaleString(locale()) }) : '',
   ]
     .filter(Boolean)
     .join(' · ');

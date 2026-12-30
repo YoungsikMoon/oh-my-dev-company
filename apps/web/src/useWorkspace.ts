@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ListResult, Project, PostDetail } from '../../../packages/contracts/index.ts';
@@ -232,10 +233,10 @@ export function useWorkspace(ready: boolean, pins: ReturnType<typeof useMarks>) 
   ]);
   const section = view.panel && managementSection(view.panel);
   const heading = view.owner
-    ? '업무 현황'
+    ? tr('desk.dashboard')
     : section
-      ? (management.find((m) => m.id === section)?.label ?? '관리')
-      : category?.name || area?.name || current?.name || labels[filter] || '업무 목록';
+      ? (management.find((m) => m.id === section)?.label ?? tr('desk.manage'))
+      : category?.name || area?.name || current?.name || labels[filter] || tr('desk.taskList');
   const available = taskTargets(choices).some(
     (t) =>
       (!project || project === t.project.id) &&

@@ -16,6 +16,7 @@ pub(crate) struct Office {
     pub bundled_node: Option<PathBuf>,
     pub path: PathBuf,
     pub demo: bool,
+    pub demo_ready: tokio::sync::OnceCell<()>,
     pub host: String,
     pub cookie: String,
     pub desktop_key: Option<String>,
@@ -39,9 +40,10 @@ impl Office {
         f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let office = Arc::clone(self);
+        let policy = crate::locale::current();
         tokio::task::spawn_blocking(move || {
             let mut conn = office.db.lock().map_err(|_| Error::internal())?;
-            f(&mut conn)
+            crate::locale::REQUEST.sync_scope(policy, || f(&mut conn))
         })
         .await
         .map_err(|_| Error::internal())?
@@ -122,14 +124,11 @@ async fn launch(
         .map(|t| t.path().to_owned())
         .unwrap_or(install.data);
     let path = dir.join("office.sqlite");
-    let db = if !demo && desktop_key.is_some() {
+    let db = if demo || desktop_key.is_some() {
         db::open_personal(&path)?
     } else {
-        db::open(&path, demo)?
+        db::open(&path, false)?
     };
-    if demo {
-        crate::agent::prepare_demo(&db)?;
-    }
     if !demo && desktop_key.is_none() && crate::agent::enabled(&db)? {
         return Err("외부 AI 연결을 사용하는 대표실은 omdc.exe에서 시작해 주세요.".into());
     }
@@ -143,6 +142,7 @@ async fn launch(
         bundled_node: install.bundled_node,
         path,
         demo,
+        demo_ready: tokio::sync::OnceCell::new(),
         host: addr.to_string(),
         desktop_key: desktop_key.clone(),
         agent_config: Default::default(),
@@ -197,6 +197,7 @@ pub(crate) fn test_office(
         bundled_node: None,
         path,
         demo,
+        demo_ready: tokio::sync::OnceCell::new_with(Some(())),
         host: "127.0.0.1:3426".into(),
         cookie: "office=fixture".into(),
         desktop_key: None,

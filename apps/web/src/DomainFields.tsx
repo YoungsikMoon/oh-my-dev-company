@@ -1,10 +1,11 @@
+import { t as tr } from './i18n.ts';
 import type {
   Project,
   Domain,
   DomainDraft,
   DomainFields,
 } from '../../../packages/contracts/index.ts';
-import { presets } from '../../../packages/contracts/index.ts';
+import { presets } from './channelPresets.ts';
 import { toggleChannel, workflowOptions } from './channelPresets';
 import { IconPicker } from './ManagementForms';
 import { OfficeIcon } from './OfficeIcon';
@@ -104,34 +105,34 @@ export function DomainForm({
     <>
       <div className="mg-name-color">
         <label>
-          도메인 이름
+          {tr('projects.domainName')}
           <input
             autoFocus={!review}
             required
             maxLength={60}
             value={d.name}
-            placeholder="예: 설문"
+            placeholder={tr('projects.eGSurveys')}
             onChange={(e) => change({ name: e.target.value })}
           />
         </label>
         <label>
-          색상
+          {tr('projects.color')}
           <input type="color" value={d.color} onChange={(e) => change({ color: e.target.value })} />
         </label>
       </div>
       <label>
-        설명
+        {tr('projects.description')}
         <textarea
           rows={2}
           maxLength={500}
           value={d.description}
-          placeholder="이 영역에서 다룰 업무를 적어 주세요."
+          placeholder={tr('projects.describeTheWorkThisDomainCovers')}
           onChange={(e) => change({ description: e.target.value })}
         />
       </label>
       {!domain && (
         <fieldset>
-          <legend>기본 채널 구성</legend>
+          <legend>{tr('projects.defaultChannels')}</legend>
           <div className="dm-checks">
             {workflowOptions.map((key) => (
               <label key={key} className="mg-toggle" title={presets[key].collaboration}>
@@ -148,35 +149,39 @@ export function DomainForm({
         </fieldset>
       )}
       <details className="dm-extra">
-        <summary>아이콘</summary>
+        <summary>{tr('projects.icon')}</summary>
         <IconPicker value={d.icon} change={(icon) => change({ icon })} />
       </details>
       <details className="dm-extra">
-        <summary>AI 작업 환경 {d.share ? '· 맥락 공유 중' : '· 맥락 공유 꺼짐'}</summary>
+        <summary>
+          {tr('projects.aiWorkspace')}{' '}
+          {d.share ? tr('projects.sharingContext') : tr('projects.contextSharingOff')}
+        </summary>
         <div className="mg-fields">
-          <p className="mg-text">
-            프로젝트의 지침과 권한을 그대로 사용합니다. 여기에 경로나 스킬을 추가해도 권한은
-            늘어나지 않습니다.
-          </p>
+          <p className="mg-text">{tr('projects.projectRulesAndPermissionsApplyListingPathsOr')}</p>
           <label>
-            도메인 업무 지침
+            {tr('projects.domainInstructions')}
             <textarea
               rows={3}
               maxLength={2000}
               value={d.instructions}
               onChange={(e) => change({ instructions: e.target.value })}
-              placeholder="예: 기존 응답과 호환성을 유지해 주세요."
+              placeholder={tr('projects.keepExistingResponsesCompatible')}
             />
           </label>
           {entries(
             'paths',
-            '관련 소스 경로',
-            '프로젝트 기준으로 한 줄에 한 경로씩 입력하세요.\n예: src/survey/',
+            tr('projects.relatedSourcePaths'),
+            tr('projects.oneProjectRelativePathPerLineEG'),
           )}
-          {entries('tables', '관련 데이터베이스 테이블', '예: surveys, survey_answers')}
-          {entries('skills', '추천 스킬 키워드', '예: React, API 설계, 테스트')}
+          {entries(
+            'tables',
+            tr('projects.relatedDatabaseTables'),
+            tr('projects.eGSurveysSurveyAnswers'),
+          )}
+          {entries('skills', tr('projects.skillKeywords'), tr('projects.eGReactApiDesignTesting'))}
           <fieldset>
-            <legend>담당 AI 직원</legend>
+            <legend>{tr('projects.assignedAiTeam')}</legend>
             <div className="dm-checks">
               {project.members
                 .filter((m) => m.active || d.roles.includes(m.role))
@@ -188,14 +193,14 @@ export function DomainForm({
                       onChange={() => change({ roles: toggle(d.roles, m.role) })}
                     />
                     {m.position}
-                    {!m.active && ' (비활성)'}
+                    {!m.active && tr('projects.inactive')}
                   </label>
                 ))}
             </div>
           </fieldset>
           {!!(related.length + peers.length) && (
             <fieldset>
-              <legend>관련 도메인</legend>
+              <legend>{tr('projects.relatedDomains')}</legend>
               <div className="dm-checks">
                 {related.map((a) => (
                   <label className="mg-toggle" key={a.id}>
@@ -205,7 +210,7 @@ export function DomainForm({
                       onChange={() => change({ relatedIds: toggle(d.relatedIds, a.id) })}
                     />
                     {a.name}
-                    {a.archived && ' (보관)'}
+                    {a.archived && tr('projects.archived')}
                   </label>
                 ))}
                 {peers.map((name, i) => (
@@ -215,7 +220,7 @@ export function DomainForm({
                       checked={d.relatedNames?.includes(name) ?? false}
                       onChange={() => change({ relatedNames: toggle(d.relatedNames ?? [], name) })}
                     />
-                    {name} (신규)
+                    {name} {tr('projects.new')}
                   </label>
                 ))}
               </div>
@@ -228,13 +233,9 @@ export function DomainForm({
                 checked={d.share}
                 onChange={(e) => change({ share: e.target.checked })}
               />
-              AI 맥락 공유 허용
+              {tr('projects.shareContextWithAi')}
             </label>
-            <small>
-              기술이사가 협업할 곳을 찾을 때 도메인과 채널의 이름, 설명, 담당 역할을 OpenAI에 보낼
-              수 있습니다. 해당 업무를 맡으면 지침과 관련 지식 최대 3건도 참고합니다. 프로젝트
-              권한은 그대로 유지됩니다.
-            </small>
+            <small>{tr('projects.theDirectorMaySendDomainAndChannelNames')}</small>
           </div>
         </div>
       </details>

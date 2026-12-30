@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { Delivery, Managed, PostDetail, Project } from '../../../packages/contracts/index.ts';
 import {
@@ -48,11 +49,10 @@ export function useWorkspaceCommands(
     try {
       const restored = restorePending(conn.execution);
       if (pending?.key === restored?.key) return;
-      if (pending && !restored)
-        notify('이전 모의 요청은 테스트 모드에서 확인할 수 있습니다. Codex로 전송하지 않았습니다.');
+      if (pending && !restored) notify(tr('desk.checkTheEarlierSimulationInDemoModeNothing'));
       setPending(restored);
     } catch {
-      notify('보류 요청을 분리하지 못했습니다. 이 창의 저장 공간을 확인해 주세요.');
+      notify(tr('desk.couldntSeparatePendingRequestsCheckBrowserStorage'));
     }
   }, [online, conn.execution, busy, pending]);
 
@@ -96,8 +96,8 @@ export function useWorkspaceCommands(
     if (!online || (pending && pending.key !== command.key)) {
       notify(
         !online
-          ? '서버에 연결된 후 다시 저장해 주세요.'
-          : '창을 닫고 이전 요청의 결과부터 확인해 주세요.',
+          ? tr('desk.reconnectToTheServerBeforeSaving')
+          : tr('desk.closeThisWindowAndCheckThePreviousRequest'),
       );
       return false;
     }
@@ -109,7 +109,7 @@ export function useWorkspaceCommands(
       if (command.path.endsWith('/delete')) {
         requestDelete(null);
         if (project === result.projectId) go({}, true);
-        notify('프로젝트를 영구 삭제했습니다. 원본 폴더는 그대로 남아 있습니다.');
+        notify(tr('desk.projectDeletedPermanentlyTheOriginalFolderIsIntact'));
         forgetProject(result.projectId);
         return true;
       }
@@ -119,9 +119,7 @@ export function useWorkspaceCommands(
         setAdding(false);
         go({ project: result.projectId, panel: 'boards', edit: 'setup' });
       }
-      notify(
-        command.path === '/projects' ? '프로젝트를 추가했습니다.' : '변경사항을 저장했습니다.',
-      );
+      notify(command.path === '/projects' ? tr('desk.projectAdded') : tr('desk.changesSaved'));
       return true;
     } catch (error) {
       setPending(storedPending());
@@ -142,7 +140,7 @@ export function useWorkspaceCommands(
     }
     if (sending.current || !online || (pending && pending.key !== command.key)) return;
     if (!acceptsCommand(conn.execution, command.path, command.body)) {
-      notify('이 실행 환경에서는 요청을 보낼 수 없습니다.');
+      notify(tr('desk.requestUnavailableInThisEnvironment'));
       return;
     }
     sending.current = true;
@@ -157,12 +155,12 @@ export function useWorkspaceCommands(
           deletedPost.current(result.postId);
           notify(
             result.removedWorkspaces
-              ? '업무 기록과 격리 작업본 ' + result.removedWorkspaces + '개를 삭제했습니다.'
-              : '업무 기록을 삭제했습니다.',
+              ? tr('desk.removedTask', { count: result.removedWorkspaces })
+              : tr('desk.taskHistoryDeleted'),
           );
         } else {
           refresh();
-          notify('업무 삭제 결과를 확인해 주세요.');
+          notify(tr('desk.checkWhetherTheTaskWasDeleted'));
         }
         return;
       }
@@ -189,7 +187,7 @@ export function useWorkspaceCommands(
         client.setQueryData(['delivery', applied.runId, applied.projectId], applied);
         refresh(applied.postId);
         notify(
-          applied.applied ? '승인한 커밋을 원본에 반영했습니다.' : '변경사항을 다시 확인해 주세요.',
+          applied.applied ? tr('desk.approvedCommitAppliedLocally') : tr('desk.reviewChangesAgain'),
         );
         return;
       }
@@ -202,16 +200,16 @@ export function useWorkspaceCommands(
           board: typeof command.body.boardId === 'string' ? command.body.boardId : undefined,
           post: result.postId,
         });
-        notify('업무를 등록했습니다.');
+        notify(tr('desk.taskCreated'));
       } else if (path.endsWith('/cancel')) {
         setStop('');
-        notify('중단 요청을 접수했습니다.');
+        notify(tr('desk.stopRequested'));
       } else if (path.endsWith('/completion')) {
-        notify(command.body.completed ? '업무를 완료했습니다.' : '검토 대기로 되돌렸습니다.');
+        notify(command.body.completed ? tr('desk.taskCompleted') : tr('desk.returnedToReview'));
       } else {
         const follow = path.endsWith('/follow-ups');
         drafts.clearComment(command.key, result.postId);
-        notify(follow ? '추가 작업을 시작했습니다.' : '댓글을 등록했습니다.');
+        notify(follow ? tr('desk.followUpStarted') : tr('desk.commentPosted'));
       }
       refresh(result.postId);
       if (result.runId) void client.invalidateQueries({ queryKey: ['run', result.runId] });

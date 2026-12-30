@@ -1,3 +1,4 @@
+import { runText as tr } from './responseLanguage.ts';
 import { automaticGoal, ownerGoal, type GoalLoop } from './goalLoop.ts';
 import { type stageRoutes, staffCapabilities, type Routing } from './teamRouting.ts';
 import type { ciRevision } from './ciRevision.ts';
@@ -177,10 +178,10 @@ export function prepareTeam(ticket: Ticket, deps: Dependencies) {
     );
   const scopeNote = preview
     ? [
-        '자동 탐색 · 파일 ' +
+        tr('자동 탐색 · 파일 ', 'Selected by discovery · ') +
           paths.length +
-          '개 선택' +
-          (preview.truncated ? ' (탐색 한도 도달)' : ''),
+          tr('개 선택', '') +
+          (preview.truncated ? tr(' (탐색 한도 도달)', ' (discovery limit reached)') : ''),
       ]
     : [];
   const evidence: Record<string, string> = {};
@@ -235,7 +236,11 @@ export function prepareTeam(ticket: Ticket, deps: Dependencies) {
   if (settings.ciRepair && (!revision || !deps.verifyRepair))
     reject('CI 보완에 필요한 직전 승인 내역을 확인하지 못했습니다.', 409);
   if (revision)
-    scopeNote.push('이전 CI 보완 · ' + revision.category + ' 분류 참고 · 원격 재검증 전');
+    scopeNote.push(
+      tr('이전 CI 보완 · ', 'Follow-up to CI issue · ') +
+        revision.category +
+        tr(' 분류 참고 · 원격 재검증 전', ' · Pending remote verification'),
+    );
   const toolNotes: string[] = [];
   const toolResults: { name: string; text: string }[] = [];
   const leadReferences: typeof toolResults = [];

@@ -1,3 +1,4 @@
+import { t, locale } from './i18n.ts';
 import { useId, useRef, useState } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,7 +9,17 @@ import './agentSettings.css';
 
 const endpoint = '/agent-settings';
 const key = ['agent-settings'];
-const grants = { read: '조회만', chat: '조회·대화', work: '대화·업무 관리' };
+const grants = {
+  get read() {
+    return t('tools.readOnly');
+  },
+  get chat() {
+    return t('tools.readAndChat');
+  },
+  get work() {
+    return t('tools.chatAndManageTasks');
+  },
+};
 type Grant = keyof typeof grants;
 type Integration = 'skill' | 'mcp';
 type Option = 'installed' | 'missing' | 'outdated' | 'changed' | 'unavailable';
@@ -39,17 +50,17 @@ function CopyValue({ value, label }: { value: string; label: string }) {
       <button
         type="button"
         className="plain"
-        aria-label={label + ' 복사'}
+        aria-label={t('tools.copyLabel', { label })}
         onClick={async () => {
           try {
             await navigator.clipboard.writeText(value);
-            setNote('복사했습니다.');
+            setNote(t('tools.copied'));
           } catch {
-            setNote('텍스트를 직접 선택해 복사하세요.');
+            setNote(t('tools.selectTheTextAndCopyItManually'));
           }
         }}
       >
-        <Copy size={14} aria-hidden="true" /> 복사
+        <Copy size={14} aria-hidden="true" /> {t('tools.copy')}
       </button>
       {note && <small role="status">{note}</small>}
     </div>
@@ -78,10 +89,7 @@ function ProjectScope({
   const roles = Object.values(scope.grants);
   return (
     <>
-      <p>
-        같은 Windows 계정에서 실행되는 다른 프로그램도 이 권한을 사용할 수 있습니다. 신뢰할 수 있는
-        프로그램만 사용하는 PC에서 허용하세요.
-      </p>
+      <p>{t('tools.otherProgramsRunningUnderThisWindowsAccount')}</p>
       <div className="agent-scopes">
         {projects.map(({ id, name }) => {
           const project = names.size === projects.length ? name : name + ' · ' + id;
@@ -98,7 +106,7 @@ function ProjectScope({
               </label>
               {role && (
                 <select
-                  aria-label={project + ' 권한'}
+                  aria-label={t('tools.permissionsFor', { project })}
                   value={role}
                   onChange={(e) => update(id, e.target.value as Grant)}
                 >
@@ -113,7 +121,7 @@ function ProjectScope({
                 <label className="mg-toggle agent-diff">
                   <input
                     type="checkbox"
-                    aria-label={project + ' 변경 코드 공유'}
+                    aria-label={t('tools.shareCodeChangesFor', { project })}
                     checked={scope.diffProjects.includes(id)}
                     onChange={(e) =>
                       setScope({
@@ -124,7 +132,7 @@ function ProjectScope({
                       })
                     }
                   />
-                  격리 작업의 변경 코드도 공유
+                  {t('tools.includeCodeChangesFromIsolatedWorkspaces')}
                 </label>
               )}
             </div>
@@ -133,26 +141,21 @@ function ProjectScope({
       </div>
       <div className="agent-guide">
         <p>
-          <strong>조회만</strong> 업무와 대화, 목표, 검증 결과, 보고서를 읽고 목표 초안을 만들 수
-          있습니다. 초안은 저장되지 않습니다.
+          <strong>{t('tools.readOnly')}</strong>{' '}
+          {t('tools.readTasksConversationsGoalsChecksAndReports')}
         </p>
         <p>
-          <strong>조회·대화</strong> 댓글을 쓰고 기술이사와 대화하거나 지시 초안을 만들 수 있습니다.
+          <strong>{t('tools.readAndChat')}</strong> {t('tools.addCommentsChatWithTheAiDirector')}
         </p>
         <p>
-          <strong>대화·업무 관리</strong> 업무 지시와 취소, 보고서 보완도 허용합니다.
+          <strong>{t('tools.chatAndManageTasks')}</strong>{' '}
+          {t('tools.alsoAssignOrCancelTasksAndSupplement')}
         </p>
       </div>
       {roles.some((role) => role !== 'read') && (
-        <p className="ai-warn">
-          기술이사와 대화하거나 AI 업무를 실행하면 프로젝트에서 허용한 자료를 OpenAI에 보내며 계정
-          사용량이 발생할 수 있습니다.
-        </p>
+        <p className="ai-warn">{t('tools.chattingWithTheDirectorOrRunningAi')}</p>
       )}
-      <p className="mg-text">
-        자동 보완 허용, 업무 완료 및 완료 취소는 대표만 할 수 있습니다. 외부 AI는 원본 파일
-        조회·반영, GitHub 푸시, 삭제, 설정 변경을 할 수 없습니다.
-      </p>
+      <p className="mg-text">{t('tools.onlyTheOwnerCanAllowAutomaticRevisions')}</p>
     </>
   );
 }
@@ -160,35 +163,43 @@ function ProjectScope({
 function describe(change: Change, data: Settings) {
   if (change === 'save')
     return {
-      title: data.enabled ? '프로젝트 권한 관리' : '외부 AI에 프로젝트 연결',
-      button: data.enabled ? '권한 저장' : '접근 허용',
+      title: data.enabled
+        ? t('tools.manageProjectPermissions')
+        : t('tools.connectProjectsToExternalAi'),
+      button: data.enabled ? t('tools.savePermissions') : t('tools.allowAccess'),
     };
   if (change === 'disconnect')
     return {
-      title: '외부 AI 연결 해제',
-      button: '연결 해제',
-      text: '모든 프로젝트의 연동 권한을 철회합니다. 진행 중인 업무와 기존 기록은 유지됩니다. Codex에 설치한 스킬과 MCP 서버는 별도로 제거할 수 있습니다.',
+      title: t('tools.disconnectExternalAi'),
+      button: t('tools.disconnect'),
+      text: t('tools.thisRevokesExternalAccessToEveryProject'),
     };
   if (change === 'rotate')
     return {
-      title: '접근 키 재발급',
-      button: '재발급',
-      text: '기존 키는 즉시 만료됩니다. 프로젝트 권한은 그대로 유지됩니다. 연결이 끊기면 외부 AI를 다시 시작하세요.',
+      title: t('tools.rotateAccessKey'),
+      button: t('tools.rotateKey'),
+      text: t('tools.theOldKeyExpiresImmediatelyProjectPermissions'),
     };
   const skill = change.endsWith('-skill');
   const remove = change.startsWith('remove');
   const state = skill ? data.skillState : data.mcpState;
-  const button = remove ? '제거' : state === 'outdated' ? '업데이트' : skill ? '설치' : '등록';
+  const button = remove
+    ? t('tools.remove')
+    : state === 'outdated'
+      ? t('tools.update')
+      : skill
+        ? t('tools.install')
+        : t('tools.register');
   return {
-    title: (skill ? 'Codex 스킬 ' : 'Codex MCP 서버 ') + button,
+    title: (skill ? t('tools.codexSkill') : t('tools.codexMcpServer')) + button,
     button,
     text: skill
       ? remove
-        ? '아래 경로의 OMDC 스킬을 제거합니다.'
-        : '아래 경로에 OMDC 사용법과 명령어 안내를 설치합니다.'
+        ? t('tools.removeTheOmdcSkillFromThePath')
+        : t('tools.installTheOmdcUsageGuideAndCommand')
       : remove
-        ? 'Codex에서 OMDC가 등록한 omdc MCP 서버를 제거합니다.'
-        : '아래 Codex 설정 파일에 OMDC의 로컬 MCP 서버를 등록합니다.',
+        ? t('tools.removeTheOmdcMcpServerRegisteredBy')
+        : t('tools.registerOmdcSLocalMcpServerIn'),
     target: skill ? data.skillPath : data.mcpConfig,
   };
 }
@@ -246,14 +257,12 @@ function GrantDialog({
               {target && <code>{target}</code>}
               {change === 'install-mcp' && (
                 <>
-                  <p>명령줄에서 같은 서버를 등록할 때 사용하는 명령</p>
+                  <p>{t('tools.equivalentCommandToRegisterThisServer')}</p>
                   <code>{data.mcpCommand}</code>
                 </>
               )}
               {change.includes('-') && (
-                <p className="mg-text">
-                  다른 스킬이나 서버 설정은 유지합니다. 변경 후 Codex를 다시 시작하세요.
-                </p>
+                <p className="mg-text">{t('tools.otherSkillsAndServerSettingsArePreserved')}</p>
               )}
             </>
           )}
@@ -264,14 +273,14 @@ function GrantDialog({
         {change === 'save' && (
           <span className="agent-count">
             {count
-              ? count + '개 프로젝트'
+              ? t('tools.projectCount', { count })
               : data.enabled
-                ? '모두 차단하려면 연결을 해제하세요.'
-                : '프로젝트를 선택하세요.'}
+                ? t('tools.disconnectToBlockAccessToAllProjects')
+                : t('tools.selectAProject')}
           </span>
         )}
         <button type="button" className="outline" disabled={busy} onClick={close}>
-          취소
+          {t('tools.cancel')}
         </button>
         <button
           type="button"
@@ -286,7 +295,7 @@ function GrantDialog({
             }
           }}
         >
-          {busy ? '처리 중…' : button}
+          {busy ? t('tools.working') : button}
         </button>
       </DialogActions>
     </Dialog>
@@ -294,11 +303,21 @@ function GrantDialog({
 }
 
 const toolStates = {
-  installed: '설정됨',
-  missing: '미설정',
-  changed: '직접 확인 필요',
-  unavailable: '사용 불가',
-  outdated: '업데이트 가능',
+  get installed() {
+    return t('tools.configured');
+  },
+  get missing() {
+    return t('tools.notConfigured');
+  },
+  get changed() {
+    return t('tools.reviewRequired');
+  },
+  get unavailable() {
+    return t('tools.unavailable');
+  },
+  get outdated() {
+    return t('tools.updateAvailable');
+  },
 };
 function CodexTool({
   data,
@@ -311,7 +330,7 @@ function CodexTool({
 }) {
   const skill = tool === 'skill';
   const state = skill ? data.skillState : data.mcpState;
-  const name = skill ? 'OMDC 스킬' : 'MCP 서버';
+  const name = skill ? t('tools.omdcSkill') : t('tools.mcpServer');
   const action: Change = state === 'installed' ? `remove-${tool}` : `install-${tool}`;
   const label = describe(action, data).button;
   return (
@@ -320,27 +339,23 @@ function CodexTool({
         <strong>{name}</strong>
         <span className={'agent-state ' + state}>{toolStates[state]}</span>
         <p>
-          {skill
-            ? 'Codex가 OMDC 사용법을 익히고 필요한 업무만 조회합니다.'
-            : 'Codex의 도구 목록에 OMDC 업무 기능을 추가합니다.'}
+          {skill ? t('tools.teachCodexHowToUseOmdcAnd') : t('tools.addOmdcTaskActionsToTheCodex')}
         </p>
         {state === 'changed' && (
-          <p className="ai-reason">
-            같은 이름의 설정이 다릅니다. Codex에서 기존 항목을 확인하세요.
-          </p>
+          <p className="ai-reason">{t('tools.anEntryWithThisNameHasDifferent')}</p>
         )}
         {state === 'unavailable' && (
-          <p className="ai-reason">Codex 설치와 설정 폴더 접근 권한을 확인하세요.</p>
+          <p className="ai-reason">{t('tools.checkTheCodexInstallationAndAccessTo')}</p>
         )}
       </div>
       {state === 'outdated' && (
         <button
           type="button"
           className="plain"
-          aria-label={name + ' 제거'}
+          aria-label={t('tools.agentSettingsRemove', { name })}
           onClick={() => open(`remove-${tool}`)}
         >
-          제거
+          {t('tools.remove')}
         </button>
       )}
       {state !== 'changed' && state !== 'unavailable' && (
@@ -363,20 +378,23 @@ function Usage({ data }: { data: Settings }) {
   return (
     <details className="agent-usage">
       <summary>
-        사용 기록 · {calls.toLocaleString()}회 호출 · 응답 {bytes.toLocaleString()} B · 오류{' '}
-        {errors.toLocaleString()}건
+        {t('tools.requestStats', {
+          calls: calls.toLocaleString(locale()),
+          bytes: bytes.toLocaleString(locale()),
+          errors: errors.toLocaleString(locale()),
+        })}
       </summary>
-      <p>최근 최대 500건의 호출을 집계합니다. 응답 크기는 AI 토큰 수나 실제 청구액과 다릅니다.</p>
+      <p>{t('tools.basedOnTheLatest500CallsResponse')}</p>
       {data.logs.length ? (
         <table>
-          <caption>최근 호출 {data.logs.length}건</caption>
+          <caption>{t('tools.recentCalls', { count: data.logs.length })}</caption>
           <thead>
             <tr>
-              <th>일시</th>
-              <th>도구</th>
-              <th>요청</th>
-              <th>결과</th>
-              <th>응답 (B)</th>
+              <th>{t('tools.time')}</th>
+              <th>{t('tools.tool')}</th>
+              <th>{t('tools.request')}</th>
+              <th>{t('tools.result')}</th>
+              <th>{t('tools.responseB')}</th>
             </tr>
           </thead>
           <tbody>
@@ -384,7 +402,7 @@ function Usage({ data }: { data: Settings }) {
               <tr key={i}>
                 <td>
                   <time dateTime={at}>
-                    {new Date(at).toLocaleString('ko-KR', {
+                    {new Date(at).toLocaleString(locale(), {
                       month: 'numeric',
                       day: 'numeric',
                       hour: '2-digit',
@@ -395,14 +413,20 @@ function Usage({ data }: { data: Settings }) {
                 </td>
                 <td>{client.toUpperCase()}</td>
                 <td>{op}</td>
-                <td>{status === 'ok' ? '성공' : status === 'error' ? '오류' : status}</td>
-                <td>{bytes.toLocaleString()}</td>
+                <td>
+                  {status === 'ok'
+                    ? t('tools.success')
+                    : status === 'error'
+                      ? t('tools.error')
+                      : status}
+                </td>
+                <td>{bytes.toLocaleString(locale())}</td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : (
-        <p>아직 외부 AI에서 요청한 업무가 없습니다.</p>
+        <p>{t('tools.noRequestsFromExternalAiYet')}</p>
       )}
     </details>
   );
@@ -439,12 +463,12 @@ export default function AgentSettings({ demo }: { demo: boolean }) {
   if (demo || unsupported)
     return (
       <section>
-        <h2>외부 AI 연동</h2>
+        <h2>{t('tools.externalAi')}</h2>
         <p className="mg-text">
           {demo
-            ? '예시 모드에서는 외부 AI를 연결할 수 없습니다.'
-            : '이 서버에서는 외부 AI를 연결할 수 없습니다.'}{' '}
-          OMDC 데스크톱 앱을 일반 모드로 실행하세요.
+            ? t('tools.externalAiIsUnavailableInDemoMode')
+            : t('tools.externalAiIsUnavailableOnThisServer')}
+          {t('tools.openTheOmdcDesktopAppInNormal')}
         </p>
       </section>
     );
@@ -453,11 +477,11 @@ export default function AgentSettings({ demo }: { demo: boolean }) {
       <div role="alert" className="problem">
         {explain(settings.error)}
         <button type="button" className="link" onClick={reload}>
-          다시 시도
+          {t('tools.retry')}
         </button>
       </div>
     ) : (
-      <p role="status">연결 상태를 확인하고 있습니다.</p>
+      <p role="status">{t('tools.checkingConnection')}</p>
     );
   const active = projects.data?.filter((p) => !p.archived) ?? [];
   const allowed = active.filter((p) => data.grants[p.id]);
@@ -487,14 +511,14 @@ export default function AgentSettings({ demo }: { demo: boolean }) {
       client.setQueryData(key, result);
       setNotice(
         change === 'diagnose'
-          ? result.diagnostic || '연결 상태를 다시 확인하세요.'
+          ? result.diagnostic || t('tools.checkTheConnectionAgain')
           : change === 'save'
-            ? '프로젝트 권한을 저장했습니다.'
+            ? t('tools.projectPermissionsSaved')
             : change === 'rotate'
-              ? '접근 키를 재발급했습니다.'
+              ? t('tools.accessKeyRotated')
               : change === 'disconnect'
-                ? '외부 AI 연결을 해제했습니다.'
-                : 'Codex 설정을 변경했습니다. Codex를 다시 시작하세요.',
+                ? t('tools.externalAiDisconnected')
+                : t('tools.codexSettingsUpdatedRestartCodex'),
       );
       setDialog(undefined);
     } finally {
@@ -507,33 +531,35 @@ export default function AgentSettings({ demo }: { demo: boolean }) {
       <section>
         <div className="agent-row">
           <div>
-            <h2>외부 AI 연동</h2>
-            <p>이 PC의 Codex 등에서 허용한 프로젝트의 업무를 확인하고 지시합니다.</p>
+            <h2>{t('tools.externalAi')}</h2>
+            <p>{t('tools.letCodexAndOtherAppsOnThis')}</p>
           </div>
           <button type="button" className="plain" disabled={busy} onClick={reload}>
             <RefreshCw size={14} aria-hidden="true" />
-            새로고침
+            {t('tools.refresh')}
           </button>
         </div>
         <div className="agent-row agent-access">
           <div>
-            <strong>{data.enabled ? '외부 접근 허용 중' : '외부 접근 꺼짐'}</strong>
+            <strong>
+              {data.enabled ? t('tools.externalAccessOn') : t('tools.externalAccessOff')}
+            </strong>
             {projects.error ? (
-              <p role="alert">프로젝트를 불러오지 못했습니다. 새로고침하세요.</p>
+              <p role="alert">{t('tools.couldnTLoadProjectsRefreshToTry')}</p>
             ) : !projects.data ? (
-              <p>프로젝트 확인 중…</p>
+              <p>{t('tools.checkingProjects')}</p>
             ) : !active.length ? (
-              <p>대표실에 프로젝트를 먼저 추가하세요.</p>
+              <p>{t('tools.addAProjectToTheDashboardFirst')}</p>
             ) : !data.enabled ? (
-              <p>프로젝트를 선택하면 조회 권한부터 시작합니다.</p>
+              <p>{t('tools.selectedProjectsStartWithReadOnlyAccess')}</p>
             ) : !allowed.length ? (
-              <p>현재 접근을 허용한 프로젝트가 없습니다.</p>
+              <p>{t('tools.noProjectsCurrentlyAllowAccess')}</p>
             ) : (
               <ul>
                 {allowed.map((p) => (
                   <li key={p.id}>
                     <span>{p.name}</span> {grants[data.grants[p.id]]}
-                    {data.diffProjects.includes(p.id) ? ' · 변경 코드 공유' : ''}
+                    {data.diffProjects.includes(p.id) ? t('tools.codeSharingOn') : ''}
                   </li>
                 ))}
               </ul>
@@ -547,7 +573,7 @@ export default function AgentSettings({ demo }: { demo: boolean }) {
             }
             onClick={() => open('save')}
           >
-            {data.enabled ? '권한 관리' : '프로젝트 연결'}
+            {data.enabled ? t('tools.managePermissions') : t('tools.connectProjects')}
           </button>
         </div>
         {notice && (
@@ -563,20 +589,20 @@ export default function AgentSettings({ demo }: { demo: boolean }) {
       </section>
       <fieldset disabled={busy}>
         <section>
-          <h2>이 PC의 연결 도구</h2>
+          <h2>{t('tools.connectionToolsOnThisPc')}</h2>
           <div className="agent-row">
             <div>
               <strong>OMDC CLI</strong>
               <span className={'agent-state ' + (data.cliReady ? 'installed' : 'changed')}>
-                {data.cliReady ? '설치됨' : '파일 확인 필요'}
+                {data.cliReady ? t('tools.installed') : t('tools.checkFiles')}
               </span>
               <p>
                 {data.cliReady
-                  ? '외부 AI가 OMDC에 직접 업무를 요청할 때 사용합니다.'
-                  : '앱과 같은 버전의 ZIP 전체를 새 폴더에 풀고 다시 실행하세요.'}
+                  ? t('tools.usedWhenExternalAiRequestsTasksDirectly')
+                  : t('tools.extractTheEntireZipMatchingThisApp')}
               </p>
               {data.enabled && !data.credentialReady && (
-                <p className="ai-reason">접근 키가 없습니다. 고급 설정에서 재발급하세요.</p>
+                <p className="ai-reason">{t('tools.noAccessKeyGenerateANewOne')}</p>
               )}
             </div>
             <button
@@ -585,7 +611,7 @@ export default function AgentSettings({ demo }: { demo: boolean }) {
               disabled={!data.cliReady || !data.enabled}
               onClick={() => void run('diagnose', data).catch((e) => setError(explain(e)))}
             >
-              연결 확인
+              {t('tools.checkConnection')}
             </button>
           </div>
           <CodexTool data={data} tool="skill" open={open} />
@@ -594,24 +620,24 @@ export default function AgentSettings({ demo }: { demo: boolean }) {
         <section>
           <Usage data={data} />
           <details>
-            <summary>고급 설정 · 실행 경로와 접근 키</summary>
-            <p>OMDC v{data.appVersion} · CLI 실행 파일</p>
-            <CopyValue value={data.cliPath} label="CLI 경로" />
+            <summary>{t('tools.advancedExecutableAndAccessKey')}</summary>
+            <p>{t('tools.omdcVCliExecutable', { version: data.appVersion })}</p>
+            <CopyValue value={data.cliPath} label={t('tools.cliPath')} />
             {data.skillPath && (
               <>
-                <p>Codex 스킬 설치 위치</p>
-                <CopyValue value={data.skillPath} label="설치 위치" />
+                <p>{t('tools.codexSkillInstallationPath')}</p>
+                <CopyValue value={data.skillPath} label={t('tools.installationPath')} />
               </>
             )}
             {data.mcpCommand && (
               <>
-                <p>MCP 서버 등록 명령</p>
-                <CopyValue value={data.mcpCommand} label="등록 명령" />
+                <p>{t('tools.mcpServerRegistrationCommand')}</p>
+                <CopyValue value={data.mcpCommand} label={t('tools.registrationCommand')} />
               </>
             )}
             {data.enabled && (
               <button type="button" className="outline" onClick={() => open('rotate')}>
-                접근 키 재발급
+                {t('tools.rotateAccessKey')}
               </button>
             )}
           </details>
@@ -621,7 +647,7 @@ export default function AgentSettings({ demo }: { demo: boolean }) {
               className="plain agent-disconnect"
               onClick={() => open('disconnect')}
             >
-              외부 AI 연결 해제
+              {t('tools.disconnectExternalAi')}
             </button>
           )}
         </section>

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
@@ -87,7 +88,7 @@ export function GitHubSummary({ id }: { id: string }) {
   return (
     <div>
       <div className="om-meta" role="status">
-        {d.report ?? 'GitHub · ' + (d.stages.at(-1)?.detail ?? '확인 중')}
+        {d.report ?? 'GitHub · ' + (d.stages.at(-1)?.detail ?? tr('delivery.checking'))}
       </div>
       {d.results.map(
         ({ target, commitUrl, url, run }, index) =>
@@ -98,7 +99,7 @@ export function GitHubSummary({ id }: { id: string }) {
               </span>
               {commitUrl && (
                 <GitHubLink runId={id} url={commitUrl}>
-                  커밋 확인
+                  {tr('delivery.viewCommit')}
                 </GitHubLink>
               )}
               {url && (

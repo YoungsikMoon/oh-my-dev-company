@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = realpathSync.native(fileURLToPath(new URL('../', import.meta.url)));
@@ -36,12 +37,33 @@ function directoryId(dir) {
   return [dir, stat.dev, stat.ino, stat.birthtimeNs].join('|');
 }
 
-function clean(dir, id) {
-  checkRuntime();
-  const current = directoryId(dir);
-  if (!current) return;
-  if (current !== id) throw new Error('테스트 폴더가 교체되어 삭제를 중단했습니다. ' + dir);
-  rmSync(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+async function clean(dir, id) {
+  // Chromium subprocesses may keep the profile locked after their parent
+  // exits. Retry only transient Windows errors, checking ownership each time.
+  const windows = process.platform === 'win32';
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    checkRuntime();
+    const current = directoryId(dir);
+    if (!current) return;
+    if (current !== id) throw new Error('테스트 폴더가 교체되어 삭제를 중단했습니다. ' + dir);
+    try {
+      return rmSync(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: windows ? 0 : 6,
+        retryDelay: 150,
+      });
+    } catch (error) {
+      if (
+        !windows ||
+        !['EPERM', 'EBUSY', 'ENOTEMPTY'].includes(error.code) ||
+        Date.now() >= deadline
+      )
+        throw error;
+      await delay(500);
+    }
+  }
 }
 
 function exited(pid) {
@@ -56,7 +78,7 @@ function exited(pid) {
 
 // A terminated Windows console can take down the launcher before finally runs.
 // Never infer ownership from a directory name, its age or a path in a file.
-function recoverInterrupted() {
+async function recoverInterrupted() {
   for (const entry of readdirSync(runtime, { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^qa-[a-zA-Z0-9]{6}$/.test(entry.name)) continue;
     const dir = join(runtime, entry.name);
@@ -72,7 +94,7 @@ function recoverInterrupted() {
     }
     if (!exited(record.parent) || !exited(record.child)) continue;
     try {
-      clean(dir, record.id);
+      await clean(dir, record.id);
     } catch (error) {
       console.warn('이전 테스트 폴더를 정리하지 못했습니다.', dir, error.message);
     }
@@ -123,11 +145,11 @@ async function run(dir, id) {
 
 mkdirSync(runtime, { recursive: true });
 checkRuntime();
-recoverInterrupted();
+await recoverInterrupted();
 const dir = mkdtempSync(join(runtime, 'qa-'));
 const original = directoryId(dir);
 try {
   await run(dir, original);
 } finally {
-  clean(dir, original);
+  await clean(dir, original);
 }

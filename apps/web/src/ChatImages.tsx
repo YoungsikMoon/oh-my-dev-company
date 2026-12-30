@@ -1,3 +1,4 @@
+import { t as tr, locale } from './i18n.ts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog, DialogTitle, DialogContent } from '@mui/material';
@@ -21,15 +22,15 @@ function ImageStrip({ images, remove }: { images: string[]; remove?: (index: num
           <button
             type="button"
             onClick={() => select(i)}
-            aria-label={'이미지 ' + (i + 1) + ' 크게 보기'}
+            aria-label={tr('chat.zoomImage', { index: i + 1 })}
           >
-            <img alt={'첨부 이미지 ' + (i + 1)} loading="lazy" src={url} />
+            <img alt={tr('chat.attachmentAlt', { index: i + 1 })} loading="lazy" src={url} />
           </button>
           {remove && (
             <button
               type="button"
               className="om-thumb-remove"
-              aria-label={'이미지 ' + (i + 1) + ' 삭제'}
+              aria-label={tr('chat.removeImage', { index: i + 1 })}
               onClick={() => remove(i)}
             >
               <X size={13} />
@@ -42,21 +43,21 @@ function ImageStrip({ images, remove }: { images: string[]; remove?: (index: num
           open
           onClose={() => select(undefined)}
           maxWidth="xl"
-          aria-label="첨부 이미지 미리보기"
+          aria-label={tr('chat.imagePreview')}
           onKeyDown={(e) => {
             if (e.key === 'ArrowLeft') step(-1);
             if (e.key === 'ArrowRight') step(1);
           }}
         >
           <DialogTitle className="om-image-title">
-            이미지 {current + 1} / {images.length}
+            {tr('chat.image2')} {current + 1} / {images.length}
             {images.length > 1 && (
               <>
                 <button
                   type="button"
                   className="icon"
                   onClick={() => step(-1)}
-                  aria-label="이전 이미지"
+                  aria-label={tr('chat.previousImage')}
                 >
                   <ChevronLeft size={19} />
                 </button>
@@ -64,7 +65,7 @@ function ImageStrip({ images, remove }: { images: string[]; remove?: (index: num
                   type="button"
                   className="icon"
                   onClick={() => step(1)}
-                  aria-label="다음 이미지"
+                  aria-label={tr('chat.nextImage')}
                 >
                   <ChevronRight size={19} />
                 </button>
@@ -73,7 +74,7 @@ function ImageStrip({ images, remove }: { images: string[]; remove?: (index: num
             <button
               type="button"
               className="icon"
-              aria-label="미리보기 닫기"
+              aria-label={tr('chat.closePreview')}
               onClick={() => select(undefined)}
             >
               <X size={19} />
@@ -83,7 +84,7 @@ function ImageStrip({ images, remove }: { images: string[]; remove?: (index: num
             <img
               className="om-image-large"
               src={images[current]}
-              alt={'첨부 이미지 ' + (current + 1)}
+              alt={tr('chat.attachmentAlt', { index: current + 1 })}
             />
           </DialogContent>
         </Dialog>
@@ -103,7 +104,7 @@ function FileStrip({ files, remove }: { files: ChatFile[]; remove?: (index: numb
           <div className="om-thumb om-file" key={i}>
             <button
               type="button"
-              aria-label={name + ' 미리보기'}
+              aria-label={tr('chat.previewFile', { name })}
               title={name}
               onClick={() => select(i)}
             >
@@ -112,8 +113,11 @@ function FileStrip({ files, remove }: { files: ChatFile[]; remove?: (index: numb
                 <strong dir="auto">{name}</strong>
                 <small>
                   {ext.slice(1).toUpperCase()}
-                  {chatDocumentExtensions.includes(ext) ? ' 텍스트' : ''} ·{' '}
-                  {text.length.toLocaleString('ko-KR')}자
+                  {chatDocumentExtensions.includes(ext) ? tr('chat.text') : ''} ·{' '}
+                  {tr('chat.charsCount', {
+                    count: text.length,
+                    number: text.length.toLocaleString(locale()),
+                  })}
                 </small>
               </span>
             </button>
@@ -121,7 +125,7 @@ function FileStrip({ files, remove }: { files: ChatFile[]; remove?: (index: numb
               <button
                 type="button"
                 className="om-thumb-remove"
-                aria-label={name + ' 삭제'}
+                aria-label={tr('chat.removeFile', { name })}
                 onClick={() => remove(i)}
               >
                 <X size={13} />
@@ -136,14 +140,14 @@ function FileStrip({ files, remove }: { files: ChatFile[]; remove?: (index: numb
           onClose={() => select(undefined)}
           fullWidth
           maxWidth="md"
-          aria-label="첨부 파일 미리보기"
+          aria-label={tr('chat.attachmentPreview')}
         >
           <DialogTitle className="om-image-title">
             <span dir="auto">{current.name}</span>
             <button
               type="button"
               className="icon"
-              aria-label="미리보기 닫기"
+              aria-label={tr('chat.closePreview')}
               onClick={() => select(undefined)}
             >
               <X size={19} />
@@ -151,8 +155,12 @@ function FileStrip({ files, remove }: { files: ChatFile[]; remove?: (index: numb
           </DialogTitle>
           <DialogContent>
             <p className="om-file-note">
-              텍스트 {current.text.length.toLocaleString('ko-KR')}자 · 원본 파일과 문서 속 이미지,
-              서식은 포함하지 않습니다.
+              {tr('chat.extractedText', {
+                length: tr('chat.charsCount', {
+                  count: current.text.length,
+                  number: current.text.length.toLocaleString(locale()),
+                }),
+              })}
             </p>
             <pre className="om-file-text" tabIndex={0}>
               {current.text}
@@ -223,19 +231,19 @@ export function CommentAttachments({ comment }: { comment: Comment }) {
         !images.data &&
         (images.isError ? (
           <button type="button" className="link" onClick={() => void images.refetch()}>
-            이미지 다시 불러오기
+            {tr('chat.reloadImages')}
           </button>
         ) : (
-          <span>이미지 {comment.imageCount}장</span>
+          <span>{tr('chat.imageCount', { count: comment.imageCount })}</span>
         ))}
       {!!comment.fileCount &&
         !files.data &&
         (files.isError ? (
           <button type="button" className="link" onClick={() => void files.refetch()}>
-            파일 다시 불러오기
+            {tr('chat.reloadFiles')}
           </button>
         ) : (
-          <span>파일 {comment.fileCount}개</span>
+          <span>{tr('chat.fileCount', { count: comment.fileCount })}</span>
         ))}
     </div>
   );

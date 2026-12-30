@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { type ChatAttachments, sharedAttachments } from './chatAttachments.ts';
 import type { PostDetail } from '../../../packages/contracts/index.ts';
 import type {
@@ -8,18 +9,15 @@ import type {
 
 // A local save never starts a task or recalls an earlier director request.
 export function localSaveChoice(reply: boolean, afterDirector: boolean) {
-  const kind = reply ? '답글' : '댓글';
+  const kind = reply ? tr('chat.reply') : tr('chat.comment');
   return afterDirector
     ? {
-        label: '새 작업 없이 ' + kind + '로 저장',
-        hint:
-          '이전 요청은 이미 OpenAI에 전송됐습니다. ' +
-          kind +
-          '로 저장하면 추가 전송 없이 대화 입력창의 원문을 남깁니다.',
+        label: reply ? tr('chat.saveReplyAfterDirector') : tr('chat.saveCommentAfterDirector'),
+        hint: tr('chat.saveAfterDirectorHint', { kind }),
       }
     : {
-        label: kind + '로만 남기기',
-        hint: '이번에는 AI에 보내지 않고 이 PC에 저장합니다.',
+        label: reply ? tr('chat.localReplyOnly') : tr('chat.localCommentOnly'),
+        hint: tr('chat.storeLocallyThisTimeWithoutSharingWithAi'),
       };
 }
 

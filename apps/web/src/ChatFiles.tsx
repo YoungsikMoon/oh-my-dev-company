@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import {
   createContext,
   useContext,
@@ -74,7 +75,12 @@ function FilePreview({ file, close }: { file: FileRef; close: () => void }) {
       <DialogTitle id={id}>
         <FileCode2 size={18} aria-hidden="true" />
         <span>{file.path}</span>
-        <button type="button" className="icon" onClick={close} aria-label="파일 미리보기 닫기">
+        <button
+          type="button"
+          className="icon"
+          onClick={close}
+          aria-label={tr('chat.closeFilePreview')}
+        >
           <X size={18} />
         </button>
       </DialogTitle>
@@ -82,37 +88,34 @@ function FilePreview({ file, close }: { file: FileRef; close: () => void }) {
         {error ? (
           <div role="alert" className="om-preview-info">
             {error}
-            <p>
-              프로젝트에서 읽을 수 있는 파일인지 확인하세요. 아직 반영하지 않은 수정은 ‘코드
-              변경’에서 볼 수 있습니다.
-            </p>
+            <p>{tr('chat.checkThatTheProjectAllowsThisFileSee')}</p>
           </div>
         ) : !rows ? (
           <p role="status" className="om-preview-info">
-            파일을 여는 중입니다.
+            {tr('chat.openingFile')}
           </p>
         ) : (
           <>
             <div className="om-preview-info" role="status">
-              현재 프로젝트 파일 · 읽기 전용
-              {rows.highlights.size > 1 && ' · 참고 행 ' + rows.highlights.size + '개'}
+              {tr('chat.currentProjectFileReadOnly')}
+              {rows.highlights.size > 1 && tr('chat.citedLines', { count: rows.highlights.size })}
               {file.line &&
                 (rows.moved ? (
-                  ' · 보고 당시 ' + file.line + '행이 현재 ' + rows.moved + '행으로 이동했습니다.'
+                  tr('chat.movedReference', { line: file.line, current: rows.moved })
                 ) : file.line > rows.lines.length ? (
-                  <strong>현재 파일에는 {file.line}행이 없습니다.</strong>
+                  <strong>{tr('chat.missingLine', { line: file.line })}</strong>
                 ) : rows.changed ? (
-                  <strong>보고 당시의 {file.line}행을 확인할 수 없습니다.</strong>
+                  <strong>{tr('chat.unavailableLine', { line: file.line })}</strong>
                 ) : file.hash ? (
-                  ' · ' + file.line + '행은 보고 당시와 같습니다.'
+                  tr('chat.matchingLine', { line: file.line })
                 ) : (
-                  ' · ' + file.line + '행'
+                  ' · ' + tr('chat.lineNumber', { line: file.line })
                 ))}
               {result?.unresolved && (
-                <strong>다른 참고 행 {result.unresolved}개의 위치를 확인할 수 없습니다.</strong>
+                <strong>{tr('chat.unresolvedReferences', { count: result.unresolved })}</strong>
               )}
             </div>
-            <pre tabIndex={0} aria-label="파일 내용">
+            <pre tabIndex={0} aria-label={tr('chat.fileContents')}>
               {rows.lines.map((text, index) => (
                 <span
                   key={index}
@@ -144,10 +147,10 @@ export function linkedText(text: string, scope: Scope | null, code: boolean) {
         key={i}
         className="om-file-link"
         onClick={() => scope.open({ ...piece, runId: scope.runId })}
-        title="파일 미리보기"
+        title={tr('chat.filePreview')}
       >
         {piece.path}
-        {piece.line ? ' · ' + piece.line + '행' : ''}
+        {piece.line ? ' · ' + tr('chat.lineNumber', { line: piece.line }) : ''}
       </button>
     ),
   );
@@ -157,7 +160,7 @@ export function References({ files, scope }: { files: Citation[][]; scope: Scope
   if (!files.length) return null;
   return (
     <div className="om-references">
-      <span>참고한 파일 {files.length}개</span>
+      <span>{tr('chat.citedFiles', { count: files.length })}</span>
       {files.map((group) => {
         const name = group[0].path;
         const show = (file: Citation) => scope.open({ ...file, runId: scope.runId });
@@ -167,7 +170,7 @@ export function References({ files, scope }: { files: Citation[][]; scope: Scope
               type="button"
               className="om-file-link"
               onClick={() => show(group[0])}
-              title="파일 미리보기"
+              title={tr('chat.filePreview')}
             >
               <FileCode2 size={15} aria-hidden="true" />
               {name}
@@ -177,9 +180,9 @@ export function References({ files, scope }: { files: Citation[][]; scope: Scope
                 type="button"
                 key={file.line}
                 onClick={() => show(file)}
-                aria-label={name + ' ' + file.line + '행 열기'}
+                aria-label={tr('chat.openFileLine', { name, line: file.line })}
               >
-                {file.line}행
+                {tr('chat.lineNumber', { line: file.line })}
               </button>
             ))}
           </div>

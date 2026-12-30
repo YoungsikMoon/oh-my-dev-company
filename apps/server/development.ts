@@ -1,3 +1,4 @@
+import { checkStatus } from './checkStatus.ts';
 import { BrowserReview, type BrowserPermission } from './browserReview.ts';
 import { proposeEdits, writeProposal } from './developmentEdits.ts';
 import type { Role } from '../../packages/contracts/index.ts';
@@ -184,7 +185,7 @@ export class Development {
                   JSON.stringify(this.folders) +
                   ' 내에 제공된 소스와 같은 디렉터리에 최대 4개를 만들 수 있습니다. 새 파일은 before를 빈 문자열로, after를 전체 본문으로 지정합니다. 중복·삭제·이동·설정 파일 변경은 금지합니다.'
                 : '새 파일 금지.',
-            'tests 1~6개, 한국어 name·JS 동기 불리언 expression. 원칙상 원본 1개 이상 실패, 변경 후 전부 true. 실입력·기대값 대조 예) load("sum.ts").sum([1,2])===3',
+            'tests 1~6개, 응답 언어로 name·JS 동기 불리언 expression. 원칙상 원본 1개 이상 실패, 변경 후 전부 true. 실입력·기대값 대조 예) load("sum.ts").sum([1,2])===3',
             ...(this.criteria.some((c) => /실행\s*시간/.test(c))
               ? [
                   '완료 기준이 모두 한 파일의 지정 함수 실행 시간 단축이면 그 파일만 수정하고 출력은 유지하세요. 각 함수는 측정과 다른 입력으로 load("sum.ts").sum(10) === 55 형식의 직접 비교를 제출하세요. 인수와 기대값은 JSON 리터럴입니다. 전후 모두 통과한 경우 격리 실측으로 개선을 검증합니다.',
@@ -393,6 +394,7 @@ export class Development {
       tree,
       paths,
       checks,
+      checkStatuses: checks.map(checkStatus),
       commit,
       ...(this.fileOperations && (this.added.length || this.removed.length)
         ? { fileOperations: true as const }

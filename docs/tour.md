@@ -1,8 +1,34 @@
 # 설치 전 둘러보기 · Product tour
 
-[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 v1.0.0 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip) · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip.sha256) · [릴리스 노트 · Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0)
+[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 v1.1.0 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip) · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip.sha256) · [릴리스 노트 · Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.1.0)
 
-## v1.0.0 · 처음 시작하기 · Welcome
+## v1.1.0 · 첫 실행 · First launch
+
+**omdc.exe**를 열어 **한국어** 또는 **English**를 선택하세요. 새 대표실에 들어가기 전에 언어를 먼저 고릅니다. 기존 사용자는 저장한 언어로 바로 시작합니다.
+
+Select **English** or **한국어** when you first open **omdc.exe**. Returning users keep their previous settings.
+
+[![첫 화면의 한국어와 영어 버튼 · The two language choices on first launch](images/first-run-110.jpg)](images/first-run-110.jpg)
+
+## 예시 프로젝트 · Sample workspace
+
+**예시 프로젝트 열기**에서 로그인 없이 가상의 주문 관리 업무를 둘러보세요. 실제 업무나 계정 정보는 사용하지 않았습니다.
+
+Choose **Open sample project** to explore a simulated order management task. These screenshots use synthetic data.
+
+| 한국어 | English |
+| --- | --- |
+| [![검토할 업무와 대화](images/office-ko-110.jpg)](images/office-ko-110.jpg) | [![Review a task and its conversation](images/office-en-110.jpg)](images/office-en-110.jpg) |
+| [![새 업무 의논](images/new-task-ko-110.jpg)](images/new-task-ko-110.jpg) | [![Discuss a new task](images/new-task-en-110.jpg)](images/new-task-en-110.jpg) |
+| [![직원 간 전달과 QA 검토](images/flow-ko-110.jpg)](images/flow-ko-110.jpg) | [![Handoffs and review](images/flow-en-110.jpg)](images/flow-en-110.jpg) |
+| [![AI 직원 10명의 보고 관계](images/org-ko-110.jpg)](images/org-ko-110.jpg) | [![AI team and reporting lines](images/org-en-110.jpg)](images/org-en-110.jpg) |
+| [![표시 언어와 AI 응답 언어](images/language-ko-110.jpg)](images/language-ko-110.jpg) | [![Display and response languages](images/language-en-110.jpg)](images/language-en-110.jpg) |
+
+**조직도**에서 AI 직원의 별칭과 담당 업무를 편집하세요. 기본 별칭은 실제 인물의 참여나 보증을 뜻하지 않습니다. **전역 설정 → 언어**에서 [화면과 AI 응답 언어](i18n.md#한국어-안내)를 따로 선택할 수 있습니다.
+
+Open **Team & roles** to edit the AI aliases and responsibilities. The names imply no participation or endorsement by the people named. In **Settings → Language**, choose your [display and AI response languages](i18n.md) separately.
+
+## v1.0.0 · 이전 버전 화면 · Previous version
 
 ZIP 전체를 새 폴더에 풀고 **omdc.exe**를 여세요. 기존 데이터가 없으면 시작 화면이 열립니다. **예시 프로젝트 열기**를 누르면 로그인 없이 별도 창에서 업무를 둘러볼 수 있습니다. 이미 프로젝트가 있다면 압축을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. 예시 창을 닫으면 임시 데이터가 삭제됩니다.
 

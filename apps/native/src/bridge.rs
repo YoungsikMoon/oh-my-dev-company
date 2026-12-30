@@ -67,8 +67,10 @@ pub async fn request(
             "테스트 모드에서는 Codex 연결과 실행, 원본 반영을 사용할 수 없습니다.",
         ));
     }
+    let policy = crate::locale::current();
     let data = serde_json::to_vec(
-        &json!({"op":if office.demo && demo_goal { "demo-goal" } else { op },"id":id,"key":key,"body":body,"database":office.path}),
+        &json!({"op":if office.demo && demo_goal { "demo-goal" } else { op },"id":id,"key":key,"body":body,"database":office.path,
+            "language":policy.language,"aiLanguage":policy.ai_language}),
     )?;
     if matches!(
         op,

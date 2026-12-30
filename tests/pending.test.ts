@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { execute, restorePending, storedPending, type Pending } from '../apps/web/src/api.ts';
+import { setPreferences } from '../apps/web/src/i18n.ts';
 
 function session(t: TestContext, original: Pending) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
@@ -48,8 +49,9 @@ for (const path of ['/posts', '/posts/post/follow-ups']) {
         body: { live: { version: 1, turns: 3 }, instruction: '새 지시' },
       };
       await assert.rejects(execute(live), /응답 유실/);
-      assert.deepEqual(restorePending('codex'), live);
-      assert.deepEqual(restorePending('demo'), live);
+      const saved = { ...live, language: { display: 'ko', ai: 'display' } };
+      assert.deepEqual(restorePending('codex'), saved);
+      assert.deepEqual(restorePending('demo'), saved);
       await execute(restorePending('codex')!);
       assert.equal(restorePending('codex'), null);
       const retry = restorePending('demo');
@@ -74,6 +76,31 @@ test('모의 요청 보관 중 저장에 실패해도 기존 요청의 본문과
   });
   assert.throws(() => restorePending('codex'), /저장 공간 부족/);
   assert.deepEqual(storedPending(), original);
+});
+
+test('응답 유실 후 언어를 바꿔도 재전송은 원래 업무 언어로 처리한다', async (t) => {
+  session(t, { path: '/posts', key: 'old', body: {} });
+  const headers: string[][] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const h = new Headers(init.headers);
+    headers.push([h.get('X-OMDC-Language')!, h.get('X-OMDC-AI-Language')!]);
+    if (headers.length === 1) throw Error('응답 유실');
+    return Response.json({ postId: 'example' });
+  });
+  t.after(() => {
+    setPreferences({ display: 'ko', ai: 'display' });
+  });
+  setPreferences({ display: 'en', ai: 'ko' });
+  const command = { path: '/posts', key: 'key', body: { instruction: 'test' } };
+  await assert.rejects(execute(command), /응답 유실/);
+  setPreferences({ display: 'ko', ai: 'en' });
+  await execute(storedPending()!);
+  await execute({ ...command, key: 'next' });
+  assert.deepEqual(headers, [
+    ['en', 'ko'],
+    ['en', 'ko'],
+    ['ko', 'en'],
+  ]);
 });
 
 test('실제 실행·원본 반영·댓글·설정의 미확인 요청은 환경 전환으로 해제되지 않는다', (t) => {

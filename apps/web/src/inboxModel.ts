@@ -1,7 +1,16 @@
+import { t as tr, locale } from './i18n.ts';
 import { postStatuses, type Post, type PostStatus } from '../../../packages/contracts/index.ts';
 
 export function time(s: string) {
   const d = new Date(s);
+  if (locale() === 'en-US')
+    return d.toLocaleString(locale(), {
+      ...(d.toDateString() !== new Date().toDateString()
+        ? ({ month: 'short', day: 'numeric' } as const)
+        : {}),
+      hour: 'numeric',
+      minute: '2-digit',
+    });
   const two = (n: number) => String(n).padStart(2, '0');
   return (
     (d.toDateString() === new Date().toDateString()
@@ -18,15 +27,20 @@ export function taskPreview(title: string, preview: string) {
   const text = preview
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^\[Codex (?:읽기 전용|격리 개발) · 검토 완료\]\s*/, '')
+    .replace(
+      /^\[Codex (?:(?:읽기 전용|격리 개발) · 검토 완료|(?:read-only|isolated development) · Reviewed)\]\s*/,
+      '',
+    )
     .replace(/(^| )#{1,6} /g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/^\d+차 최종 보고(?: 보완안)?(?:\s+[—·-]\s+|\s+|$)/, '');
-  const demo = '[합성 보고] 「' + title + '」';
+  const demo = text.startsWith('[Simulated report] ')
+    ? '[Simulated report] ' + title + ' · '
+    : '[합성 보고] 「' + title + '」';
   if (text.startsWith(demo)) {
     return (
-      '모의 실행 · ' +
+      tr('desk.simulation2') +
       text
         .slice(demo.length)
         .trim()
@@ -42,22 +56,54 @@ export function taskPreview(title: string, preview: string) {
 export const visibleStatuses = postStatuses.filter((status) => status !== 'done');
 
 export const labels: Record<PostStatus, string> = {
-  all: '전체 업무',
-  unread: '새 보고',
-  running: '진행 중',
-  done: '종료된 회차',
-  stopped: '중단·실패',
-  queued: '진행 대기',
-  waiting: '답변 대기',
-  review: '검토 중',
-  rework: '보완 필요',
-  approval: '승인 대기',
-  pendingReview: '검토 대기',
-  attention: '대표 확인',
-  goals: '목표 추적',
-  succeeded: '업무 완료',
-  cancelled: '중단',
-  failed: '실패',
+  get all() {
+    return tr('desk.allTasks');
+  },
+  get unread() {
+    return tr('desk.newReports');
+  },
+  get running() {
+    return tr('projects.inProgress2');
+  },
+  get done() {
+    return tr('desk.closedRuns');
+  },
+  get stopped() {
+    return tr('desk.stoppedOrFailed');
+  },
+  get queued() {
+    return tr('desk.queued');
+  },
+  get waiting() {
+    return tr('workflow.awaitingReply');
+  },
+  get review() {
+    return tr('desk.underReview');
+  },
+  get rework() {
+    return tr('desk.changesRequested');
+  },
+  get approval() {
+    return tr('chat.awaitingApproval');
+  },
+  get pendingReview() {
+    return tr('desk.awaitingReview');
+  },
+  get attention() {
+    return tr('desk.needsAttention');
+  },
+  get goals() {
+    return tr('desk.goals');
+  },
+  get succeeded() {
+    return tr('chat.completed');
+  },
+  get cancelled() {
+    return tr('chat.stop');
+  },
+  get failed() {
+    return tr('delivery.failed');
+  },
 };
 export const tabs = ['chat', 'flow', 'artifacts', 'changes', 'report'] as const;
 export type TaskTab = (typeof tabs)[number];
@@ -72,15 +118,15 @@ export function reviewState(p: Reviewable) {
 
 export function decisionTarget(p: Reviewable): { tab: TaskTab; label: string } | undefined {
   if (p.status === 'reconciling')
-    return { tab: 'flow', label: '중단된 실행의 마지막 기록을 확인하세요.' };
+    return { tab: 'flow', label: tr('desk.checkTheLastRecordOfTheInterruptedRun') };
   if (p.githubState === 'unknown')
-    return { tab: 'changes', label: '재시도 전에 원격 반영 결과를 대조하세요.' };
+    return { tab: 'changes', label: tr('desk.checkRemoteStatusBeforeRetrying') };
   if (p.githubState === 'waiting')
-    return { tab: 'changes', label: '원격 저장소와 반영할 커밋을 검토하세요.' };
+    return { tab: 'changes', label: tr('desk.reviewTheRemoteAndTargetCommit') };
   if (p.approvalPending)
-    return { tab: 'changes', label: '변경 파일과 검증 결과를 확인하고 반영 여부를 결정하세요.' };
+    return { tab: 'changes', label: tr('desk.reviewFilesAndChecksBeforeApplyingChanges') };
   if (reviewState(p) === 'pendingReview')
-    return { tab: 'report', label: '최종 보고를 읽고 완료 또는 보완을 결정하세요.' };
+    return { tab: 'report', label: tr('desk.reviewTheReportThenCompleteOrRequestChanges') };
 }
 
 export function stateLabel(
@@ -91,23 +137,23 @@ export function stateLabel(
   if (p.githubState) {
     switch (p.githubState) {
       case 'applying':
-        return '원본 반영 중';
+        return tr('desk.applyingLocally');
       case 'pushing':
-        return 'GitHub 반영 중';
+        return tr('desk.pushingToGithub');
       case 'checking':
-        return 'CI 확인 중';
+        return tr('desk.checkingCi');
       case 'unknown':
-        return '원격 결과 확인 필요';
+        return tr('desk.checkRemoteResult');
       case 'waiting':
-        return 'GitHub 승인 대기';
+        return tr('desk.awaitingGithubApproval');
       case 'failed':
-        return 'GitHub·CI 실패';
+        return tr('desk.githubOrCiFailed');
       case 'cancelled':
-        return 'GitHub·CI 중단';
+        return tr('desk.githubOrCiStopped');
       case 'succeeded':
         break;
       default:
-        return 'GitHub 상태 확인 중';
+        return tr('desk.checkingGithub');
     }
   }
   switch (p.status) {
@@ -116,11 +162,11 @@ export function stateLabel(
     case 'failed':
       return labels.failed;
     case 'reconciling':
-      return '결과 확인 필요';
+      return tr('workflow.resultsNeedReview');
     case 'cancelling':
-      return '중단 확인 중';
+      return tr('workflow.confirmingStop');
     case 'finalizing':
-      return '보고 작성';
+      return tr('desk.writingReport');
     case 'queued':
       return labels.queued;
     case 'succeeded':
@@ -128,8 +174,8 @@ export function stateLabel(
     default:
       if (p.waitingForAnswer) return labels.waiting;
       if (p.reviewing) return labels.review;
-      if (p.reworking) return '보완 중';
-      return p.status === 'running' ? labels.running : '상태 확인 중';
+      if (p.reworking) return tr('desk.revising');
+      return p.status === 'running' ? labels.running : tr('desk.checkingStatus');
   }
 }
 

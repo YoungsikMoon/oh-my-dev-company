@@ -1,19 +1,41 @@
+import { counter, t as tr } from './i18n.ts';
 import { useState, type ReactNode } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import type { Member, Role } from '../../../packages/contracts/index.ts';
 import { Editor, projectPath, type Area } from './ManagementForms';
+import { Avatar } from './Avatar';
 
 const roles: Record<Role, string> = {
-  lead: '기술이사',
-  pm: '프로젝트 관리',
-  pl: '기술 리더',
-  front: '프런트엔드',
-  dev: '백엔드',
-  design: '디자인',
-  qa: '품질 검증',
-  security: '보안',
-  ops: '인프라·운영',
-  skills: 'AI 개발환경',
+  get lead() {
+    return tr('chat.aiDirector2');
+  },
+  get pm() {
+    return tr('projects.projectManagement');
+  },
+  get pl() {
+    return tr('projects.techLead');
+  },
+  get front() {
+    return tr('projects.frontend');
+  },
+  get dev() {
+    return tr('projects.backend');
+  },
+  get design() {
+    return tr('workflow.design');
+  },
+  get qa() {
+    return tr('workflow.qa');
+  },
+  get security() {
+    return tr('projects.security');
+  },
+  get ops() {
+    return tr('projects.infrastructureOperations');
+  },
+  get skills() {
+    return tr('projects.aiDevelopmentTools');
+  },
 };
 
 // A manager must be outside the entire branch rooted at this employee.
@@ -50,8 +72,8 @@ function MemberEditor({
   const lead = member.role === 'lead';
   return (
     <Editor
-      title={'직원 수정 · ' + roles[member.role]}
-      label="저장"
+      title={tr('projects.editTeamMember') + roles[member.role]}
+      label={tr('projects.save')}
       busy={busy}
       close={close}
       stale={version !== project.version}
@@ -70,7 +92,7 @@ function MemberEditor({
     >
       <div className="mg-pair">
         <label>
-          직원명
+          {tr('projects.name')}
           <input
             required
             maxLength={40}
@@ -80,7 +102,7 @@ function MemberEditor({
           />
         </label>
         <label>
-          직책
+          {tr('projects.title')}
           <input
             required
             maxLength={40}
@@ -89,21 +111,21 @@ function MemberEditor({
           />
         </label>
         <label>
-          직속 상급자
+          {tr('projects.reportsTo')}
           <select
             disabled={lead}
             value={form.manager ?? ''}
             onChange={(e) => update({ ...form, manager: e.target.value as Role })}
           >
             {lead ? (
-              <option value="">대표</option>
+              <option value="">{tr('chat.owner')}</option>
             ) : (
               project.members
                 .filter((m) => !excluded.includes(m.role))
                 .map((m) => (
                   <option key={m.id} value={m.role}>
                     {m.name} · {m.position}
-                    {!m.active ? ' (비활성)' : ''}
+                    {!m.active ? tr('projects.inactive') : ''}
                   </option>
                 ))
             )}
@@ -116,11 +138,11 @@ function MemberEditor({
             disabled={lead}
             onChange={(e) => update({ ...form, active: e.target.checked })}
           />
-          {lead ? '기술이사 상시 활성' : '업무 배정 허용'}
+          {lead ? tr('projects.aiDirectorAlwaysActive') : tr('projects.availableForAssignment')}
         </label>
       </div>
       <label>
-        전문 분야
+        {tr('projects.specialty')}
         <textarea
           rows={2}
           maxLength={500}
@@ -129,7 +151,7 @@ function MemberEditor({
         />
       </label>
       <label>
-        업무 책임
+        {tr('projects.responsibilities')}
         <textarea
           rows={2}
           maxLength={500}
@@ -138,7 +160,7 @@ function MemberEditor({
         />
       </label>
       <label>
-        업무 지침
+        {tr('projects.instructions')}
         <textarea
           rows={3}
           maxLength={2000}
@@ -148,12 +170,12 @@ function MemberEditor({
       </label>
       <div>
         <label>
-          기존 스킬 이름 (참고용)
+          {tr('projects.legacySkillNamesReferenceOnly')}
           <textarea
             rows={2}
             aria-invalid={invalid}
             aria-describedby="mg-skills-help"
-            placeholder="이름을 줄바꿈이나 쉼표로 구분해 주세요."
+            placeholder={tr('projects.separateNamesWithCommasOrNewLines')}
             value={skillText}
             onChange={(e) => setSkillText(e.target.value)}
           />
@@ -166,16 +188,18 @@ function MemberEditor({
           target="_blank"
           rel="noopener noreferrer"
         >
-          실제 스킬·모델 설정 열기 (새 탭)
+          {tr('projects.openSkillAndModelSettingsInANew')}
         </a>
         <small id="mg-skills-help" role={invalid ? 'alert' : undefined}>
           {invalid
-            ? '이름은 80자 이내로, 스킬은 20개까지 입력해 주세요.'
-            : '스킬 ' + skills.length + ' / 20개 · 이름을 줄바꿈이나 쉼표로 구분합니다.'}
+            ? tr('projects.enterUpTo20Skills80CharactersEach')
+            : tr('projects.skills') +
+              skills.length +
+              tr('projects.value20SeparateWithCommasOrNewLines')}
         </small>
         {!!available.length && (
           <details className="mg-skills">
-            <summary>프로젝트 스킬에서 추가</summary>
+            <summary>{tr('projects.addFromProjectSkills')}</summary>
             <div>
               {available.map((skill) => (
                 <button
@@ -216,15 +240,15 @@ export default function ManageMembers(props: Area) {
                 m.name,
                 m.position,
                 roles[m.role],
-                m.active ? '활성' : '비활성',
-                '수정',
+                m.active ? tr('projects.active') : tr('projects.inactive2'),
+                tr('delivery.edit'),
               ].join(' ')}
             >
-              <span className={m.active ? 'picture ai' : 'picture'}>{Array.from(m.name)[0]}</span>
+              <Avatar name={m.name} role={m.role} size={30} />
               <span className="mg-identity">
                 <strong>{m.name}</strong>
                 <span>{m.position}</span>
-                {!m.active && <small>비활성</small>}
+                {!m.active && <small>{tr('projects.inactive2')}</small>}
               </span>
               <span className="mg-specialty">
                 {m.specialty || m.responsibility || roles[m.role]}
@@ -241,20 +265,24 @@ export default function ManageMembers(props: Area) {
   return (
     <>
       <div className="mg-line mg-toolbar">
-        <p className="mg-text">
-          {project.archived
-            ? '프로젝트 설정에서 복원한 뒤 직원을 수정할 수 있습니다.'
-            : '변경 사항은 다음 회차부터 적용됩니다. 비활성 직원은 새 업무에 배정되지 않습니다.'}
-        </p>
+        <div>
+          <p className="mg-text">{tr('projects.aiAliases')}</p>
+          <p className="mg-text">
+            {project.archived
+              ? tr('projects.restoreTheProjectInSettingsBeforeEditingMembers')
+              : tr('projects.changesApplyFromTheNextRunInactiveMembers')}
+          </p>
+        </div>
         <strong>
-          활성 {members.filter((m) => m.active).length} / {members.length}명
+          {tr('projects.active')} {members.filter((m) => m.active).length} / {members.length}
+          {counter('people')}
         </strong>
       </div>
       <div className="mg-team">
         <div className="mg-person mg-title-row" aria-hidden="true">
-          <span>조직도</span>
-          <span>전문 분야</span>
-          <span>기본 역할</span>
+          <span>{tr('projects.team')}</span>
+          <span>{tr('projects.specialty')}</span>
+          <span>{tr('projects.defaultRole')}</span>
         </div>
         {team(null)}
       </div>

@@ -1,3 +1,4 @@
+import { t as tr, locale } from './i18n.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import {
@@ -63,13 +64,13 @@ export function useMarks(name: string, notify: (msg: string) => void) {
       localStorage.setItem(key, JSON.stringify(next));
       set(next);
     } catch {
-      notify('이 기기에 설정을 저장하지 못했습니다.');
+      notify(tr('desk.couldntSaveSettingsOnThisDevice'));
     }
   }
   function toggle(id: string, value = !ids.includes(id)) {
     const previous = load().filter((item) => item !== id);
     if (value && name === 'pins' && previous.length >= 20) {
-      notify('고정한 업무가 20개입니다. 다른 고정을 해제한 뒤 다시 시도해 주세요.');
+      notify(tr('desk.youHave20PinnedTasksUnpinOneAnd'));
       return;
     }
     save(value ? [id, ...previous] : previous);
@@ -101,9 +102,11 @@ export function PinnedTasks({
   });
   if (!pins.ids.length) return null;
   return (
-    <section className="nav-pins" aria-label="고정한 업무">
+    <section className="nav-pins" aria-label={tr('desk.pinnedTasks')}>
       <div className="tree-separator" />
-      <div className="nav-caption">고정한 업무 {pins.ids.length}</div>
+      <div className="nav-caption">
+        {tr('desk.pinnedTasks')} {pins.ids.length}
+      </div>
       {pins.ids.map((id, i) => {
         const row = results[i].data;
         const path = row
@@ -121,13 +124,14 @@ export function PinnedTasks({
             >
               <Pin size={13} />
               <span>
-                {row?.title ?? (results[i].isError ? '업무를 열 수 없음' : '확인 중…')}
+                {row?.title ??
+                  (results[i].isError ? tr('desk.taskUnavailable') : tr('projects.checking'))}
                 {path && <small className="pin-path">{path}</small>}
               </span>
             </button>
             <button
               className="channel-star"
-              aria-label={(row?.title ?? '업무') + ' 고정 해제'}
+              aria-label={(row?.title ?? tr('desk.task')) + tr('desk.unpin')}
               onClick={() => pins.toggle(id, false)}
             >
               <PinOff size={13} />
@@ -217,7 +221,7 @@ export function Inbox({
   const readOnly =
     group?.archived || domain?.archived || channel?.archived || channel?.active === false;
   const intro = readOnly
-    ? '읽기 전용 공간입니다. 이전 기록을 확인할 수 있습니다.'
+    ? tr('desk.readOnlyYouCanViewPastRecordsHere')
     : channel?.description || channel?.collaboration || domain?.description || group?.description;
   const hasFilters = !!(filter !== 'all' || view.assignee || view.sort);
   const filtered = !!search || hasFilters;
@@ -227,8 +231,9 @@ export function Inbox({
   const applied = [
     filter !== 'all' && labels[filter] !== heading && labels[filter],
     view.assignee &&
-      (projects.flatMap((p) => p.members).find((m) => m.id === view.assignee)?.name || '담당자'),
-    view.sort === 'created' && '최근 생성순',
+      (projects.flatMap((p) => p.members).find((m) => m.id === view.assignee)?.name ||
+        tr('workflow.assignee2')),
+    view.sort === 'created' && tr('desk.newestFirst'),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -260,15 +265,15 @@ export function Inbox({
     });
   }
   return (
-    <section className="inbox" aria-label="업무 목록">
+    <section className="inbox" aria-label={tr('desk.taskList')}>
       <header className="inbox-head">
         <div className="inbox-title">
           {heading && <h1 title={heading}>{heading}</h1>}
           <span>{list?.total ?? '—'}</span>
           <button
             className="desk-icon"
-            aria-label="새 업무 작성"
-            title={available ? '새 업무 작성' : '연결과 활성 채널을 확인해 주세요.'}
+            aria-label={tr('desk.newTask2')}
+            title={available ? tr('desk.newTask2') : tr('desk.checkTheConnectionAndActiveChannels')}
             disabled={!available}
             onClick={compose}
           >
@@ -286,8 +291,8 @@ export function Inbox({
             <input
               type="search"
               maxLength={200}
-              placeholder="제목, 본문, 대화 검색"
-              aria-label="업무 검색"
+              placeholder={tr('desk.searchTitlesTasksAndChats')}
+              aria-label={tr('desk.searchTasks')}
               value={search}
               onCompositionStart={(e) => {
                 composing.current = true;
@@ -303,15 +308,15 @@ export function Inbox({
           <button
             ref={filtersButton}
             className="inbox-toggle"
-            aria-label="필터 및 정렬"
-            title="필터 및 정렬"
+            aria-label={tr('desk.filterSort')}
+            title={tr('desk.filterSort')}
             aria-controls="inbox-filters"
             aria-expanded={filtersOpen}
             data-active={!!applied}
             onClick={() => setFiltersOpen(!filtersOpen)}
           >
             <SlidersHorizontal size={16} />
-            필터
+            {tr('desk.filters')}
           </button>
         </div>
         {!filtersOpen && applied && (
@@ -319,8 +324,8 @@ export function Inbox({
             <span title={applied}>{applied}</span>
             <button
               className="filter-clear"
-              aria-label="필터 초기화"
-              title="필터 초기화"
+              aria-label={tr('desk.clearFilters')}
+              title={tr('desk.clearFilters')}
               onClick={clearFilters}
             >
               <X size={15} />
@@ -340,33 +345,34 @@ export function Inbox({
           }}
         >
           <label className={filter !== 'all' ? 'chosen' : ''}>
-            상태
+            {tr('desk.status')}
             <select
               value={filter}
-              aria-label="상태별 필터"
+              aria-label={tr('desk.filterByStatus')}
               onChange={(e) => update({ status: e.target.value as PostStatus })}
             >
               {visibleStatuses.map((id) => (
                 <option key={id} value={id}>
-                  {id === 'all' ? '전체 상태' : labels[id]} {list?.statusCounts?.[id] ?? ''}
+                  {id === 'all' ? tr('desk.allStatuses') : labels[id]}{' '}
+                  {list?.statusCounts?.[id] ?? ''}
                 </option>
               ))}
             </select>
           </label>
           <label className={view.assignee ? 'chosen' : ''}>
-            담당자
+            {tr('workflow.assignee2')}
             <select
-              aria-label="담당자별 필터"
+              aria-label={tr('desk.filterByAssignee')}
               value={view.assignee ?? ''}
               onChange={(e) => update({ assignee: e.target.value || undefined })}
             >
-              <option value="">전체 담당자</option>
+              <option value="">{tr('desk.allAssignees')}</option>
               {projects.map((p) => (
                 <optgroup key={p.id} label={p.name}>
                   {p.members.map((m) => (
                     <option value={m.id} key={m.id}>
                       {m.name} · {m.position}
-                      {!m.active ? ' (비활성)' : ''}
+                      {!m.active ? tr('projects.inactive') : ''}
                     </option>
                   ))}
                 </optgroup>
@@ -374,28 +380,30 @@ export function Inbox({
             </select>
           </label>
           <label className={view.sort ? 'chosen' : ''}>
-            정렬
+            {tr('desk.sort')}
             <select
-              aria-label="업무 정렬"
+              aria-label={tr('desk.sortTasks')}
               value={view.sort ?? 'updated'}
               onChange={(e) =>
                 update({ sort: e.target.value === 'created' ? 'created' : undefined })
               }
             >
               <option value="updated">
-                {filter === 'attention' ? '결과 확인 · 승인 · 검토 순' : '최근 활동순'}
+                {filter === 'attention'
+                  ? tr('desk.resultsApprovalsThenReviews')
+                  : tr('desk.recentActivity')}
               </option>
-              <option value="created">최근 생성순</option>
+              <option value="created">{tr('desk.newestFirst')}</option>
             </select>
           </label>
           {hasFilters && (
             <button
               className="filter-clear"
-              title="필터 초기화"
-              aria-label="필터 초기화"
+              title={tr('desk.clearFilters')}
+              aria-label={tr('desk.clearFilters')}
               onClick={clearFilters}
             >
-              필터 초기화
+              {tr('desk.clearFilters')}
             </button>
           )}
         </div>
@@ -417,7 +425,7 @@ export function Inbox({
         {error}
         {loading && (
           <p role="status" className="wait">
-            업무를 불러오고 있습니다.
+            {tr('desk.loadingTasks')}
           </p>
         )}
         {list && !list.items.length && (
@@ -425,26 +433,26 @@ export function Inbox({
             <Tray size={25} />
             <strong>
               {page > 1
-                ? '이 페이지에 남은 업무가 없습니다.'
+                ? tr('desk.noMoreTasksOnThisPage')
                 : filter === 'attention' && !search && !view.assignee
-                  ? '지금 대표가 확인할 업무가 없습니다.'
+                  ? tr('desk.nothingNeedsYourAttentionRightNow')
                   : filter === 'unread'
-                    ? '새 보고를 모두 확인했습니다.'
+                    ? tr('desk.allReportsRead')
                     : filter === 'pendingReview' && !search && !view.assignee
-                      ? '대표 검토를 기다리는 업무가 없습니다.'
+                      ? tr('desk.noTasksAwaitingYourReview')
                       : filter === 'succeeded' && !search && !view.assignee
-                        ? '대표가 완료한 업무가 없습니다.'
+                        ? tr('desk.youHaventCompletedAnyTasksYet')
                         : filtered
-                          ? '조건에 맞는 업무가 없습니다.'
-                          : '아직 등록한 업무가 없습니다.'}
+                          ? tr('desk.noMatchingTasks')
+                          : tr('desk.noTasksYet')}
             </strong>
             {filtered || page > 1 ? (
               <button className="link" onClick={resetList}>
-                목록 초기화
+                {tr('desk.resetList')}
               </button>
             ) : available ? (
               <button className="link" onClick={compose}>
-                첫 업무 지시하기
+                {tr('desk.createYourFirstTask')}
               </button>
             ) : null}
           </div>
@@ -456,7 +464,9 @@ export function Inbox({
           const participating =
             (view.board && view.board !== row.boardId) ||
             (view.domain && view.domain !== source?.domainId);
-          const path = (participating ? '협업 · 최초 지시 ' : '') + boardPath(owner, row.boardId);
+          const path =
+            (participating ? tr('desk.collaborationOriginalRequest') : '') +
+            boardPath(owner, row.boardId);
           const action = filter === 'attention' ? decisionTarget(row) : undefined;
           const pinned = pins.ids.includes(row.id);
           const preview = action?.label || taskPreview(row.title, row.preview || row.instruction);
@@ -479,18 +489,18 @@ export function Inbox({
                     parent?.archived ||
                     source?.archived ||
                     source?.active === false
-                      ? ' · 읽기 전용'
+                      ? tr('desk.readOnly')
                       : ''}
                   </span>
                   <time
                     dateTime={row.updatedAt}
-                    title={new Date(row.updatedAt).toLocaleString('ko-KR')}
+                    title={new Date(row.updatedAt).toLocaleString(locale())}
                   >
                     {time(row.updatedAt)}
                   </time>
                 </span>
                 <span className="job-title">
-                  {row.unread && <i role="img" aria-label="새 보고" />}
+                  {row.unread && <i role="img" aria-label={tr('desk.newReports')} />}
                   <b title={row.title}>{row.title}</b>
                 </span>
                 {preview && (
@@ -501,7 +511,10 @@ export function Inbox({
                 <span className="job-foot">
                   <Status post={row} />
                   {row.commentCount > 0 && (
-                    <span className="job-comments" aria-label={'댓글 ' + row.commentCount}>
+                    <span
+                      className="job-comments"
+                      aria-label={tr('desk.comments') + row.commentCount}
+                    >
                       <MessageCircle size={12} />
                       {row.commentCount}
                     </span>
@@ -512,8 +525,8 @@ export function Inbox({
               <button
                 className="task-pin"
                 aria-pressed={pinned}
-                title={pinned ? '업무 고정 해제' : '업무 고정'}
-                aria-label={row.title + ' 고정'}
+                title={pinned ? tr('desk.unpinTask') : tr('desk.pinTask')}
+                aria-label={row.title + tr('desk.pin')}
                 onClick={() => pins.toggle(row.id)}
               >
                 <Pin size={14} fill={pinned ? 'currentColor' : 'none'} />
@@ -526,7 +539,7 @@ export function Inbox({
         <div className="inbox-pages">
           <button
             className="desk-icon"
-            aria-label="이전 페이지"
+            aria-label={tr('desk.previousPage')}
             disabled={page === 1}
             onClick={() => update({ page: page - 1 })}
           >
@@ -535,7 +548,7 @@ export function Inbox({
           {page} / {pages}
           <button
             className="desk-icon"
-            aria-label="다음 페이지"
+            aria-label={tr('desk.nextPage')}
             disabled={page >= pages}
             onClick={() => update({ page: page + 1 })}
           >

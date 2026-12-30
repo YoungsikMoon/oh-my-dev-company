@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 type DiffLine = {
   kind: 'added' | 'removed' | 'context' | 'notice';
   before?: number;
@@ -77,7 +78,7 @@ export function parseReviewDiff(raw: string) {
         }
         if (before > oldEnd || after > newEnd) return null;
         if (lines[index] === '\\ No newline at end of file') {
-          rows.push({ kind: 'notice', text: '파일 끝에 줄바꿈이 없습니다.' });
+          rows.push({ kind: 'notice', text: tr('delivery.noNewlineAtEndOfFile') });
           index++;
         }
       }
@@ -123,7 +124,13 @@ export function splitHunk(lines: DiffLine[]) {
 }
 
 // A passed regression often includes "변경 전 실패"; only the result prefix is decisive.
-export function checkTone(message: string) {
+export function checkTone(
+  message: string,
+  status?: import('../../../packages/contracts/index.ts').CheckStatus,
+) {
+  if (status === 'failed') return 'failed';
+  if (status === 'unverified') return 'partial';
+  if (status === 'passed') return message.includes('비교 불가') ? 'partial' : 'passed';
   if (message.startsWith('실패 · ')) return 'failed';
   if (!message.startsWith('통과 · ') || message.includes('비교 불가')) return 'partial';
   return 'passed';

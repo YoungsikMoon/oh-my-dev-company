@@ -2,6 +2,8 @@
 //! The CLI never opens the OMDC database or launches a shell.
 #[path = "cli/commands.rs"]
 mod commands;
+#[path = "cli/language.rs"]
+mod language;
 #[path = "cli/mcp.rs"]
 mod mcp;
 #[cfg(windows)]
@@ -42,19 +44,28 @@ impl Error {
     fn usage() -> Self {
         Self::new(
             "invalid_arguments",
-            "명령과 옵션을 확인하세요. omdc-cli --help 또는 해당 명령 뒤에 --help를 사용하세요.",
+            language::text(
+                "명령과 옵션을 확인하세요. omdc-cli --help 또는 해당 명령 뒤에 --help를 사용하세요.",
+                "Check the command and options. Run omdc-cli --help or add --help after a command.",
+            ),
         )
     }
     fn response() -> Self {
         Self::new(
             "invalid_response",
-            "OMDC 응답을 확인할 수 없습니다. 앱과 CLI의 버전을 확인하세요.",
+            language::text(
+                "OMDC 응답을 확인할 수 없습니다. 앱과 CLI의 버전을 확인하세요.",
+                "Could not verify the OMDC response. Check the app and CLI versions.",
+            ),
         )
     }
     fn timeout() -> Self {
         Self::new(
             "timeout",
-            "대기 시간이 끝났습니다. 업무를 다시 시작하지 말고 현재 상태를 조회하세요.",
+            language::text(
+                "대기 시간이 끝났습니다. 업무를 다시 시작하지 말고 현재 상태를 조회하세요.",
+                "Wait timed out. Check the current status without restarting the task.",
+            ),
         )
     }
     fn json(&self) -> Value {
@@ -190,8 +201,12 @@ async fn watch(
             return Ok(data);
         }
         if data["items"].as_array().is_some_and(|a| !a.is_empty()) {
-            emit(data, machine)
-                .map_err(|_| Error::new("cancelled", "출력 연결이 종료되었습니다."))?;
+            emit(data, machine).map_err(|_| {
+                Error::new(
+                    "cancelled",
+                    language::text("출력 연결이 종료되었습니다.", "Output connection closed."),
+                )
+            })?;
         }
         if more && after <= cmd.args["after"].as_u64().unwrap_or(0) {
             return Err(Error::response());
@@ -237,7 +252,7 @@ async fn run(args: Vec<String>, machine: bool) -> Result<Value> {
         "app.start" => transport::start_app().await,
         _ => tokio::select! {
             result=execute(cmd,false,machine)=>result,
-            _=tokio::signal::ctrl_c()=>Err(Error::new("cancelled","클라이언트 요청만 중단했습니다. 업무 취소 여부는 앱에서 확인하세요.")),
+            _=tokio::signal::ctrl_c()=>Err(Error::new("cancelled",language::text("클라이언트 요청만 중단했습니다. 업무 취소 여부는 앱에서 확인하세요.","Only the client request stopped. Check the task status in the app."))),
         },
     }
 }

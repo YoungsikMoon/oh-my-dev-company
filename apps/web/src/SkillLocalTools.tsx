@@ -1,3 +1,4 @@
+import { t, locale } from './i18n.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { AiGlobalSettings, AiSettingsData } from '../../../packages/contracts/ai.ts';
 import { api, explain } from './api';
@@ -68,12 +69,12 @@ export function SkillLocalTools({ data, projectId, material, onMaterial, disable
   }
   return (
     <details>
-      <summary>이 PC에서 자료 가공 · JavaScript{git ? ' · Git' : ''}</summary>
+      <summary>
+        {t('tools.processLocallyJavascript')}
+        {git ? ' · Git' : ''}
+      </summary>
       <div className="sr-field">
-        <small>
-          미리보기는 이 PC에서만 처리합니다. 참고 자료에 넣은 내용은 스킬 실행을 확인한 뒤에만 AI로
-          보냅니다.
-        </small>
+        <small>{t('tools.previewsStayOnThisPcReferenceMaterial')}</small>
         {git && (
           <div className="ai-row">
             <button
@@ -82,13 +83,13 @@ export function SkillLocalTools({ data, projectId, material, onMaterial, disable
               disabled={locked}
               onClick={() => preview('git')}
             >
-              Git 변경 요약 보기
+              {t('tools.viewGitSummary')}
             </button>
-            <small>지정한 파일 중 Git이 추적하는 변경과 줄 수만 표시합니다.</small>
+            <small>{t('tools.showsOnlyTrackedChangesAndLineCounts')}</small>
           </div>
         )}
         <div className="mg-line">
-          <label htmlFor={id}>JavaScript 코드</label>
+          <label htmlFor={id}>{t('tools.javascriptCode')}</label>
           {!code && (
             <button
               type="button"
@@ -96,7 +97,7 @@ export function SkillLocalTools({ data, projectId, material, onMaterial, disable
               disabled={locked}
               onClick={() => setCode(example)}
             >
-              중복 줄 제거 예시 넣기
+              {t('tools.insertExampleToRemoveDuplicateLines')}
             </button>
           )}
         </div>
@@ -110,10 +111,7 @@ export function SkillLocalTools({ data, projectId, material, onMaterial, disable
           spellCheck={false}
           onChange={(e) => setCode(e.target.value)}
         />
-        <small>
-          material에 담긴 참고 자료를 가공하고 return으로 문자열을 돌려주세요. 이 코드는 파일과
-          인터넷에 접근할 수 없습니다.
-        </small>
+        <small>{t('tools.processTheReferenceTextInMaterialAnd')}</small>
         <div className="ai-row">
           <button
             type="button"
@@ -121,10 +119,10 @@ export function SkillLocalTools({ data, projectId, material, onMaterial, disable
             disabled={locked || !code.trim() || material.length > runLimits.material}
             onClick={() => preview('js')}
           >
-            코드 실행 후 미리보기
+            {t('tools.runCodeAndPreview')}
           </button>
         </div>
-        {busy && <small role="status">이 PC에서 처리 중입니다.</small>}
+        {busy && <small role="status">{t('tools.processingLocally')}</small>}
         {error && (
           <p className="ai-warn" role="alert">
             {error}
@@ -132,9 +130,11 @@ export function SkillLocalTools({ data, projectId, material, onMaterial, disable
         )}
         {!!result && (
           <div className="sr-review">
-            <b role="status">결과 미리보기 · {result.length.toLocaleString('ko-KR')}자</b>
+            <b role="status">
+              {t('tools.previewCharacters', { length: result.length.toLocaleString(locale()) })}
+            </b>
             <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{result}</pre>
-            {full && <small>추가하면 30,000자를 넘습니다. 기존 자료를 줄이거나 교체하세요.</small>}
+            {full && <small>{t('tools.thisWouldExceed30000CharactersShorten')}</small>}
             <div className="ai-row">
               <button
                 type="button"
@@ -142,7 +142,7 @@ export function SkillLocalTools({ data, projectId, material, onMaterial, disable
                 disabled={locked || full}
                 onClick={() => applyResult(combined)}
               >
-                참고 자료에 추가
+                {t('tools.appendToReferences')}
               </button>
               {!!material && (
                 <button
@@ -151,7 +151,7 @@ export function SkillLocalTools({ data, projectId, material, onMaterial, disable
                   disabled={locked}
                   onClick={() => applyResult(result)}
                 >
-                  기존 자료 교체
+                  {t('tools.replaceReferences')}
                 </button>
               )}
               <button
@@ -160,7 +160,7 @@ export function SkillLocalTools({ data, projectId, material, onMaterial, disable
                 disabled={locked}
                 onClick={() => setResult('')}
               >
-                결과 닫기
+                {t('tools.closePreview')}
               </button>
             </div>
           </div>

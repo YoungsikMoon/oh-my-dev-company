@@ -9,7 +9,7 @@ mod projects;
 mod queries;
 
 use axum::response::{IntoResponse, Response};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
 
@@ -17,6 +17,7 @@ use std::sync::LazyLock;
 pub struct Error {
     pub status: u16,
     pub message: String,
+    params: Option<Box<Value>>,
 }
 type Result<T> = std::result::Result<T, Error>;
 const UNKNOWN: &str = "요청 결과를 확인하지 못했습니다. 같은 요청으로 다시 확인해 주세요.";
@@ -25,6 +26,7 @@ impl Error {
         Self {
             status,
             message: message.into(),
+            params: None,
         }
     }
     fn internal() -> Self {
@@ -63,12 +65,7 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let code = axum::http::StatusCode::from_u16(self.status)
             .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
-        let message = if code.is_server_error() {
-            UNKNOWN
-        } else {
-            &self.message
-        };
-        (code, axum::Json(json!({"message":message}))).into_response()
+        (code, axum::Json(self.payload(locale::current().language))).into_response()
     }
 }
 // Match JavaScript Date.toISOString(), including all three fractional digits.
@@ -109,6 +106,7 @@ mod bridge;
 mod http;
 mod input;
 mod installation;
+mod locale;
 mod runtime;
 mod updates;
 pub use runtime::{Running, start, start_desktop};

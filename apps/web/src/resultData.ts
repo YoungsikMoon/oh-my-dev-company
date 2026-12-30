@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type {
   Comment,
   Delivery,
@@ -35,17 +36,18 @@ export function matchesRound({ run, post, project, report }: WorkScope) {
 
 export function deliveryReason(scope: WorkScope) {
   const { run, report, execution, project } = scope;
-  if (!matchesRound(scope)) return '선택한 업무와 회차가 일치하지 않습니다.';
+  if (!matchesRound(scope)) return tr('delivery.selectedTaskAndRunDontMatch');
   if (!(report?.actual ?? run.settings?.live))
-    return '모의 실행에서는 실제 파일을 변경하거나 원본에 반영하지 않습니다.';
+    return tr('delivery.simulationsNeverChangeFilesOrApplyChanges');
   if ((run.mode ?? report?.mode) !== 'development')
-    return '읽기 전용 분석에서는 변경 파일과 반영할 커밋을 만들지 않습니다.';
-  if (run.status === 'cancelled') return '중단된 회차의 작업본은 반영할 수 없습니다.';
-  if (run.status === 'failed') return '완료되지 않은 개발 결과는 반영할 수 없습니다.';
+    return tr('delivery.readOnlyAnalysisProducesNoChangesOrCommits');
+  if (run.status === 'cancelled') return tr('delivery.cannotApplyChangesFromAStoppedRun');
+  if (run.status === 'failed') return tr('delivery.incompleteDevelopmentResultsCannotBeApplied');
   if (!report || run.status !== 'succeeded')
-    return '개발과 검토를 마치고 최종 보고가 도착하면 변경을 확인할 수 있습니다.';
-  if (!project?.folder || project.archived) return '연결된 프로젝트 폴더와 보관 상태를 확인하세요.';
-  if (execution !== 'codex') return '실제 개발 결과는 Codex가 연결된 대표실에서 확인하세요.';
+    return tr('delivery.changesAppearAfterDevelopmentReviewAndTheFinal');
+  if (!project?.folder || project.archived)
+    return tr('delivery.checkTheLinkedProjectFolderAndArchiveStatus');
+  if (execution !== 'codex') return tr('delivery.openTheCodexConnectedDashboardToSeeActual');
   return '';
 }
 
@@ -129,11 +131,12 @@ export function resultData(run: Run) {
   }
   // An initial failed integration check can be superseded by a later repair.
   // Leave the earlier evidence on its node, but summarize only the latest checks.
-  const checks =
-    events.findLast((e) => e.goalStep?.checks?.length)?.goalStep?.checks ??
-    (view.nodes.some((n) => n.id === 'I' && n.role === 'system')
-      ? events.findLast((e) => e.activity?.node === 'I' && e.activity.names.length)?.activity?.names
-      : undefined);
+  const goalChecks = events.findLast((e) => e.goalStep?.checks?.length)?.goalStep?.checks;
+  const inspection =
+    !goalChecks && view.nodes.some((n) => n.id === 'I' && n.role === 'system')
+      ? events.findLast((e) => e.activity?.node === 'I' && e.activity.names.length)?.activity
+      : undefined;
+  const checks = goalChecks ?? inspection?.names;
   return {
     people: [...people.values()],
     documents,
@@ -142,12 +145,13 @@ export function resultData(run: Run) {
         task.id !== 'F' && task.id !== 'S' && ['changes_requested', 'failed'].includes(task.state),
     ),
     checks,
+    checkStatuses: inspection?.checkStatuses,
     usage: metrics.usage,
     metrics: {
       ...metrics,
       rows: metrics.rows.map((row) => {
         const task = view.nodes.find((item) => item.id === row.node);
-        return { ...row, name: task?.member?.name, title: task?.title ?? '업무 단계' };
+        return { ...row, name: task?.member?.name, title: task?.title ?? tr('delivery.taskStep') };
       }),
     },
     report: view.report,

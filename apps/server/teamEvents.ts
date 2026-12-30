@@ -1,4 +1,5 @@
 import type { Proposal } from './autoTeam.ts';
+import { runText as tr } from './responseLanguage.ts';
 import type { CallUsage, ExecutionDetail } from '../../packages/contracts/index.ts';
 import { catalogSource } from '../../packages/contracts/ai.ts';
 import { digest } from './analysisPolicy.ts';
@@ -326,6 +327,9 @@ export function finishAttempt(
     evidence,
   );
   if (result.status === 'blocked' && !(loop && (rework || stage === 'qa')))
-    reject(member.position + ' 업무 보류 · ' + result.summary.slice(0, 320), 409);
+    reject(
+      member.position + tr(' 업무 보류 · ', ' paused work · ') + result.summary.slice(0, 320),
+      409,
+    );
   return result;
 }

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useId, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
 import { ChevronDown, Files, X } from 'lucide-react';
@@ -17,7 +18,10 @@ type Props = WorkScope & {
 
 function Stats({ counts }: { counts: Pick<ReviewFile, 'added' | 'removed'> }) {
   const { added, removed } = counts;
-  const summary = '추가 ' + added + '줄, 삭제 ' + removed + '줄';
+  const summary = [
+    tr('chat.additions', { count: added }),
+    tr('chat.deletions', { count: removed }),
+  ].join(', ');
   return (
     <span className="rd-stats" role="img" aria-label={summary} title={summary}>
       <span>+{added}</span>
@@ -32,8 +36,8 @@ function Preview({ file, close }: { file: ReviewFile; close: () => void }) {
   return (
     <Dialog open fullWidth maxWidth="lg" onClose={close} aria-labelledby={label}>
       <DialogTitle id={label} className="rd-toolbar">
-        파일 변경 내용
-        <button className="icon" type="button" aria-label="미리보기 닫기" onClick={close}>
+        {tr('chat.fileChanges')}
+        <button className="icon" type="button" aria-label={tr('chat.closePreview')} onClick={close}>
           <X size={18} />
         </button>
       </DialogTitle>
@@ -82,31 +86,31 @@ function ChatChanges(props: Props & { delivery: DeliveryState }) {
 
   const details = (
     <button type="button" className="outline" onClick={() => showChanges(run.id)}>
-      변경 사항 보기
+      {tr('chat.viewChanges')}
     </button>
   );
   if (!review || !parsed)
     return (
       <div className="om-changes-note">
-        {!review ? notice : '파일별 요약을 만들 수 없습니다. 전체 변경 내용을 확인하세요.'}
+        {!review ? notice : tr('chat.fileSummaryUnavailableReviewAllChanges')}
         {details}
       </div>
     );
 
   const applied = !!(review.applied || report.appliedAt);
   const state = applied
-    ? '원본 반영 완료'
+    ? tr('chat.appliedToSource')
     : isCurrent(props) && post.approvalPending
-      ? '승인 대기'
-      : '원본 미반영';
+      ? tr('chat.awaitingApproval')
+      : tr('chat.notApplied');
   const { files } = parsed;
   const file = selected === undefined ? undefined : files[selected];
   return (
-    <section className="om-changes" aria-label={run.round + '차 변경 파일'}>
+    <section className="om-changes" aria-label={tr('chat.updatedFilesByRun', { round: run.round })}>
       <div className="om-changes-heading">
         <Files size={18} aria-hidden="true" />
         <div>
-          <strong>파일 {files.length}개 변경</strong>
+          <strong>{tr('chat.filesChanged', { count: files.length })}</strong>
           <div className="om-changes-status">
             <Stats counts={parsed} />
             <span>{state}</span>
@@ -137,7 +141,7 @@ function ChatChanges(props: Props & { delivery: DeliveryState }) {
           aria-controls={listId}
           onClick={() => setAll(!all)}
         >
-          {all ? '목록 접기' : '파일 ' + (files.length - limit) + '개 더 보기'}
+          {all ? tr('chat.collapseList') : tr('chat.showFiles', { count: files.length - limit })}
           <ChevronDown size={14} aria-hidden="true" />
         </button>
       )}

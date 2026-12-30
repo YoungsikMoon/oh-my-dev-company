@@ -22,11 +22,14 @@ fn excerpt(text: &Value, limit: usize) -> String {
 
 // Only first rounds created without a board in an untouched demo workspace
 // use the original graph. Follow-ups use the current assignment policy.
-pub(super) fn legacy(input: &Value, sample: bool) -> Result<Value> {
+pub(super) fn legacy(input: &Value, sample: bool, english: bool) -> Result<Value> {
     let mut plan: Value = serde_json::from_str(include_str!("../../../examples/order-flow.json"))?;
     plan.as_object_mut()
         .unwrap()
         .retain(|key, _| key == "events" || key == "evidence");
+    if english {
+        crate::locale::localize_defaults(&mut plan);
+    }
     if sample {
         return Ok(plan);
     }
@@ -41,22 +44,44 @@ pub(super) fn legacy(input: &Value, sample: bool) -> Result<Value> {
     } else {
         "변경안 예시"
     };
-    let titles = json!({
-        "L": "요청 범위와 완료 기준", "U": "사용자 관점 검토",
-        "D": if analysis { "분석 초안" } else { "변경안 작성" },
-        "Q": "독립 검토", "D2": if analysis { "분석 근거 보완" } else { "예외 처리 보완" },
-        "Q2": "보완안 재검토"
-    });
-    plan["evidence"] = json!({
-        "criteria-1": format!("{subject}의 검토 기준은 “{request}”입니다."),
-        "list-1": format!("「{title}」의 일반 사용 상황과 예외 상황을 구분합니다."),
-        (format!("{draft}-1")): format!("{draft_title} — {request}"),
-        (format!("{check}-1")): "기본 상황에서 기대하는 결과를 정리한 예시입니다.",
-        "qa-1": "예외 상황에서 기대하는 결과와 판단 근거를 추가해 주세요.",
-        (format!("{draft}-2")): format!("「{title}」의 예외 상황을 포함한 보완안 예시입니다."),
-        (format!("{check}-2")): "일반 상황과 예외 상황의 기대 결과를 구분한 예시입니다.",
-        "qa-2": "모의 재검토에서 두 상황을 구분했습니다. 실제 동작은 확인하지 않았습니다."
-    });
+    let titles = if english {
+        json!({
+            "L": "Scope and acceptance criteria", "U": "User review",
+            "D": if analysis { "Draft analysis" } else { "Propose changes" },
+            "Q": "Independent review", "D2": if analysis { "Add evidence" } else { "Handle edge cases" },
+            "Q2": "Review the revision"
+        })
+    } else {
+        json!({
+            "L": "요청 범위와 완료 기준", "U": "사용자 관점 검토",
+            "D": if analysis { "분석 초안" } else { "변경안 작성" },
+            "Q": "독립 검토", "D2": if analysis { "분석 근거 보완" } else { "예외 처리 보완" },
+            "Q2": "보완안 재검토"
+        })
+    };
+    plan["evidence"] = if english {
+        json!({
+            "criteria-1": format!("Review criteria for “{title}” · {request}"),
+            "list-1": format!("Separate common and edge cases for “{title}”."),
+            (format!("{draft}-1")): format!("Draft · {request}"),
+            (format!("{check}-1")): "Example of the expected result for a common case.",
+            "qa-1": "Please add the expected behavior for edge cases and explain how to check it.",
+            (format!("{draft}-2")): format!("Revised example for “{title}” including edge cases."),
+            (format!("{check}-2")): "The revised example distinguishes common and edge cases.",
+            "qa-2": "The simulated review covered both scenarios. Actual behavior remains unverified."
+        })
+    } else {
+        json!({
+            "criteria-1": format!("{subject}의 검토 기준은 “{request}”입니다."),
+            "list-1": format!("「{title}」의 일반 사용 상황과 예외 상황을 구분합니다."),
+            (format!("{draft}-1")): format!("{draft_title} — {request}"),
+            (format!("{check}-1")): "기본 상황에서 기대하는 결과를 정리한 예시입니다.",
+            "qa-1": "예외 상황에서 기대하는 결과와 판단 근거를 추가해 주세요.",
+            (format!("{draft}-2")): format!("「{title}」의 예외 상황을 포함한 보완안 예시입니다."),
+            (format!("{check}-2")): "일반 상황과 예외 상황의 기대 결과를 구분한 예시입니다.",
+            "qa-2": "모의 재검토에서 두 상황을 구분했습니다. 실제 동작은 확인하지 않았습니다."
+        })
+    };
     for event in plan["events"].as_array_mut().unwrap() {
         for node in event
             .get_mut("add")
@@ -69,7 +94,12 @@ pub(super) fn legacy(input: &Value, sample: bool) -> Result<Value> {
             }
         }
         if event["message"].is_object() {
-            event["message"]["text"] = "기본 상황 외에 예외 상황도 검토해 주세요.".into();
+            event["message"]["text"] = if english {
+                "Check both common and edge cases."
+            } else {
+                "기본 상황 외에 예외 상황도 검토해 주세요."
+            }
+            .into();
         }
         if analysis {
             for key in event
@@ -106,9 +136,11 @@ pub(super) fn legacy(input: &Value, sample: bool) -> Result<Value> {
                 "실제 코드 수정, 검사, 커밋 및 원본 반영은 수행하지 않았습니다."
             };
             report["evidence"] = json!(["list-1", format!("{check}-2"), "qa-2"]);
-            report["summary"] = format!(
+            report["summary"] = if english { format!(
+                "[Simulation] {title} · “{request}”\nThe team revised the example and reviewed edge cases. No actual analysis, changes, checks or commits were performed."
+            )} else {format!(
                 "[합성 보고] {subject} 요청 “{request}”에 대한 모의 실행입니다. 예외 상황을 보완하고 다시 검토하는 흐름을 예시로 보여 드렸습니다. {disclaimer}"
-            ).into();
+            )}.into();
         }
     }
     Ok(plan)
@@ -212,11 +244,16 @@ impl Script {
 
 pub(super) fn simulate(input: &Value, round: i64, settings: &Value) -> Result<Value> {
     let flow = settings["workflow"].as_str().unwrap_or_default();
-    let template = &templates()[flow];
+    let english = settings["responseLanguage"] == "en";
+    let say = |ko: &'static str, en: &'static str| if english { en } else { ko };
+    let mut template = templates()[flow].clone();
+    if english {
+        crate::locale::localize_defaults(&mut template);
+    }
     let name = workflows()[flow]
         .as_str()
         .ok_or_else(|| Error::new(422, "업무 유형을 확인해 주세요."))?;
-    let (author, specialist) = assign(settings, template, name)?;
+    let (author, specialist) = assign(settings, &template, name)?;
     let parallel = template["parallel"] == true;
     let recheck = flow == "development";
     let revision = if recheck { 2 } else { 1 };
@@ -228,12 +265,16 @@ pub(super) fn simulate(input: &Value, round: i64, settings: &Value) -> Result<Va
     };
     let title = excerpt(&input["title"], 60);
     let instruction = excerpt(&input["instruction"], 140);
-    let subject = format!("「{title}」 {round}차 {name}");
+    let subject = if english {
+        format!("{title} · Round {round} · {}", crate::locale::english(name))
+    } else {
+        format!("「{title}」 {round}차 {name}")
+    };
     let mut criteria = format!("{subject}\n{instruction}");
     for (field, label) in [
-        ("collaboration", "협업 방식"),
-        ("criteria", "완료 기준"),
-        ("restrictions", "제한 사항"),
+        ("collaboration", say("협업 방식", "Collaboration")),
+        ("criteria", say("완료 기준", "Acceptance criteria")),
+        ("restrictions", say("제한 사항", "Constraints")),
     ] {
         if let Some(value) = settings[field].as_str().filter(|s| !s.is_empty()) {
             criteria.push_str(&format!("\n{label} · {value}"));
@@ -247,7 +288,7 @@ pub(super) fn simulate(input: &Value, round: i64, settings: &Value) -> Result<Va
     let mut evidence = json!({
         "criteria-1": criteria,
         (format!("{draft}-1")): format!("{subject} · {result}"),
-        (format!("{check}-1")): format!("확인 기준 · {target}"),
+        (format!("{check}-1")): format!("{} · {target}",say("확인 기준","Verification criteria")),
         "qa-1": template["check"]
     });
     let mut script = Script {
@@ -255,10 +296,10 @@ pub(super) fn simulate(input: &Value, round: i64, settings: &Value) -> Result<Va
         verified_tree: (!analysis).then(|| format!("tree-{revision}")),
     };
     script.record(json!({"kind": "round.created", "add": [
-        {"id": "S", "role": "owner", "title": "업무 지시", "parents": [], "state": "passed"},
-        {"id": "F", "role": "system", "title": "최종 보고", "parents": [], "state": "waiting"}
+        {"id": "S", "role": "owner", "title": say("업무 지시","Task request"), "parents": [], "state": "passed"},
+        {"id": "F", "role": "system", "title": say("최종 보고","Final report"), "parents": [], "state": "waiting"}
     ]}));
-    let lead = node("L", "lead", &json!("업무 배정"), &["S"]);
+    let lead = node("L", "lead", &json!(say("업무 배정", "Assign work")), &["S"]);
     let first = specialist.map(|role| node("U", role, &template["specialist"]["title"], &["L"]));
     let predecessor = if !parallel && first.is_some() {
         "U"
@@ -307,13 +348,33 @@ pub(super) fn simulate(input: &Value, round: i64, settings: &Value) -> Result<Va
     );
     script.start(&review);
     if recheck {
-        let fix = node("D2", author, &json!("취소 동작 보완"), &["Q"]);
-        let retry = node("Q2", "qa", &json!("수정안 재검토"), &["D2"]);
-        evidence[format!("{draft}-2")] =
-            "중간에 취소해도 이전 상태를 유지하는 절차를 추가했습니다.".into();
-        evidence[format!("{check}-2")] =
-            "처리 도중 취소한 뒤 이전 상태와 비교하는 항목을 추가했습니다.".into();
-        evidence["qa-2"] = "수정안에 취소 절차와 상태 비교 항목이 모두 포함됐습니다.".into();
+        let fix = node(
+            "D2",
+            author,
+            &json!(say("취소 동작 보완", "Revise cancellation handling")),
+            &["Q"],
+        );
+        let retry = node(
+            "Q2",
+            "qa",
+            &json!(say("수정안 재검토", "Review the revision")),
+            &["D2"],
+        );
+        evidence[format!("{draft}-2")] = say(
+            "중간에 취소해도 이전 상태를 유지하는 절차를 추가했습니다.",
+            "Added a way to preserve the previous state when cancelling.",
+        )
+        .into();
+        evidence[format!("{check}-2")] = say(
+            "처리 도중 취소한 뒤 이전 상태와 비교하는 항목을 추가했습니다.",
+            "Added a check to compare state before and after cancellation.",
+        )
+        .into();
+        evidence["qa-2"] = say(
+            "수정안에 취소 절차와 상태 비교 항목이 모두 포함됐습니다.",
+            "The revision covers both cancellation and state comparison.",
+        )
+        .into();
         script.finish("Q", json!(["qa-1"]), &[&fix]);
         script.start(&fix);
         script.finish(
@@ -349,9 +410,11 @@ pub(super) fn simulate(input: &Value, round: i64, settings: &Value) -> Result<Va
         format!("{check}-{revision}"),
         qa
     ]);
-    report["summary"] = format!(
+    report["summary"] = if english {format!(
+        "[Simulation] {subject} · “{instruction}”\n{result} {conclusion}\nNo actual analysis, changes, checks or commits were performed."
+    )} else {format!(
         "[합성 보고] {subject} · “{instruction}”\n{result} {conclusion}\n실제 분석·수정·검증·커밋은 수행하지 않았습니다."
-    ).into();
+    )}.into();
     script.record(json!({"kind": "round.closed", "changes": {"F": "passed"}, "report": report}));
     Ok(json!({"events": script.events, "evidence": evidence}))
 }

@@ -1,5 +1,7 @@
+import { diagnoseSkill } from './skillCopy.ts';
+import { t } from './i18n.ts';
 import type { AiSettingsData, CatalogItem } from '../../../packages/contracts/ai.ts';
-import { diagnoseSkill, skillKey } from '../../../packages/contracts/skillAvailability.ts';
+import { skillKey } from '../../../packages/contracts/skillAvailability.ts';
 import { canRunSkill, skillPlan } from '../../../packages/contracts/skillRun.ts';
 import {
   catalogState,
@@ -24,22 +26,22 @@ export function employeeGuidance(policy: AiSettingsData['project'], item: Catalo
   switch (skillPlan(item).mode) {
     case 'research':
       return settings.web && extra
-        ? '업무에서 공개 자료 조사를 요청하면 한도 안에서 웹 검색을 활용할 수 있습니다.'
-        : '웹 조사 설정과 호출 여유가 있어야 검색합니다. 현재는 주어진 자료로 검토합니다.';
+        ? t('tools.publicResearchRequestsCanUseWebSearch')
+        : t('tools.searchRequiresWebResearchAndRemainingCalls');
     case 'document':
       return settings.documents
-        ? '문서 작성을 요청하면 직원 QA 통과 후 이 PC에 파일로 저장합니다.'
-        : '자동 문서 저장이 꺼져 있습니다. 직원은 본문을 작성할 수 있습니다.';
+        ? t('tools.documentRequestsAreSavedToThisPc')
+        : t('tools.automaticSavingIsOffTeamMembersCan');
     case 'media':
       return settings.media
-        ? '업무에 첨부한 장면이나 제공한 자막을 분석합니다. 원본 영상과 음성은 전송하지 않습니다.'
-        : '장면 분석이 꺼져 있습니다. 자막이나 화면 설명을 지시에 넣으세요.';
+        ? t('tools.analyzeAttachedFramesOrSuppliedCaptionsOriginal')
+        : t('tools.frameAnalysisIsOffIncludeCaptionsOr');
     case 'agents':
       return settings.review && extra
-        ? '교차 검토를 요청하면 호출 한도 안에서 한 번 더 독립적으로 검토합니다.'
-        : '추가 검토에는 교차 검토 설정과 호출 여유가 필요합니다. 기본 QA는 유지합니다.';
+        ? t('tools.crossReviewRequestsAddOneIndependentReview')
+        : t('tools.extraReviewsRequireCrossReviewAndRemaining');
     default:
-      return '직원은 제공된 자료를 검토하고 지침에 따라 초안을 만듭니다. 외부 프로그램과 서비스를 직접 조작하지 않습니다.';
+      return t('tools.teamMembersReviewTheMaterialsAndDraft');
   }
 }
 

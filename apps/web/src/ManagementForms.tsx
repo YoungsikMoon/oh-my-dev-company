@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useId, useState, type ReactNode } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { icons, type Project } from '../../../packages/contracts/index.ts';
@@ -77,22 +78,22 @@ export function Editor({
       {stale ? (
         <div className="problem" role="alert">
           {destructive
-            ? '프로젝트 상태가 변경되었습니다. 창을 닫고 보관함을 다시 확인해 주세요.'
-            : '편집 중 설정이 변경되었습니다. 작성한 내용을 복사한 뒤 창을 닫고 최신 설정을 다시 열어 주세요.'}
+            ? tr('projects.projectStatusChangedCloseThisWindowAndCheck')
+            : tr('projects.settingsChangedDuringEditingCopyYourWorkClose')}
         </div>
       ) : (
         failed && (
           <div className="problem" role="alert">
             {error ||
               (destructive
-                ? '창을 닫고 삭제 결과를 확인해 주세요.'
-                : '저장 결과를 확인해 주세요. 작성한 내용은 그대로 남아 있습니다.')}
+                ? tr('projects.closeThisWindowAndCheckTheDeletionResult')
+                : tr('projects.checkWhetherYourChangesWereSavedYourText'))}
           </div>
         )
       )}
       <DialogActions className="mg-footer">
         <button type="button" className="outline" disabled={busy} onClick={close}>
-          취소
+          {tr('tasks.cancel')}
         </button>
         <button
           className={destructive ? 'primary mg-delete' : 'primary'}
@@ -108,21 +109,41 @@ export function Editor({
 }
 
 const iconNames = {
-  folder: '폴더',
-  list: '목록',
-  code: '코드',
-  bug: '결함',
-  search: '돋보기',
-  palette: '팔레트',
-  light: '전구',
-  star: '별',
-  box: '상자',
-  book: '책',
+  get folder() {
+    return tr('projects.folder');
+  },
+  get list() {
+    return tr('projects.list');
+  },
+  get code() {
+    return tr('projects.code');
+  },
+  get bug() {
+    return tr('projects.bug');
+  },
+  get search() {
+    return tr('projects.search');
+  },
+  get palette() {
+    return tr('projects.palette');
+  },
+  get light() {
+    return tr('projects.lightBulb');
+  },
+  get star() {
+    return tr('projects.star');
+  },
+  get box() {
+    return tr('projects.box');
+  },
+  get book() {
+    return tr('projects.book');
+  },
 };
 export function IconPicker({ value, change }: { value: string; change: (icon: string) => void }) {
   return (
     <fieldset className="mg-icons">
-      <legend>아이콘</legend>
+      <legend>{tr('projects.icon')}</legend>
       <div>
         {icons.map((icon) => (
           <button
@@ -153,8 +174,8 @@ export function DeleteProjectDialog({
   const [name, setName] = useState('');
   return (
     <Editor
-      title="프로젝트를 영구 삭제할까요?"
-      label="영구 삭제"
+      title={tr('projects.deleteThisProjectPermanently')}
+      label={tr('projects.deletePermanently')}
       destructive
       width="xs"
       busy={busy}
@@ -166,12 +187,13 @@ export function DeleteProjectDialog({
       }
     >
       <p>
-        <strong className="mg-delete-name">{project.name}</strong>의 모든 채널, 업무, 댓글, 보고서,
-        실행 기록과 직원·AI 설정이 삭제됩니다. <strong>삭제 후에는 복원할 수 없습니다.</strong>
+        <strong className="mg-delete-name">{project.name}</strong>
+        {tr('projects.allChannelsTasksCommentsReportsRunHistoryTeam')}{' '}
+        <strong>{tr('projects.thisCannotBeUndone')}</strong>
       </p>
-      <p className="mg-text">PC의 원본 폴더와 파일, Git 이력은 그대로 남습니다.</p>
+      <p className="mg-text">{tr('projects.localSourceFilesFoldersAndGitHistoryWill')}</p>
       <label>
-        프로젝트 이름을 그대로 입력해 주세요.
+        {tr('projects.typeTheExactProjectName')}
         <input
           autoFocus
           required
@@ -205,11 +227,19 @@ export function ArchiveDialog({
   blockedReason?: string;
   board?: boolean;
 }) {
-  const noun = board ? '채널' : '프로젝트';
-  const action = restore ? '복원' : '보관';
+  const noun = board ? tr('projects.channel') : tr('projects.project');
+  const action = restore ? tr('projects.restore') : tr('projects.archive');
   return (
     <Editor
-      title={noun + (board ? '을 ' : '를 ') + action + '할까요?'}
+      title={tr(
+        board
+          ? restore
+            ? 'projects.restoreChannel'
+            : 'projects.archiveChannel'
+          : restore
+            ? 'projects.restoreProject'
+            : 'projects.archiveProject',
+      )}
       label={noun + ' ' + action}
       busy={busy}
       width="xs"
@@ -221,8 +251,8 @@ export function ArchiveDialog({
       <p>
         <strong>「{name}」</strong>
         {restore
-          ? '에서 다시 업무를 지시할 수 있습니다.'
-          : '의 업무와 보고는 유지되며, 복원하기 전까지 새 업무를 지시할 수 없습니다.'}
+          ? tr('projects.willAcceptNewTasksAgain')
+          : tr('projects.willKeepItsTasksAndReportsRestoreIt')}
       </p>
       {blockedReason && <p role="alert">{blockedReason}</p>}
     </Editor>

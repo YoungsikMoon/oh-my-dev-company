@@ -27,7 +27,10 @@ pub fn text(value: &Value, max: usize) -> Result<&str> {
         .filter(|s| !s.contains('\0') && s.encode_utf16().count() <= max)
         .map(|s| s.trim_matches(is_js_whitespace))
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| Error::new(422, "필수 항목 또는 글자 수를 확인해 주세요."))
+        .ok_or_else(|| {
+            Error::new(422, "필수 항목 또는 글자 수를 확인해 주세요.")
+                .with_params(json!({"max":max}))
+        })
 }
 pub fn number(value: &Value, min: i64, max: i64) -> Result<i64> {
     value
@@ -39,7 +42,9 @@ pub fn number(value: &Value, min: i64, max: i64) -> Result<i64> {
                 .and_then(|s| s.parse().ok())
         })
         .filter(|v| (min..=max).contains(v))
-        .ok_or_else(|| Error::new(422, "숫자 범위를 확인해 주세요."))
+        .ok_or_else(|| {
+            Error::new(422, "숫자 범위를 확인해 주세요.").with_params(json!({"min":min,"max":max}))
+        })
 }
 pub const MAX: i64 = 9_007_199_254_740_991;
 

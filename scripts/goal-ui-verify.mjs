@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -42,32 +42,34 @@ function timeout(promise, context) {
     }),
   ]).finally(() => clearTimeout(timer));
 }
-async function stop(child, closed) {
-  const timer = setTimeout(() => child.kill(), 6500);
+async function stop(child, closed, limit = 6500) {
+  const timer = setTimeout(() => child.kill(), limit);
   try {
     assert.equal((await closed)[0], 0, 'Expected graceful exit');
   } finally {
     clearTimeout(timer);
   }
 }
-async function demo(server) {
+async function demo(server, language, firstVisit) {
   const lines = createInterface({ input: server.stdout });
   const [url] = await timeout(once(lines, 'line'), 'Demo startup');
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/board$/);
   const { origin, port } = new URL(url);
   assert.notEqual(port, '3426');
-  const response = await fetch(origin + '/api/v1/session', {
-    headers: { origin, 'X-Office-Client': 'board' },
+  // On first launch, the first regular session seeds examples in the selected
+  // language. Check this process without opening a session on the user's behalf.
+  const response = await fetch(origin + (firstVisit ? '/health' : '/api/v1/session'), {
+    headers: { origin, 'X-Office-Client': 'board', 'X-OMDC-Language': language },
     signal: AbortSignal.timeout(10000),
   });
   const session = await response.json();
-  assert(session.demo && session.synthetic && !session.liveDevelopment);
+  assert(session.demo && !session.liveDevelopment && (firstVisit || session.synthetic));
   assert.equal(session.version, productVersion, 'Rebuild the native server before testing');
   console.log(build, session.version);
   return url;
 }
 
-export async function browserTest(url, scenario) {
+export async function browserTest(url, scenario, { firstVisit = false } = {}) {
   const browser = spawn(
     chrome,
     [
@@ -75,13 +77,15 @@ export async function browserTest(url, scenario) {
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-background-networking',
+      '--disable-crash-reporter',
+      '--disable-breakpad',
       '--disable-sync',
       '--disable-component-update',
       '--disable-extensions',
       '--disable-gpu',
       '--remote-debugging-pipe',
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-      '--user-data-dir=' + join(qa, 'chrome'),
+      '--user-data-dir=' + mkdtempSync(join(qa, 'chrome-')),
       'about:blank',
     ],
     { env, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
@@ -91,7 +95,8 @@ export async function browserTest(url, scenario) {
     errors = [];
   let counter = 0,
     buffer = '',
-    sessionId;
+    sessionId,
+    targetId;
   // Chrome frames CDP messages on the private pipe with NUL, independently of chunk boundaries.
   browser.stdio[4].setEncoding('utf8').on('data', (chunk) => {
     const messages = (buffer + chunk).split('\0');
@@ -137,11 +142,27 @@ export async function browserTest(url, scenario) {
     console.log(file);
   };
   try {
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    ({ targetId } = await send('Target.createTarget', { url: 'about:blank' }));
     ({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }));
     await send('Runtime.enable');
     await send('Network.enable');
     await send('Page.enable');
+    // Existing scenarios verify Korean text. Pin the browser language even on English Windows.
+    await send('Network.setUserAgentOverride', {
+      userAgent: (await send('Browser.getVersion')).userAgent,
+      acceptLanguage: 'ko-KR,ko',
+    });
+    if (!firstVisit) {
+      // Existing scenarios exercise a returning Korean user. Only initialize
+      // this local test origin and never overwrite a later language choice.
+      const { origin, hostname, port } = new URL(url);
+      assert.equal(hostname, '127.0.0.1');
+      assert.notEqual(port, '3426');
+      await send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `if (location.origin === ${JSON.stringify(origin)} && !localStorage.getItem('office.language.v1'))
+          localStorage.setItem('office.language.v1', '{"display":"ko","ai":"display"}');`,
+      });
+    }
     await scenario({ url, send, snap, ...controls(send) });
     assert.deepEqual(errors, [], 'Uncaught browser exceptions');
     console.log('UI passed · ' + scenario.name);
@@ -153,9 +174,17 @@ export async function browserTest(url, scenario) {
     if (inspect) await delay(25000);
     sessionId = undefined;
     try {
-      await send('Browser.close');
+      // Release the page and its SSE streams before the browser tears down
+      // the temporary profile. A separate blank tab stays open until close.
+      if (targetId) await send('Target.closeTarget', { targetId });
     } finally {
-      await stop(browser, closed);
+      try {
+        await send('Browser.close');
+      } finally {
+        // Allow a loaded Windows build host to flush a fresh Chromium profile
+        // without interrupting a normal shutdown or delaying fast runs.
+        await stop(browser, closed, process.platform === 'win32' ? 90_000 : 6500);
+      }
     }
   }
 }
@@ -620,7 +649,7 @@ async function verify({
   assert.equal((await post(createdId)).runId, created.runId);
 }
 
-export async function verifyNativeDemo(scenario) {
+export async function verifyNativeDemo(scenario, language = 'ko', { firstVisit = false } = {}) {
   const server = spawn(join(target, build, 'oh-my-dev-company' + suffix), ['--demo'], {
     env,
     cwd: root,
@@ -629,7 +658,7 @@ export async function verifyNativeDemo(scenario) {
   });
   const closed = once(server, 'close');
   try {
-    await browserTest(await demo(server), scenario);
+    await browserTest(await demo(server, language, firstVisit), scenario, { firstVisit });
   } finally {
     server.stdin.end();
     await stop(server, closed);

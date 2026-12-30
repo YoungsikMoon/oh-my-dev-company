@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type { Execution } from './execution.ts';
 
 // The server checks GitHub and compares versions. It never chooses a link for the client.
@@ -12,14 +13,14 @@ export function updateStatus(
   internet: boolean,
   { data, isFetching, isError }: { data?: Update; isFetching: boolean; isError: boolean },
 ) {
-  if (!local) return '앱과 연결하는 중입니다.';
-  if (!internet) return '오프라인입니다. 인터넷 연결 후 확인하세요.';
-  if (isFetching) return '최신 버전을 확인하고 있습니다.';
-  if (isError || data?.status === 'unavailable')
-    return '최신 버전을 확인하지 못했습니다. 잠시 후 다시 시도하세요.';
-  if (data?.status === 'available') return '새 버전 v' + data.latestVersion + ' 출시';
-  if (data?.status === 'current') return '최신 버전을 사용하고 있습니다.';
-  return '업데이트를 수동으로 확인할 수 있습니다.';
+  if (!local) return tr('desk.connectingToTheApp');
+  if (!internet) return tr('desk.offlineReconnectToCheckForUpdates');
+  if (isFetching) return tr('desk.checkingForUpdates');
+  if (isError || data?.status === 'unavailable') return tr('desk.updateCheckFailedTryAgainLater');
+  if (data?.status === 'available')
+    return tr('desk.updateV') + data.latestVersion + tr('desk.available2');
+  if (data?.status === 'current') return tr('desk.youreUpToDate');
+  return tr('desk.checkForUpdatesManually');
 }
 
 function readUpdate(result: unknown): Update {

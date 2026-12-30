@@ -1,5 +1,8 @@
 //! One set of operations, argument checks and schemas for both entry points.
-use super::{API, Command, Error, Result, VERSION};
+use super::{
+    API, Command, Error, Result, VERSION,
+    language::{description, text},
+};
 use serde_json::{Value, json};
 use std::{io::Read, time::Duration};
 
@@ -119,13 +122,17 @@ fn schema(key: &str) -> Value {
         "maxBytes" => json!({"type":"integer","minimum":256,"maximum":262144}),
         "round" | "turns" => json!({"type":"integer","minimum":1}),
         "cursor" | "after" | "sinceRevision" | "revision" => json!({"type":"integer","minimum":0}),
-        "timeout" => json!({"type":"integer","minimum":1,"maximum":86400,"description":"seconds"}),
+        "timeout" => {
+            json!({"type":"integer","minimum":1,"maximum":86400,"description":description("초 단위","seconds")})
+        }
         "dryRun" | "confirm" | "full" => json!({"type":"boolean"}),
         "fields" => {
             json!({"type":"array","items":{"type":"string","minLength":1},"minItems":1,"maxItems":48})
         }
         "requestId" => json!({"type":"string","pattern":"^[a-zA-Z0-9._:-]{8,120}$"}),
-        "draft" => json!({"type":"string","description":"requestId of a previous draft"}),
+        "draft" => {
+            json!({"type":"string","description":description("이전 초안의 requestId","requestId of a previous draft")})
+        }
         "mode" => json!({"type":"string","enum":["analysis","development"]}),
         _ => json!({"type":"string","minLength":1}),
     }
@@ -258,7 +265,10 @@ fn validate(op: String, mut args: Value) -> Result<Command> {
         if !dry && (!confirmed || !has("requestId")) {
             return Err(Error::new(
                 "invalid_arguments",
-                "실행하려면 --request-id와 --confirm이 필요합니다. 미리 확인하려면 --dry-run을 사용하세요.",
+                text(
+                    "실행하려면 --request-id와 --confirm이 필요합니다. 미리 확인하려면 --dry-run을 사용하세요.",
+                    "Use --request-id and --confirm to execute, or --dry-run to preview.",
+                ),
             ));
         }
         if dry && confirmed {
@@ -267,7 +277,10 @@ fn validate(op: String, mut args: Value) -> Result<Command> {
         if !dry && has("task") && !has("revision") {
             return Err(Error::new(
                 "invalid_arguments",
-                "task brief로 최신 상태를 확인한 뒤 --revision을 함께 지정하세요.",
+                text(
+                    "task brief로 최신 상태를 확인한 뒤 --revision을 함께 지정하세요.",
+                    "Check task brief for the current revision and supply --revision.",
+                ),
             ));
         }
     }
@@ -302,10 +315,11 @@ fn help(path: &[String]) -> Result<Value> {
         "cli":VERSION,"api":API,
         "usage":"omdc-cli <group> <action> [task] [--project NAME] [--json]",
         "commands":found.iter().map(|op|op.replace('.', " ")).collect::<Vec<_>>(),
-        "options":"--help --json --compact --no-color | --stdin (UTF-8) | --fields status,qa | --timeout <초> | --limit --cursor --max-bytes",
+        "options":format!("--help --json --compact --no-color | --stdin (UTF-8) | --fields status,qa | --timeout <{}> | --limit --cursor --max-bytes",text("초","seconds")),
         "example":"omdc-cli task brief 1 --project Demo --json",
         "schema":"omdc-cli schema task brief --json",
-        "write":"--dry-run 또는 --request-id <id> --confirm · 기존 업무는 --revision <버전> 필요 · 같은 요청은 같은 ID로 확인하세요."
+        "write":text("--dry-run 또는 --request-id <id> --confirm · 기존 업무는 --revision <버전> 필요 · 같은 요청은 같은 ID로 확인하세요.","Use --dry-run or --request-id <id> --confirm. Include --revision <version> for an existing task. Reuse the same ID to check a request."),
+        "language":text("도움말과 오류는 OMDC_LANGUAGE=ko|en, AI 답변은 OMDC_AI_LANGUAGE=display|auto|ko|en 환경 변수로 설정합니다.","Set OMDC_LANGUAGE=ko|en for help and errors. Set OMDC_AI_LANGUAGE=display|auto|ko|en for AI responses.")
     });
     if found.len() == 1 && operations().contains(&prefix) {
         data["arguments"] = properties(&keys(&prefix));
@@ -457,7 +471,10 @@ pub(super) fn parse(
         if interactive || (!writes(&op) && op != "task.goal-draft") {
             return Err(Error::new(
                 "invalid_arguments",
-                "--stdin에는 UTF-8 텍스트를 파이프로 전달하세요.",
+                text(
+                    "--stdin에는 UTF-8 텍스트를 파이프로 전달하세요.",
+                    "Pipe UTF-8 text to --stdin.",
+                ),
             ));
         }
         let mut text = String::new();
@@ -489,7 +506,10 @@ fn catalog() -> [Tool; 6] {
     [
         Tool {
             name: "omdc_status",
-            description: "Status, access and capabilities. Scope by project and select fields.",
+            description: description(
+                "연결 상태와 권한, 사용 가능 기능을 확인합니다. 프로젝트와 필드를 선택하세요.",
+                "Status, access and capabilities. Scope by project and select fields.",
+            ),
             actions: SYSTEM,
             keys: "project fields maxBytes timeout".into(),
             required: &[],
@@ -497,7 +517,10 @@ fn catalog() -> [Tool; 6] {
         },
         Tool {
             name: "omdc_workspace",
-            description: "Projects, staff, shared notes and past files (sources needs query).",
+            description: description(
+                "프로젝트, 직원, 공유 메모와 과거 파일을 조회합니다. sources에는 query가 필요합니다.",
+                "Projects, staff, shared notes and past files (sources needs query).",
+            ),
             actions: WORKSPACE,
             keys: format!("{COMMON} domain employee query"),
             required: &["action"],
@@ -505,7 +528,10 @@ fn catalog() -> [Tool; 6] {
         },
         Tool {
             name: "omdc_task_list",
-            description: "Search titles and reports with project + query.",
+            description: description(
+                "project와 query로 제목과 보고서를 검색합니다.",
+                "Search titles and reports with project + query.",
+            ),
             actions: &[],
             keys: format!("{COMMON} domain channel status query"),
             required: &[],
@@ -513,7 +539,10 @@ fn catalog() -> [Tool; 6] {
         },
         Tool {
             name: "omdc_task_read",
-            description: "Brief first. usage counts calls, impact lists files. goal-draft checks goal + 1–6 lines without saving.",
+            description: description(
+                "brief로 시작하세요. usage는 호출 수, impact는 파일 목록입니다. goal-draft는 목표와 기준 1~6줄을 저장 없이 검토합니다.",
+                "Brief first. usage counts calls, impact lists files. goal-draft checks goal + 1–6 lines without saving.",
+            ),
             actions: READ,
             keys: format!("{COMMON} {READ_ARGS} text budget"),
             required: &["task", "action"],
@@ -521,7 +550,10 @@ fn catalog() -> [Tool; 6] {
         },
         Tool {
             name: "omdc_task_wait",
-            description: "Select state fields. Task sinceRevision includes comments. Timeout never cancels work.",
+            description: description(
+                "상태 필드를 선택하세요. 업무 sinceRevision에는 댓글도 포함됩니다. 시간 초과로 업무가 취소되지는 않습니다.",
+                "Select state fields. Task sinceRevision includes comments. Timeout never cancels work.",
+            ),
             actions: &["task", "ci"],
             keys: format!("{WAIT_ARGS} sinceRevision"),
             required: &["task"],
@@ -529,7 +561,10 @@ fn catalog() -> [Tool; 6] {
         },
         Tool {
             name: "omdc_task_write",
-            description: "AI may cost. Preview or dryRun first. Require consent, confirm, stable requestId and existing task revision. No git approvals.",
+            description: description(
+                "AI 사용료가 발생할 수 있습니다. preview 또는 dryRun 후 동의, confirm, 동일 requestId와 기존 업무 revision이 필요합니다. Git 승인은 불가합니다.",
+                "AI may cost. Preview or dryRun first. Require consent, confirm, stable requestId and existing task revision. No git approvals.",
+            ),
             actions: WRITE,
             keys: WRITE_ARGS.into(),
             required: &["action", "project"],

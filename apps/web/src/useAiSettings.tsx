@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { productName } from '../../../packages/contracts/product.ts';
 import { useRef, useState } from 'react';
 import { Save, FileText } from 'lucide-react';
@@ -12,15 +13,25 @@ import { api, explain, type Pending } from './api';
 type AccountAction = 'login' | 'logout';
 type Action = 'discover' | 'connect' | 'save' | AccountAction;
 const running = {
-  discover: '도구 검색 및 스킬 사용 가능 여부 진단 중',
-  connect: 'Codex 연결 확인 중',
-  login: '브라우저에서 ChatGPT 로그인을 마쳐 주세요.',
-  logout: '대표실에서 로그아웃 중',
-  save: '저장 중',
+  get discover() {
+    return t('tools.scanningToolsAndCheckingSkillAvailability');
+  },
+  get connect() {
+    return t('tools.checkingCodexConnection');
+  },
+  get login() {
+    return t('tools.useAiSettingsFinishSigningInToChatgptInYour');
+  },
+  get logout() {
+    return t('tools.signingOutOfOmdc');
+  },
+  get save() {
+    return t('tools.saving');
+  },
 };
 
 function discoveryNotice(result: AiGlobalSettings, global: boolean) {
-  if (!global) return '프로젝트 지침과 도구를 검색하고 스킬을 진단했습니다.';
+  if (!global) return t('tools.scannedProjectInstructionsAndToolsAndChecked');
   const allowed = new Set(result.system.allow);
   const changes = result.inventory?.changes ?? [];
   const retained = changes.filter(
@@ -30,9 +41,9 @@ function discoveryNotice(result: AiGlobalSettings, global: boolean) {
     (entry) => entry.status !== 'retained' && allowed.has(entry.before.id),
   ).length;
   return [
-    'PC 검색 및 스킬 진단 완료',
-    retained && '스킬 ' + retained + '개 허용 유지',
-    pending && pending + '개 확인 필요',
+    t('tools.pcScanAndSkillChecksComplete'),
+    retained && t('tools.skillsStillAllowed', { count: retained }),
+    pending && t('tools.needReview', { count: pending }),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -75,12 +86,12 @@ export function useAiSettings<T extends AiGlobalSettings>(
     <div className="problem" role="alert">
       {explain(query.error)}
       <button type="button" className="link" onClick={() => void query.refetch()}>
-        다시 시도
+        {t('tools.retry')}
       </button>
     </div>
   ) : (
     <p role="status" className="wait">
-      저장된 AI 설정을 불러오고 있습니다.
+      {t('tools.loadingSavedAiSettings')}
     </p>
   );
   const busy = !!pending || query.isFetching;
@@ -142,26 +153,26 @@ export function useAiSettings<T extends AiGlobalSettings>(
         tool
           ? 'verify' in tool
             ? result.inventory?.items.find((item) => item.id === tool.verify)?.tools?.length
-              ? '서버를 확인했습니다. 사용할 서버와 도구를 선택하고 저장하세요.'
-              : '연결은 성공했지만 지원하는 읽기 전용 도구를 찾지 못했습니다.'
+              ? t('tools.serverVerifiedSelectTheServerAndTools')
+              : t('tools.connectedButNoSupportedReadOnlyTools')
             : 'remove' in tool
-              ? '앱에서 삭제했습니다. 원본 파일은 그대로입니다.'
+              ? t('tools.removedFromTheAppOriginalFilesAre')
               : tool.add.kind === 'skill'
-                ? '스킬을 추가했습니다. 사용 가능 여부와 필요한 도구를 확인하세요.'
+                ? t('tools.skillAddedCheckAvailabilityAndRequiredTools')
                 : tool.add.kind === 'mcp'
-                  ? '서버를 등록했습니다. HTTP 방식은 주소 확인 후 연결할 수 있습니다.'
-                  : '플러그인을 추가했습니다. 스킬과 MCP 서버에서 개별 기능을 확인하세요.'
+                  ? t('tools.serverRegisteredForHttpVerifyTheAddress')
+                  : t('tools.pluginAddedReviewIndividualFeaturesUnderSkills')
           : action === 'save'
             ? global
-              ? '전역 설정을 저장했습니다.'
-              : '프로젝트 AI 설정을 저장했습니다.'
+              ? t('tools.globalSettingsSaved')
+              : t('tools.projectAiSettingsSaved')
             : action === 'discover'
               ? discoveryNotice(result, global)
               : action === 'logout'
-                ? '이 앱에서 로그아웃했습니다.'
+                ? t('tools.signedOutOfThisApp')
                 : result.connection?.ready
-                  ? 'Codex 연결을 확인했습니다.'
-                  : '연결 확인 결과를 검토하세요.',
+                  ? t('tools.codexConnectionVerified')
+                  : t('tools.reviewTheConnectionCheckResults'),
       );
       return true;
     } catch (err) {
@@ -169,7 +180,7 @@ export function useAiSettings<T extends AiGlobalSettings>(
         void client.invalidateQueries({ queryKey: ['ai'] });
         previous.current = null;
       }
-      setError(signal?.aborted ? '로그인 요청을 취소했습니다.' : explain(err));
+      setError(signal?.aborted ? t('tools.signInRequestCanceled') : explain(err));
       return false;
     } finally {
       submitting.current = false;
@@ -177,14 +188,13 @@ export function useAiSettings<T extends AiGlobalSettings>(
     }
   }
   async function reload() {
-    if (dirty && !window.confirm('저장하지 않은 변경 사항을 버리고 최신 설정을 불러올까요?'))
-      return;
+    if (dirty && !window.confirm(t('tools.discardUnsavedChangesAndLoadTheLatest'))) return;
     const result = await query.refetch();
     if (result.error) return setError(explain(result.error));
     previous.current = null;
     setDraft(null);
     setError('');
-    setNotice('저장된 설정을 다시 불러왔습니다.');
+    setNotice(t('tools.savedSettingsReloaded'));
   }
   function footer(beforeSave?: () => string) {
     if (!data) return null;
@@ -193,10 +203,10 @@ export function useAiSettings<T extends AiGlobalSettings>(
         {(stale || error || query.error) && (
           <div className="problem" role="alert">
             {stale
-              ? '편집 중 설정이 변경되었습니다. 필요한 내용을 복사한 뒤 다시 불러오세요.'
+              ? t('tools.settingsChangedWhileEditingCopyWhatYou')
               : error || explain(query.error)}
             <button className="link" type="button" disabled={busy} onClick={() => void reload()}>
-              최신 설정 불러오기
+              {t('tools.loadLatestSettings')}
             </button>
           </div>
         )}
@@ -206,10 +216,10 @@ export function useAiSettings<T extends AiGlobalSettings>(
               ? running[pending]
               : notice ||
                 (dirty
-                  ? '저장하지 않은 변경 사항이 있습니다.'
+                  ? t('tools.youHaveUnsavedChanges')
                   : global
-                    ? '모든 프로젝트에 적용됩니다.'
-                    : '현재 프로젝트와 소속 직원에게 적용됩니다.')}
+                    ? t('tools.appliesToAllProjects')
+                    : t('tools.appliesToThisProjectAndItsTeam'))}
           </span>
           {dirty || busy ? (
             <div className="ai-row">
@@ -221,10 +231,10 @@ export function useAiSettings<T extends AiGlobalSettings>(
                   onClick={() => {
                     setDraft(null);
                     setError('');
-                    setNotice('변경 사항을 되돌렸습니다.');
+                    setNotice(t('tools.changesDiscarded'));
                   }}
                 >
-                  되돌리기
+                  {t('tools.revert')}
                 </button>
               )}
               <button
@@ -237,13 +247,14 @@ export function useAiSettings<T extends AiGlobalSettings>(
                   else void run('save');
                 }}
               >
-                <Save size={15} /> {global ? '전역 설정 저장' : '프로젝트 AI 설정 저장'}
+                <Save size={15} />{' '}
+                {global ? t('tools.saveGlobalSettings') : t('tools.saveProjectAiSettings')}
               </button>
             </div>
           ) : (
             notice && (
               <button type="button" className="link" onClick={() => setNotice('')}>
-                닫기
+                {t('tools.close')}
               </button>
             )
           )}
@@ -282,29 +293,28 @@ export function WorkRules({
   return (
     <section>
       <h2>
-        <FileText size={17} /> {global ? '공통 업무 규칙' : '프로젝트별 업무 규칙'}
+        <FileText size={17} />{' '}
+        {global ? t('tools.sharedInstructions') : t('tools.projectInstructions')}
       </h2>
       <p id={noteId} className="mg-text">
-        {global
-          ? '모든 프로젝트의 AI 직원에게 업무를 맡길 때마다 전달합니다.'
-          : '이 프로젝트의 AI 직원에게 전사 공통 규칙과 함께 전달합니다.'}{' '}
-        {productName}에만 저장하며 AGENTS.md 파일은 수정하지 않습니다.
+        {global ? t('tools.sharedWithTheAiTeamForEvery') : t('tools.sentToThisProjectSAiTeam')}
+        {t('tools.savedOnlyInAgentsMdStaysUnchanged', { product: productName })}
       </p>
       <label>
-        {global ? '공통 원칙과 보고 형식' : '이 프로젝트에서 지킬 사항'}
+        {global ? t('tools.sharedRulesAndReportFormat') : t('tools.projectSpecificRules')}
         <textarea
           aria-describedby={noteId}
           placeholder={
             global
-              ? '예) 한국어로 결론부터 보고하고, 검증한 내용과 확인하지 못한 내용을 구분하세요.'
-              : '예) 기존 코드의 작성 방식을 따르고, 변경한 기능의 테스트 결과를 보고하세요.'
+              ? t('tools.eGStartWithTheConclusionAnd')
+              : t('tools.eGFollowExistingCodeConventionsAnd')
           }
           rows={global ? 10 : 3}
           maxLength={2000}
           value={value}
           onChange={(e) => change(e.target.value)}
         />
-        <small>{value.length} / 2,000자</small>
+        <small>{t('tools.label2000Characters', { count: value.length })}</small>
       </label>
     </section>
   );

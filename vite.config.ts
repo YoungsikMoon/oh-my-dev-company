@@ -14,6 +14,10 @@ export default defineConfig({
       output: {
         // Keep shared React and query runtimes cacheable across workspace changes.
         manualChunks(id) {
+          const language = id.match(/\/src\/locales\/(ko|en)\//)?.[1];
+          if (language) return 'messages-' + language;
+          if (/\/node_modules\/(i18next|react-i18next|html-parse-stringify)\//.test(id))
+            return 'translation-runtime';
           if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-runtime';
           if (/\/node_modules\/@tanstack\/(react-query|query-core)\//.test(id))
             return 'query-runtime';

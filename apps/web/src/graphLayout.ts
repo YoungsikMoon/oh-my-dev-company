@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type { Member, PostDetail, Run } from '../../../packages/contracts/index.ts';
 import type { GitHubRun, GitHubStage } from './GitHubRun';
 
@@ -31,8 +32,8 @@ export function routeName(task: TaskView) {
 }
 
 export function taskTitle(task: TaskView) {
-  return task.reworkNumber && !task.title.startsWith('자동 보완 ')
-    ? '보완 ' + task.reworkNumber + '차 · ' + task.title
+  return task.reworkNumber && !/^(?:자동 보완 |Auto-revision )/.test(task.title)
+    ? tr('workflow.revision') + task.reworkNumber + tr('workflow.roundDivider') + task.title
     : task.title;
 }
 
@@ -82,8 +83,8 @@ export function deliveryHistory(
     id: 'source',
     kind: 'approval',
     local: true,
-    title: '원본 반영 검토',
-    detail: '격리 작업본의 변경 사항을 검토하고 대표가 승인하면 원본에 반영합니다.',
+    title: tr('workflow.reviewLocalChanges'),
+    detail: tr('workflow.reviewIsolatedChangesAndApplyThemAfterOwner'),
     time: closed.createdAt,
     status: 'waiting',
     commit: closed.report.commit ?? closed.commit,
@@ -95,8 +96,8 @@ export function deliveryHistory(
     stages.push({
       ...request,
       id: 'source-applied',
-      title: '원본 반영 완료',
-      detail: '대표 승인 후 원본에 반영했습니다.',
+      title: tr('chat.appliedToSource'),
+      detail: tr('workflow.appliedLocallyAfterOwnerApproval'),
       time: report.appliedAt,
       status: 'succeeded',
     });
@@ -197,7 +198,7 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
       stage !== step && ['running', 'reconciling', 'approval', 'waiting'].includes(state);
     tasks.set(id, {
       id,
-      title: stage.kind === 'decision' ? '이전 검토 결과' : stage.title,
+      title: stage.kind === 'decision' ? tr('workflow.previousReview') : stage.title,
       role,
       state: historical ? 'recorded' : state,
       historical,
@@ -241,8 +242,8 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
       end.history.push({ state: end.state, createdAt: step.time });
       if (end.state === 'waiting') end.waitReason = step.title + ' · ' + step.detail;
     }
-    if (end.state === 'cancelled') end.title = '중단 보고';
-    if (end.state === 'failed') end.title = '실패 보고';
+    if (end.state === 'cancelled') end.title = tr('workflow.cancelledReport');
+    if (end.state === 'failed') end.title = tr('workflow.failedReport');
     if (report?.evidence) {
       end.evidence = report.evidence;
     }
@@ -252,14 +253,16 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
     if (node.state !== 'waiting' || node.waitReason || node.delivery) continue;
     const question = node.messages.findLast((m) => m.from === node.id && m.kind === 'question');
     const other = question ? tasks.get(question.to) : undefined;
-    if (other) node.waitReason = (other.member?.name ?? other.title) + ' 답변 대기';
+    if (other)
+      node.waitReason = (other.member?.name ?? other.title) + tr('workflow.awaitingReply2');
     else if (node.id === 'F') {
       const missing = [...frontier]
         .map((id) => tasks.get(id)!)
         .filter((task) => ['running', 'waiting', 'queued'].includes(task.state));
       node.waitReason = missing.length
-        ? missing.map((task) => task.member?.name ?? task.title).join(', ') + ' 결과 대기'
-        : '보고 준비 중';
+        ? missing.map((task) => task.member?.name ?? task.title).join(', ') +
+          tr('workflow.awaitingResult2')
+        : tr('workflow.preparingReport2');
     }
   }
   const edges = nodes.flatMap((node) => {
@@ -373,7 +376,7 @@ function automaticTeam(
       own.find((t) => t.state === 'queued') ??
       own.find((t) => t.state === 'waiting') ??
       own.at(-1);
-    return { role, name: employee(role)?.name ?? '직원 정보 없음', task };
+    return { role, name: employee(role)?.name ?? tr('workflow.memberUnavailable'), task };
   });
   const count = (state: string) =>
     new Set(people.filter((t) => t.state === state).map((t) => t.role)).size;

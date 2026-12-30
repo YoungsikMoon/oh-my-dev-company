@@ -1,3 +1,4 @@
+import { counter, t as tr, locale } from './i18n.ts';
 import { useMemo } from 'react';
 import {
   ArrowRight,
@@ -60,8 +61,8 @@ type Context = { props: Props; data: ResultData; delivery: DeliveryState };
 
 function documentTitle({ id, task }: ResultData['documents'][number]) {
   // Simulated archive runs can attach both a deliverable and its checks to one task.
-  if (/^test-\d+$/.test(id)) return task.title + ' · 검사 기록';
-  if (/^basis-\d+$/.test(id)) return task.title + ' · 분석 근거';
+  if (/^test-\d+$/.test(id)) return task.title + tr('delivery.checkHistory2');
+  if (/^basis-\d+$/.test(id)) return task.title + tr('delivery.analysisEvidence');
   return task.title;
 }
 
@@ -71,10 +72,12 @@ function RecordedFiles({ props, delivery }: Context) {
   return (
     <section className="wr-section">
       <div className="rd-toolbar">
-        <h3>변경 파일 {parsed && parsed.files.length + '개'}</h3>
+        <h3>
+          {tr('delivery.changedFiles')} {parsed && parsed.files.length + counter('items')}
+        </h3>
         {parsed && <LineStats counts={parsed} />}
         <button type="button" className="link" onClick={() => props.navigate('changes')}>
-          코드 변경 보기 <ArrowRight size={14} />
+          {tr('delivery.viewCodeChanges')} <ArrowRight size={14} />
         </button>
       </div>
       {parsed ? (
@@ -88,7 +91,7 @@ function RecordedFiles({ props, delivery }: Context) {
           ))}
         </ul>
       ) : (
-        <p>파일 목록을 분리할 수 없습니다. 코드 변경 탭에서 전체 원문을 확인하세요.</p>
+        <p>{tr('delivery.couldntSeparateFilesOpenCodeChangesForThe')}</p>
       )}
     </section>
   );
@@ -99,9 +102,12 @@ function Checks({ data, delivery }: Context) {
   if (!checks) return null;
   return (
     <>
-      <ReviewChecks checks={checks} />
+      <ReviewChecks
+        checks={checks}
+        statuses={delivery.review?.checkStatuses ?? data.checkStatuses}
+      />
       {!delivery.review && checks.length === 16 && (
-        <small>업무 흐름에 기록된 검사 내역은 최대 16건입니다.</small>
+        <small>{tr('delivery.upTo16ChecksAreRecordedInThe')}</small>
       )}
     </>
   );
@@ -114,20 +120,20 @@ function Results({ props, data, delivery }: Context) {
   return (
     <>
       <div className="rd-toolbar">
-        <h2>결과물</h2>
+        <h2>{tr('tasks.artifacts')}</h2>
         <span className="wr-secondary">
-          {run.round}차 · {actual ? '제출 기록' : '모의 기록'}
+          {run.round}
+          {tr('chat.roundSeparator')}{' '}
+          {actual ? tr('delivery.submissions') : tr('delivery.simulation')}
         </span>
         {report && (
           <button type="button" className="link" onClick={() => navigate('report')}>
-            최종 보고 <ArrowRight size={14} />
+            {tr('chat.finalReport')} <ArrowRight size={14} />
           </button>
         )}
       </div>
       {!actual && (
-        <p className="rd-note">
-          모의 실행에서 만든 예시입니다. 실제 프로젝트의 파일이나 테스트 결과가 아닙니다.
-        </p>
+        <p className="rd-note">{tr('delivery.exampleFromASimulationNoRealProjectFiles')}</p>
       )}
       {props.visible &&
         props.execution === 'codex' &&
@@ -140,7 +146,10 @@ function Results({ props, data, delivery }: Context) {
       <RecordedFiles {...context} />
       {data.documents.length > 0 && (
         <section className="wr-section">
-          <h3>직원 제출 자료 {data.documents.length}건</h3>
+          <h3>
+            {tr('delivery.teamSubmissions')} {data.documents.length}
+            {counter('entries')}
+          </h3>
           {data.documents.map((doc) => {
             const { id, task, text } = doc;
             const Icon =
@@ -158,11 +167,12 @@ function Results({ props, data, delivery }: Context) {
                   <span>
                     <strong>{documentTitle(doc)}</strong>
                     <span className="wr-secondary">
-                      {task.member?.name ?? '담당자 정보 없음'} · {task.member?.position ?? id}
+                      {task.member?.name ?? tr('delivery.noAssigneeDetails')} ·{' '}
+                      {task.member?.position ?? id}
                     </span>
                   </span>
                   {task.state === 'changes_requested' && (
-                    <span className="wr-issue">보완 요청</span>
+                    <span className="wr-issue">{tr('chat.revisionRequest')}</span>
                   )}
                   <ChevronRight size={16} />
                 </summary>
@@ -176,11 +186,11 @@ function Results({ props, data, delivery }: Context) {
       {!data.documents.length && !data.checks && !delivery.review && (
         <div className="wr-empty">
           <Folders size={28} />
-          <h3>제출된 자료가 없습니다</h3>
+          <h3>{tr('delivery.noSubmissionsYet')}</h3>
           <p>
             {report
-              ? '이번 회차의 내용은 최종 보고에서 확인하세요.'
-              : '직원이 자료를 제출하면 이곳에서 확인할 수 있습니다.'}
+              ? tr('delivery.seeTheFinalReportForThisRun')
+              : tr('delivery.teamSubmissionsWillAppearHere')}
           </p>
         </div>
       )}
@@ -204,23 +214,23 @@ function Attention({ props, data, delivery }: Context) {
     !report.appliedAt &&
     !delivery.review?.applied;
   const next = previous
-    ? '최신 회차의 보고를 확인하세요.'
+    ? tr('delivery.checkTheLatestReport')
     : remoteFailed
-      ? 'GitHub 반영 기록을 열고 실패한 대상과 검사를 확인하세요.'
+      ? tr('delivery.openGithubDeliveryToReviewFailedTargetsAnd')
       : github && github !== 'succeeded'
-        ? '원격 확인을 기다리고 있습니다.'
+        ? tr('delivery.waitingForRemoteConfirmation')
         : incomplete
-          ? '종료 사유와 남은 작업을 확인한 뒤 보완할 내용을 알려 주세요.'
+          ? tr('delivery.reviewTheStopReasonAndRemainingWorkThen')
           : pending
-            ? '검사 결과와 파일별 차이를 검토한 뒤 원본 반영 여부를 결정하세요.'
+            ? tr('delivery.reviewChecksAndFileDiffsBeforeApplyingChanges')
             : props.post.completedAt
-              ? '대표가 업무를 완료했습니다. 필요한 경우 완료를 취소하거나 새 지시를 남기세요.'
-              : '결과를 검토한 뒤 업무를 완료하거나 보완을 요청하세요.';
+              ? tr('delivery.theOwnerCompletedThisTaskReopenOrAdd')
+              : tr('delivery.reviewTheResultsThenCompleteTheTaskOr');
   return (
     <section className="wr-section">
-      <h3>검토할 사항</h3>
+      <h3>{tr('delivery.reviewItems')}</h3>
       <dl className="wr-recap">
-        <dt>발견된 문제</dt>
+        <dt>{tr('delivery.issuesFound')}</dt>
         <dd>
           {data.issues.length
             ? data.issues.map((task) => {
@@ -228,40 +238,40 @@ function Attention({ props, data, delivery }: Context) {
                 return (
                   <details key={task.id}>
                     <summary>
-                      {task.title} · {task.state === 'failed' ? '실패' : '보완 요청'}
+                      {task.title} ·{' '}
+                      {task.state === 'failed' ? tr('delivery.failed') : tr('chat.revisionRequest')}
                     </summary>
                     {docs.length
                       ? docs.map((doc) => <Markdown key={doc.id} text={doc.text} />)
-                      : '검증 결과와 종료 사유를 확인하세요.'}
+                      : tr('delivery.checkResultsAndTheStopReason')}
                   </details>
                 );
               })
             : remoteFailed
-              ? '원격 반영 또는 CI를 완료하지 못했습니다.'
+              ? tr('delivery.githubDeliveryOrCiIsIncomplete')
               : run.status === 'failed'
-                ? '업무 실패 · 위 보고에서 종료 사유를 확인하세요.'
-                : '별도 실패 또는 보완 요청 기록 없음'}
+                ? tr('delivery.taskFailedSeeTheReportAboveForDetails')
+                : tr('delivery.noSeparateFailuresOrRevisionRequests')}
         </dd>
-        <dt>미해결 사항</dt>
+        <dt>{tr('delivery.unresolvedItems')}</dt>
         <dd>
           {remoteFailed
-            ? '대표 확인 필요 · 아래 GitHub 기록 참고'
+            ? tr('delivery.ownerReviewNeededSeeGithubHistoryBelow')
             : incomplete
-              ? '이번 회차가 완료되지 않았습니다. 위 보고의 종료 사유를 확인하세요.'
-              : '별도 집계 없음 · 검토 기록과 보고 내용을 확인하세요.'}
+              ? tr('delivery.thisRunDidNotFinishSeeTheStop')
+              : tr('delivery.noSeparateSummaryCheckReviewsAndReports')}
         </dd>
-        <dt>주의사항</dt>
+        <dt>{tr('delivery.important')}</dt>
         <dd>
           {run.settings?.restrictions && <p>{run.settings.restrictions}</p>}
           {delivery.notice}
           {!previous && pending && (
             <p className="wr-issue">
-              보완 요청이나 추가 지시를 전송하면 이번 회차의 미반영 변경을 더 이상 승인할 수
-              없습니다.
+              {tr('delivery.requestingChangesOrSendingNewInstructionsPreventsApproval')}
             </p>
           )}
         </dd>
-        <dt>다음 단계</dt>
+        <dt>{tr('delivery.nextSteps')}</dt>
         <dd>{next}</dd>
       </dl>
     </section>
@@ -269,10 +279,14 @@ function Attention({ props, data, delivery }: Context) {
 }
 
 function Duration({ elapsed }: { elapsed?: number }) {
-  if (elapsed === undefined) return '미확인';
+  if (elapsed === undefined) return tr('workflow.unknown');
   const seconds = Math.floor(elapsed / 1000);
-  if (!seconds) return '1초 미만';
-  return (seconds >= 60 ? Math.floor(seconds / 60) + '분 ' : '') + (seconds % 60) + '초';
+  if (!seconds) return tr('delivery.under1Second');
+  return (
+    (seconds >= 60 ? Math.floor(seconds / 60) + tr('delivery.min2') : '') +
+    (seconds % 60) +
+    tr('workflow.s')
+  );
 }
 
 function DecisionBar({ props, delivery }: Context) {
@@ -285,7 +299,7 @@ function DecisionBar({ props, delivery }: Context) {
   const recorded = domain?.memories.some((m) => m.runId === props.run.id);
   return (
     <footer className="wr-footer">
-      {!current && <p>이전 회차입니다. 보완 요청과 추가 지시는 최신 보고에서 작성하세요.</p>}
+      {!current && <p>{tr('delivery.pastRunOpenTheLatestReportToRequest')}</p>}
       <div className="rd-actions">
         {delivery.approvalButton()}
         {onComplete && (
@@ -296,7 +310,7 @@ function DecisionBar({ props, delivery }: Context) {
             onClick={onComplete}
           >
             <CheckCheck size={15} />
-            {completedAt ? '완료 취소' : '업무 완료'}
+            {completedAt ? tr('chat.reopen') : tr('chat.markComplete')}
           </button>
         )}
         {current && report && (
@@ -308,7 +322,7 @@ function DecisionBar({ props, delivery }: Context) {
               onClick={() => follow(report, 'revise')}
             >
               <RotateCcw size={15} />
-              보완 요청
+              {tr('chat.revisionRequest')}
             </button>
             <button
               type="button"
@@ -317,7 +331,7 @@ function DecisionBar({ props, delivery }: Context) {
               onClick={() => follow(report, 'follow')}
             >
               <MessageSquarePlus size={15} />
-              추가 지시
+              {tr('chat.additionalInstructions')}
             </button>
           </>
         )}
@@ -325,28 +339,28 @@ function DecisionBar({ props, delivery }: Context) {
           <button
             type="button"
             className="link"
-            title={domain.name + ' 도메인에 저장할 내용을 먼저 검토합니다.'}
+            title={domain.name + tr('delivery.reviewWhatToSaveInThisDomainFirst')}
             disabled={disabled}
             onClick={() => props.openEditor?.('memory:' + domain.id + ':' + props.post.id)}
           >
             <BookPlus size={15} />
-            {recorded ? '도메인 지식 검토' : '도메인 지식에 추가'}
+            {recorded ? tr('delivery.reviewDomainKnowledge') : tr('delivery.addToDomainKnowledge')}
           </button>
         )}
         <button type="button" className="link" onClick={() => navigate('artifacts')}>
           <Folders size={15} />
-          결과물 확인
+          {tr('delivery.viewArtifacts')}
         </button>
       </div>
       {current && props.run.status === 'succeeded' && (
         <small>
           {props.post.githubState && props.post.githubState !== 'succeeded'
-            ? 'GitHub 반영과 CI가 성공한 후 업무를 완료할 수 있습니다.'
+            ? tr('delivery.completeTheTaskAfterGithubDeliveryAndCi')
             : props.post.approvalPending
-              ? '개발 결과를 원본에 반영한 후 업무를 완료할 수 있습니다.'
+              ? tr('delivery.applyChangesToTheSourceBeforeCompletingThis')
               : completedAt
-                ? '대표가 업무를 완료했습니다 · ' + new Date(completedAt).toLocaleString('ko-KR')
-                : '최종 보고를 읽어도 업무는 검토 대기로 남습니다.'}
+                ? tr('delivery.completedByOwner') + new Date(completedAt).toLocaleString(locale())
+                : tr('delivery.readingThisReportLeavesTheTaskAwaitingReview')}
         </small>
       )}
     </footer>
@@ -364,10 +378,10 @@ function FinalReport({
     return (
       <div className="wr-empty">
         <ClipboardList size={28} />
-        <h2>최종 보고를 기다리고 있습니다</h2>
-        <p>회차가 종료되면 팀의 작업 내역과 검토 결과를 확인할 수 있습니다.</p>
+        <h2>{tr('delivery.waitingForTheFinalReport')}</h2>
+        <p>{tr('delivery.teamActivityAndReviewResultsWillAppearAfter')}</p>
         <button type="button" className="link" onClick={() => navigate('artifacts')}>
-          결과물 확인 <ArrowRight size={15} />
+          {tr('delivery.viewArtifacts')} <ArrowRight size={15} />
         </button>
       </div>
     );
@@ -389,9 +403,12 @@ function FinalReport({
   return (
     <>
       <div className="rd-toolbar">
-        <h2>{run.round}차 최종 보고</h2>
+        <h2>
+          {run.round}
+          {tr('delivery.finalReport')}
+        </h2>
         {data.report?.source === 'team_records' && (
-          <span className="wr-secondary">팀 기록에서 자동 작성</span>
+          <span className="wr-secondary">{tr('delivery.generatedFromTeamHistory')}</span>
         )}
         <Seen comment={report} visible={visible} />
       </div>
@@ -404,7 +421,7 @@ function FinalReport({
           </>
         )}
         <time dateTime={report.createdAt}>
-          {new Date(report.createdAt).toLocaleString('ko-KR', {
+          {new Date(report.createdAt).toLocaleString(locale(), {
             month: 'short',
             day: 'numeric',
             hour: '2-digit',
@@ -422,16 +439,22 @@ function FinalReport({
         verify={isCurrent(props) ? (seed) => props.follow(report, 'follow', seed) : undefined}
       />
       <details className="report-records">
-        <summary>업무 지시와 검증 기록{report.actual ? ' · 사용량' : ''}</summary>
+        <summary>
+          {tr('delivery.instructionsAndVerification')}
+          {report.actual ? tr('delivery.usage') : ''}
+        </summary>
         <GoalReport run={run} />
         <dl className="wr-recap">
-          <dt>최초 업무 지시</dt>
+          <dt>{tr('delivery.originalRequest')}</dt>
           <dd>
             <Markdown text={post.instruction} />
           </dd>
           {run.round > 1 && (
             <>
-              <dt>{run.round}차 추가 지시</dt>
+              <dt>
+                {run.round}
+                {tr('delivery.additionalInstructions')}
+              </dt>
               <dd>
                 <Markdown text={run.instruction} />
               </dd>
@@ -440,17 +463,17 @@ function FinalReport({
           {run.settings?.criteria &&
             run.settings.criteria !== run.settings.goal?.criteria?.join('\n') && (
               <>
-                <dt>완료 기준</dt>
+                <dt>{tr('chat.acceptanceCriteria')}</dt>
                 <dd>{run.settings.criteria}</dd>
               </>
             )}
           {routes.length > 0 && (
             <>
-              <dt>참여 채널</dt>
+              <dt>{tr('delivery.channelsInvolved')}</dt>
               <dd>{routes.join(' · ')}</dd>
             </>
           )}
-          <dt>참여 직원</dt>
+          <dt>{tr('delivery.teamMembers')}</dt>
           <dd className="wr-staff">
             {data.people.length
               ? data.people.map((m) => (
@@ -460,32 +483,33 @@ function FinalReport({
                     <span className="wr-secondary">{m.position}</span>
                   </span>
                 ))
-              : '참여 기록 없음'}
+              : tr('delivery.noParticipationRecorded')}
           </dd>
-          <dt>실행 시간</dt>
+          <dt>{tr('delivery.duration')}</dt>
           <dd>
             <Duration elapsed={usage.elapsed} />{' '}
             {usage.elapsed !== undefined && (
-              <span className="wr-secondary">이번 회차의 로컬 실행부터 보고까지</span>
+              <span className="wr-secondary">{tr('delivery.localStartToReport')}</span>
             )}
             {elapsed >= 0 && (
               <p>
-                최초 지시부터 원격 결과까지 <Duration elapsed={elapsed} /> · 승인 대기 포함
+                {tr('delivery.firstRequestToRemoteResult')} <Duration elapsed={elapsed} />{' '}
+                {tr('delivery.includesApprovalWait')}
               </p>
             )}
           </dd>
-          <dt>사용량</dt>
+          <dt>{tr('delivery.usage2')}</dt>
           <dd>
             {report.actual ? (
               <UsageReport metrics={data.metrics} />
             ) : (
-              '모의 실행 · 실제 사용량 없음'
+              tr('delivery.simulationNoActualUsage')
             )}
           </dd>
         </dl>
         {!!work.length && (
           <section className="wr-section">
-            <h3>주요 작업</h3>
+            <h3>{tr('delivery.mainSteps')}</h3>
             <ul className="wr-work">
               {work.map((doc) => (
                 <li key={doc.id}>
@@ -498,7 +522,7 @@ function FinalReport({
         )}
         <RecordedFiles {...context} />
         <section className="wr-section">
-          <h3>검증 결과</h3>
+          <h3>{tr('workflow.checks')}</h3>
           {reviews.map(({ id, task, text }) => (
             <div className="wr-qa" key={id}>
               <b>{task.title}</b>
@@ -507,7 +531,7 @@ function FinalReport({
           ))}
           <Checks {...context} />
           {!delivery.review && !data.checks && (
-            <p className="rd-note">별도로 확인할 수 있는 자동 검사 내역이 없습니다.</p>
+            <p className="rd-note">{tr('delivery.noSeparateAutomatedChecksAvailable')}</p>
           )}
         </section>
         <Attention {...context} />
@@ -541,7 +565,7 @@ function RoundResults(props: Props) {
   )
     props = { ...props, blocked: true };
   const delivery = useDelivery(props);
-  const data = useMemo(() => resultData(run), [run]);
+  const data = useMemo(() => resultData(run), [run, locale()]);
   const context = { props, data, delivery };
   return (
     <div className="wr-scroll" key={tab} tabIndex={0}>
@@ -556,10 +580,10 @@ function RoundResults(props: Props) {
           <>
             <div className="wr-empty">
               <GitCompareArrows size={28} />
-              <h2>코드 변경</h2>
+              <h2>{tr('delivery.codeChanges')}</h2>
               {delivery.notice}
               <button type="button" className="link" onClick={() => navigate('artifacts')}>
-                결과물 확인 <ArrowRight size={15} />
+                {tr('delivery.viewArtifacts')} <ArrowRight size={15} />
               </button>
             </div>
             <Checks {...context} />
@@ -575,7 +599,7 @@ export function WorkResults(props: Props) {
     return (
       <p role="alert" className="rd-error">
         <CircleAlert size={15} />
-        선택한 업무와 회차가 일치하지 않습니다.
+        {tr('delivery.selectedTaskAndRunDontMatch')}
       </p>
     );
   return <RoundResults key={props.run.id} {...props} />;

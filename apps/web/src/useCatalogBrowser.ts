@@ -1,3 +1,4 @@
+import { t, language } from './i18n.ts';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import type { CatalogItem } from '../../../packages/contracts/ai.ts';
 import type { CatalogProps } from './AiCatalog';
@@ -16,10 +17,18 @@ import { extendedSkills } from './skillOffer';
 
 const pageSize = 10;
 export const filters = {
-  recommended: '추천',
-  active: '허용·지정',
-  all: '전체',
-  inactive: '미허용',
+  get recommended() {
+    return t('tools.recommended');
+  },
+  get active() {
+    return t('tools.allowedOrAssigned');
+  },
+  get all() {
+    return t('tools.all');
+  },
+  get inactive() {
+    return t('tools.notAllowed');
+  },
 };
 export type Filter = keyof typeof filters;
 
@@ -46,12 +55,13 @@ export function useCatalogBrowser(props: CatalogProps) {
   const common = scope === 'system';
   const tools = props.scope === 'system' && props.kind !== 'skill' ? props : undefined;
   const options = tools ? toolFilters(tools.kind) : [];
-  const condition = options.find((option) => option.label === toolFilter);
+  const condition = options.find((option) => option.id === toolFilter);
   const items = useMemo(
     () => (inventory?.items ?? []).filter((item) => !common || !item.projectId),
     [inventory?.items, common],
   );
-  const skills = useMemo(() => inspectSkills(items), [items]);
+  const display = language();
+  const skills = useMemo(() => inspectSkills(items), [items, display]);
   const preferences = catalogPreferences(props);
   const byId = new Map(items.map((item) => [item.id, item]));
   const changes = catalogUpdates(props);
@@ -174,8 +184,8 @@ export function useCatalogBrowser(props: CatalogProps) {
     if (recommended) filter('all');
     setPage(0);
   }
-  function changeToolFilter(label: string) {
-    setToolFilter(label);
+  function changeToolFilter(id: string) {
+    setToolFilter(id);
     setPage(0);
   }
   function changeExceptions(checked: boolean) {
@@ -197,6 +207,7 @@ export function useCatalogBrowser(props: CatalogProps) {
       toolKind: tools?.kind,
       options: tools
         ? options.map((option) => ({
+            id: option.id,
             label: option.label,
             active: option === condition,
             count: listing.filter((item) => option.matches(item, tools.info.get(item.id)!)).length,

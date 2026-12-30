@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { Library } from 'lucide-react';
 import {
   catalogLimits,
@@ -89,10 +90,11 @@ export function AiCatalog(props: CatalogProps) {
   const bulkAllow = grantable.length ? add(grantable) : null;
   const scopeName =
     local?.scope === 'member'
-      ? (local.project?.members.find((m) => m.role === local.role)?.name ?? '선택한 직원')
+      ? (local.project?.members.find((m) => m.role === local.role)?.name ??
+        t('tools.selectedTeamMember'))
       : local
-        ? '이 프로젝트'
-        : '모든 프로젝트';
+        ? t('tools.thisProject')
+        : t('tools.allProjects');
 
   function choose(id: string, selected: boolean) {
     if (selected && skills.get(id)?.status === 'blocked' && (member || !canRunSkill(byId.get(id)!)))
@@ -113,7 +115,7 @@ export function AiCatalog(props: CatalogProps) {
       {!common && (
         <h2>
           <Library size={17} />
-          {kind === 'any' ? '도구 및 스킬' : kinds[kind].label}
+          {kind === 'any' ? t('tools.toolsAndSkills') : kinds[kind].label}
           <span className="tag">{scopeName}</span>
         </h2>
       )}
@@ -135,9 +137,7 @@ export function AiCatalog(props: CatalogProps) {
         />
       )}
       {scope === 'system' && !inventory && allow.length > 0 && (
-        <p className="ai-note">
-          이전에 허용한 항목은 유지됩니다. 설치된 도구를 검색하면 현재 목록과 대조할 수 있습니다.
-        </p>
+        <p className="ai-note">{t('tools.previouslyApprovedItemsArePreservedScanFor')}</p>
       )}
       <CatalogChanges
         ctx={props}
@@ -148,7 +148,7 @@ export function AiCatalog(props: CatalogProps) {
       />
       {!remaining && (
         <p className="ai-warn" role="status">
-          스킬과 서버, 도구 합계 {limit}개를 허용했습니다. 항목을 추가하려면 기존 허용을 해제하세요.
+          {t('tools.youVeAllowedTheMaximumOfSkills', { limit })}
         </p>
       )}
       {exceptions && (
@@ -158,12 +158,12 @@ export function AiCatalog(props: CatalogProps) {
             checked={onlyExceptions}
             onChange={(e) => changeExceptions(e.target.checked)}
           />
-          직접 지정·제외만
+          {t('tools.explicitAssignmentsAndExclusionsOnly')}
         </label>
       )}
       {member && exclude.length >= catalogLimits.exclude && (
         <p className="ai-warn">
-          사용 안 함은 최대 {catalogLimits.exclude}개입니다. 기존 항목에서 지정을 해제하세요.
+          {t('tools.youCanExcludeUpToItemsRemove', { limit: catalogLimits.exclude })}
         </p>
       )}
       {!!grantable.length && !common && (
@@ -174,33 +174,35 @@ export function AiCatalog(props: CatalogProps) {
             disabled={!bulkAllow}
             onClick={() => bulkAllow && change({ allow: bulkAllow, required })}
           >
-            사용 가능한 스킬 {grantable.length}개 추가 허용
+            {t('tools.allowMoreAvailableSkills', { count: grantable.length })}
           </button>
           <small>
             {bulkAllow
-              ? '목록의 모든 페이지에 적용합니다. 같은 이름은 한 출처만 허용하며 저장 전 해제할 수 있습니다.'
-              : '더 허용할 수 있는 항목은 ' + remaining + '개입니다. 검색 범위를 좁히세요.'}
+              ? t('tools.appliesAcrossAllPagesOnlyOneSource')
+              : t('tools.youCanAllowMoreNarrowYourSearch', { count: remaining })}
           </small>
         </div>
       )}
       {common && (
         <div className="skill-list-meta">
           <span role="status">
-            {filtering || condition || search || mode !== 'all' ? '검색 결과' : '전체'}{' '}
-            {results.length}개
+            {filtering || condition || search || mode !== 'all'
+              ? t('tools.searchResults')
+              : t('tools.all')}{' '}
+            {t('tools.itemCount', { count: results.length })}
           </span>
           {condition && (
             <button type="button" className="link" onClick={() => changeToolFilter('')}>
-              {condition.label} 필터 해제
+              {t('tools.clearFilter', { filter: condition.label })}
             </button>
           )}
           {!!grantable.length && (
             <details>
-              <summary>추가 허용 가능한 스킬 {grantable.length}개</summary>
+              <summary>{t('tools.additionalSkillsAvailable', { count: grantable.length })}</summary>
               <p>
                 {bulkAllow
-                  ? '검색 결과의 모든 페이지에 적용합니다. 같은 이름은 한 출처만 허용하며 저장 전 해제할 수 있습니다.'
-                  : '더 허용할 수 있는 항목은 ' + remaining + '개입니다. 검색 범위를 좁히세요.'}
+                  ? t('tools.appliesToAllSearchResultsAcrossPages')
+                  : t('tools.youCanAllowMoreNarrowYourSearch', { count: remaining })}
               </p>
               <button
                 type="button"
@@ -208,7 +210,7 @@ export function AiCatalog(props: CatalogProps) {
                 disabled={!bulkAllow}
                 onClick={() => bulkAllow && change({ allow: bulkAllow, required })}
               >
-                {grantable.length}개 일괄 허용
+                {t('tools.allowAll', { count: grantable.length })}
               </button>
             </details>
           )}
@@ -217,18 +219,18 @@ export function AiCatalog(props: CatalogProps) {
       {!results.length ? (
         <div className="ai-note">
           {condition
-            ? '선택한 필터에 맞는 항목이 없습니다.'
+            ? t('tools.noItemsMatchTheseFilters')
             : filtering
-              ? '선택한 스킬 필터에 맞는 항목이 없습니다.'
+              ? t('tools.noSkillsMatchTheseFilters')
               : search
-                ? '일치하는 항목이 없습니다.'
+                ? t('tools.noMatches')
                 : mode === 'active'
-                  ? '이 범위에서 사용하도록 설정한 항목이 없습니다.'
+                  ? t('tools.noItemsAreEnabledForThisScope')
                   : mode === 'inactive'
                     ? tools
-                      ? '허용하지 않은 항목이 없습니다.'
-                      : '모든 스킬을 허용했습니다.'
-                    : '기본 업무에는 추가 도구가 필요 없습니다. 위에서 항목을 추가하거나 PC에서 검색하세요.'}
+                      ? t('tools.allItemsAreAllowed')
+                      : t('tools.allSkillsAreAllowed')
+                    : t('tools.basicTasksNeedNoAdditionalToolsAdd')}
           {(search ||
             condition ||
             filtering ||
@@ -236,7 +238,7 @@ export function AiCatalog(props: CatalogProps) {
             onlyExceptions ||
             (local && kind !== 'any')) && (
             <button type="button" className="link" onClick={showAll}>
-              전체 목록 보기
+              {t('tools.showAll')}
             </button>
           )}
         </div>
@@ -244,17 +246,17 @@ export function AiCatalog(props: CatalogProps) {
         <>
           {!common && (
             <div className="catalog-result" role="status">
-              <strong>{results.length}개 항목</strong>
+              <strong>{t('tools.items', { count: results.length })}</strong>
               {mode === 'active'
-                ? '허용하거나 적용한 항목입니다. 실제 사용은 업무 흐름에서 확인하세요.'
+                ? t('tools.theseItemsAreAllowedOrAssignedCheck')
                 : recommended
                   ? expanded
-                    ? '기본 사용 가능한 추천 항목과 직원의 자동 선택 후보입니다.'
-                    : '앱에 추가했거나 공통 허용한 스킬과 프로젝트 전용 스킬 중 ‘사용 가능’ 항목입니다.'
-                  : '목록에서 찾는 것만으로 권한이 바뀌지 않습니다.'}
+                    ? t('tools.recommendedItemsAvailableByDefaultAndCandidates')
+                    : t('tools.availableSkillsAddedToTheAppAllowed')
+                  : t('tools.searchingTheListLeavesPermissionsUnchanged')}
               {recommended && results.length < items.length && (
                 <button type="button" className="link" onClick={() => reset('all', 'any')}>
-                  전체 {items.length}개 보기
+                  {t('tools.aiCatalogShowAll', { count: items.length })}
                 </button>
               )}
             </div>
@@ -296,7 +298,7 @@ export function AiCatalog(props: CatalogProps) {
             disabled={!current}
             onClick={() => setPage(current - 1)}
           >
-            이전
+            {t('tools.previous')}
           </button>
           <span role="status">
             {current + 1} / {pages}
@@ -307,7 +309,7 @@ export function AiCatalog(props: CatalogProps) {
             disabled={current + 1 >= pages}
             onClick={() => setPage(current + 1)}
           >
-            다음
+            {t('tools.next')}
           </button>
         </div>
       )}

@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type { ChatFile } from '../../../packages/contracts/chatFiles.ts';
 
 // Keep attachments separate from the editable text and only pick the two
@@ -5,7 +6,10 @@ import type { ChatFile } from '../../../packages/contracts/chatFiles.ts';
 export type ChatAttachments = { images?: string[]; files?: ChatFile[] };
 
 export function attachmentLabel(images = 0, files = 0) {
-  return [images && '이미지 ' + images + '장', files && '파일 ' + files + '개']
+  return [
+    images && tr('chat.imageCount', { count: images }),
+    files && tr('chat.fileCount', { count: files }),
+  ]
     .filter(Boolean)
     .join(' · ');
 }
@@ -35,6 +39,6 @@ export function attachmentIntent(
   const label = attachmentLabel(attachments.images?.length, attachments.files?.length);
   if (!label || destination === 'local') return label;
   return destination === 'chat'
-    ? '첨부 자료의 핵심 내용을 요약해 주세요.'
-    : '첨부 자료를 검토하고 업무에 필요한 내용을 정리해 주세요.';
+    ? tr('chat.summarizeTheKeyPointsOfTheAttachments')
+    : tr('chat.reviewTheAttachmentsAndOutlineWhatsRelevantTo');
 }

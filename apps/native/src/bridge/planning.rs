@@ -22,7 +22,9 @@ pub fn task_plan(
             "테스트 모드에서는 AI 기술이사에게 전송할 수 없습니다.",
         ));
     }
+    let policy = crate::locale::current();
     let mut data = serde_json::to_vec(&json!({
+        "language":policy.language,"aiLanguage":policy.ai_language,
         "op":"task-plan","id":id,"key":key,"body":body,"database":office.path
     }))?;
     data.push(b'\n');
@@ -30,14 +32,7 @@ pub fn task_plan(
     tokio::spawn(async move {
         let frame = match run(&office, data, &tx).await {
             Ok(value) => json!({"type":"result","value":value}),
-            Err(err) => {
-                let message = if err.status >= 500 {
-                    crate::UNKNOWN
-                } else {
-                    &err.message
-                };
-                json!({"type":"error","message":message})
-            }
+            Err(err) => json!({"type":"error","message":err.public_message(policy.language)}),
         };
         let _ = timeout(Duration::from_secs(10), tx.send(frame)).await;
     });
@@ -153,6 +148,10 @@ mod tests {
             import { readAccountCommand } from './native-account.ts';
             const outcome = await readAccountCommand(process.stdin, async (req, signal) => {
               if (process.argv[2] !== '--account' || req.op !== 'task-plan' || req.id !== 'project') process.exit(2);
+              if (req.key === 'english') {
+                if (req.language !== 'en' || req.aiLanguage !== 'auto') process.exit(3);
+                return {ok:false, status:409, message:'요청 항목을 확인해 주세요.'};
+              }
               if (req.key === 'rejected') return {ok:false, status:409, message:'busy'};
               process.stdout.write('{"type":"status","text":"검토 중"}\n');
               const line = Buffer.from('{"type":"delta","text":"메모"}\n');
@@ -178,6 +177,19 @@ mod tests {
         );
         let mut notices = office.changes.subscribe();
         let limit = Duration::from_secs(10);
+        let mut english = crate::locale::REQUEST.sync_scope(
+            crate::locale::Policy {
+                language: "en",
+                ai_language: "auto",
+            },
+            || task_plan(office.clone(), "project", "english", json!({})),
+        )?;
+        let first = timeout(limit, english.recv()).await.unwrap().unwrap();
+        assert_eq!(
+            first,
+            json!({"type":"error","message":"Check the request fields."})
+        );
+        assert!(english.recv().await.is_none());
         for key in ["rejected", "complete", "disconnect", "shutdown"] {
             let mut rx = task_plan(office.clone(), "project", key, json!({}))?;
             let first = timeout(limit, rx.recv()).await.unwrap().unwrap();

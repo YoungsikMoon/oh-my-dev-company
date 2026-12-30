@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useMediaQuery } from '@mui/material';
 import { Menu as MenuIcon, PanelLeft, Box, Sun, Moon } from 'lucide-react';
 import { productName } from '../../../packages/contracts/product.ts';
@@ -37,10 +38,10 @@ export function WorkspaceHeader({ workspace, commands, conn, dark, toggleTheme, 
   const online = conn.state === 'connected';
   const narrowHeader = useMediaQuery('(max-width:610px)');
   const connectionLabel = online
-    ? '실시간 연결'
+    ? tr('desk.connected')
     : conn.state === 'starting'
-      ? '연결 중'
-      : '연결 끊김';
+      ? tr('desk.connecting')
+      : tr('desk.disconnected');
   return (
     <>
       <header className="site" hidden={desk.full && !!post && !view.panel && !run}>
@@ -52,10 +53,10 @@ export function WorkspaceHeader({ workspace, commands, conn, dark, toggleTheme, 
             }
             aria-label={
               desk.compact
-                ? '대표실 메뉴 열기'
+                ? tr('desk.openDashboardMenu')
                 : desk.layout.railHidden
-                  ? '왼쪽 메뉴 펼치기'
-                  : '왼쪽 메뉴 접기'
+                  ? tr('desk.expandSidebar')
+                  : tr('desk.collapseSidebar')
             }
             aria-expanded={desk.compact ? desk.mobile : !desk.layout.railHidden}
           >
@@ -76,19 +77,19 @@ export function WorkspaceHeader({ workspace, commands, conn, dark, toggleTheme, 
             project={run ? undefined : current}
             boardId={board}
             domainId={domain}
-            heading={run ? '업무 흐름' : view.panel || !current ? heading : undefined}
+            heading={run ? tr('workflow.workflow') : view.panel || !current ? heading : undefined}
             go={go}
           />
         )}
-        {conn.execution === 'demo' && <span className="demo">테스트 전용</span>}
+        {conn.execution === 'demo' && <span className="demo">{tr('desk.testOnly')}</span>}
         <div className={'live ' + conn.state} role="status" title={connectionLabel}>
           <i />
           {connectionLabel}
         </div>
         <button
           className="desk-icon"
-          title={dark ? '라이트 모드' : '다크 모드'}
-          aria-label={dark ? '라이트 모드' : '다크 모드'}
+          title={dark ? tr('desk.lightMode') : tr('desk.darkMode')}
+          aria-label={dark ? tr('desk.lightMode') : tr('desk.darkMode')}
           onClick={toggleTheme}
         >
           {dark ? <Sun size={17} /> : <Moon size={17} />}
@@ -96,43 +97,44 @@ export function WorkspaceHeader({ workspace, commands, conn, dark, toggleTheme, 
       </header>
       {conn.state === 'disconnected' && (
         <div className="problem" role="alert">
-          서버와 다시 연결하고 있습니다.{' '}
+          {tr('desk.reconnectingToTheServer')}{' '}
           <button className="link" onClick={conn.retry}>
-            지금 연결
+            {tr('desk.reconnectNow')}
           </button>
         </div>
       )}
       {online && list.data && !list.data.statusCounts && (
         <div className="tracking" role="status">
-          이전 버전의 서버에 연결되어 있습니다. 새 상태와 담당자 필터를 사용하려면 진행 중인 업무가
-          끝난 뒤 최신 버전으로 다시 열어 주세요.
+          {tr('desk.connectedToAnOlderServerFinishActiveTasks')}
         </div>
       )}
       {applying && (
         <div className="tracking" role="status">
-          승인한 커밋 {applying}을 원본에 반영하고 있습니다. 잠시 기다려 주세요.
+          {tr('desk.applyingApprovedCommit')} {applying}
+          {tr('desk.toTheSourcePleaseWait')}
         </div>
       )}
       {pending && !applying && (
         <div className="problem" role="alert">
           {online && !pendingSupported ? (
-            '이전 요청의 결과를 받지 못했습니다. 요청했던 실행 환경에서 다시 확인하세요.'
+            tr('desk.noResultReceivedCheckAgainInTheOriginal')
           ) : pending.path.endsWith('/apply') ? (
-            '커밋 ' +
+            tr('desk.commit') +
             String(pending.body.commit).slice(0, 12) +
-            '의 원본 반영 결과를 받지 못했습니다. 승인한 요청을 같은 키로 다시 전송합니다.'
+            tr('desk.applyStatusUnknownResendTheSameApprovedRequest')
           ) : pending.path.endsWith('/completion') ? (
-            '업무 완료 상태를 확인하지 못했습니다. 같은 요청으로 결과를 확인해 주세요.'
+            tr('desk.completionUnconfirmedCheckUsingTheSameRequest')
           ) : pending.path.startsWith('/posts/') && pending.path.endsWith('/delete') ? (
-            '업무 #' +
+            tr('desk.task2') +
             pending.body.confirmNumber +
-            ' 삭제 결과를 받지 못했습니다. 같은 요청으로 확인해 주세요.'
+            tr('desk.deletionUnconfirmedCheckWithTheSameRequest')
           ) : pending.path === '/posts' ? (
             <span className="pending-task">
-              업무 등록 결과를 받지 못했습니다. <bdi>{pendingTaskLabel(choices, pending.body)}</bdi>
+              {tr('desk.taskCreationUnconfirmed')}{' '}
+              <bdi>{pendingTaskLabel(choices, pending.body)}</bdi>
             </span>
           ) : (
-            '처리 결과를 받지 못했습니다. 같은 요청으로 확인해 주세요.'
+            tr('desk.noResultReceivedCheckWithTheSameRequest')
           )}
           <button
             className="link"
@@ -140,15 +142,15 @@ export function WorkspaceHeader({ workspace, commands, conn, dark, toggleTheme, 
             onClick={() => void submit(pending)}
           >
             {pending.path.endsWith('/apply')
-              ? '동일 승인 요청 재전송'
+              ? tr('desk.resendIdenticalApproval')
               : pending.path === '/posts'
-                ? '같은 요청 다시 보내기'
-                : '결과 확인'}
+                ? tr('desk.resendSameRequest')
+                : tr('desk.checkResult')}
           </button>
         </div>
       )}
       {!conn.ready && conn.state === 'starting' && (
-        <p className="wait">대표실에 연결하고 있습니다.</p>
+        <p className="wait">{tr('desk.connectingToDashboard')}</p>
       )}
     </>
   );

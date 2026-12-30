@@ -341,7 +341,7 @@ fn failure(e: Error) -> (StatusCode, Value) {
     };
     (
         StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-        json!({"ok":false,"error":{"code":code,"message":if e.status>=500{crate::UNKNOWN.to_owned()}else{reads::sanitize(&e.message,300)}}}),
+        json!({"ok":false,"error":{"code":code,"message":reads::sanitize(&e.public_message(crate::locale::current().language),300)}}),
     )
 }
 pub(crate) async fn handle(o: Arc<Office>, h: &HeaderMap, body: Body) -> Response {

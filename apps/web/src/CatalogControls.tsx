@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { useId, useState } from 'react';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { kinds, type Kind } from './catalogModel';
@@ -26,7 +27,7 @@ export function CatalogControls({
   return (
     <>
       <div className="catalog-controls">
-        <div className="ai-types" role="group" aria-label="도구 목록">
+        <div className="ai-types" role="group" aria-label={t('tools.toolList')}>
           {(
             (common ? ['all', 'active', 'inactive'] : ['recommended', 'active', 'all']) as Filter[]
           ).map((key) => (
@@ -38,10 +39,10 @@ export function CatalogControls({
             >
               {toolKind === 'plugin' && key !== 'all'
                 ? key === 'active'
-                  ? '허용 포함'
-                  : '허용 없음'
+                  ? t('tools.withPermissions')
+                  : t('tools.noPermissions')
                 : common && key === 'active'
-                  ? '허용'
+                  ? t('tools.allow')
                   : filters[key]}
             </button>
           ))}
@@ -50,13 +51,13 @@ export function CatalogControls({
           <Search size={15} aria-hidden="true" />
           <input
             type="search"
-            aria-label="도구 검색"
+            aria-label={t('tools.searchTools')}
             placeholder={
               toolKind === 'plugin'
-                ? '플러그인, 포함된 스킬이나 서버 검색'
+                ? t('tools.searchPluginsSkillsOrServers')
                 : toolKind
-                  ? '서버, 도구, 출처 검색'
-                  : '이름, 설명, 출처 검색'
+                  ? t('tools.searchServersToolsOrSources')
+                  : t('tools.searchNamesDescriptionsOrSources')
             }
             value={query}
             onChange={(e) => changeQuery(e.target.value)}
@@ -71,16 +72,16 @@ export function CatalogControls({
             onClick={() => setShowFilters(!showFilters)}
           >
             <SlidersHorizontal size={15} aria-hidden="true" />
-            필터
+            {t('tools.filters')}
           </button>
         )}
         {!common && (
           <select
-            aria-label="도구 종류"
+            aria-label={t('tools.toolType')}
             value={kind}
             onChange={(e) => reset(recommended ? 'all' : mode, e.target.value as Kind | 'any')}
           >
-            <option value="any">모든 종류</option>
+            <option value="any">{t('tools.allTypes')}</option>
             {kindsList.map((key) => (
               <option key={key} value={key}>
                 {kinds[key].label} · {kinds[key].action}
@@ -95,14 +96,14 @@ export function CatalogControls({
           id={filterId}
           hidden={!showFilters}
           role="group"
-          aria-label="목록 필터"
+          aria-label={t('tools.listFilters')}
         >
           {options.map((option) => (
             <button
               type="button"
-              key={option.label}
+              key={option.id}
               aria-pressed={option.active}
-              onClick={() => changeToolFilter(option.active ? '' : option.label)}
+              onClick={() => changeToolFilter(option.active ? '' : option.id)}
             >
               {option.label}
               <span>{option.count}</span>

@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import type { AiSettingsData, AiConnection } from '../../../packages/contracts/ai.ts';
 import {
   autoSkill,
@@ -25,8 +26,7 @@ export function hasFiles(policy: AiSettingsData['project']) {
 export function hasSources(policy: AiSettingsData['project']) {
   return policy.enabled && (hasFiles(policy) || extendedSkills(policy));
 }
-export const instructionExample =
-  '신규 고객 문의를 접수하고 담당자에게 전달하는 절차를 한 페이지로 정리해 주세요. 단계별 담당자와 확인 항목을 표로 작성해 주세요.';
+export const instructionExample = () => t('tools.summarizeTheProcessForReceivingNewCustomer');
 export function analysisExample(project: Project, withoutFiles = false) {
   const boards = activeBoards(project);
   const board = boards.find((b) => b.workflow === 'general') ?? boards[0];
@@ -36,10 +36,12 @@ export function analysisExample(project: Project, withoutFiles = false) {
     ...form,
     mode: 'analysis' as const,
     workflow: 'general' as const,
-    title: withoutFiles ? '고객 문의 대응 절차' : '프로젝트 시작 안내',
+    title: withoutFiles
+      ? t('tools.customerInquiryWorkflow')
+      : t('tools.gettingStartedWithTheProject'),
     instruction: withoutFiles
-      ? instructionExample
-      : '선택한 문서를 읽고 프로젝트의 목적과 처음 실행하는 방법을 요약해 주세요. 문서에 없는 정보는 확인이 필요하다고 표시해 주세요.',
+      ? instructionExample()
+      : t('tools.aiWorkspaceReadTheSelectedDocumentsAndSummarizeThe'),
   };
 }
 export function staffSummary(data: AiSettingsData, role: Role) {
@@ -68,7 +70,8 @@ export function staffSummary(data: AiSettingsData, role: Role) {
     }
   }
   return {
-    model: data.connection?.models.find((m) => m.id === model)?.name || model || '자동 선택',
+    model:
+      data.connection?.models.find((m) => m.id === model)?.name || model || t('tools.automatic'),
     skills,
     tools,
   };

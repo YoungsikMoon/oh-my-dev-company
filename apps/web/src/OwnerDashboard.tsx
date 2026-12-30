@@ -1,3 +1,4 @@
+import { counter, t as tr, locale } from './i18n.ts';
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, ChevronLeft, RefreshCw } from 'lucide-react';
@@ -18,8 +19,8 @@ type Props = { view: View; projects: Project[]; go: (view: View, replace?: boole
 const formatTime = (date: string) => {
   const value = new Date(date);
   return isNaN(value.getTime())
-    ? '시각 미확인'
-    : value.toLocaleString('ko-KR', {
+    ? tr('desk.timeUnknown')
+    : value.toLocaleString(locale(), {
         month: 'numeric',
         day: 'numeric',
         hour: '2-digit',
@@ -59,16 +60,16 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
     controls.current?.scrollIntoView({ block: 'start' });
   }
   return (
-    <section className="owner-desk" aria-label="대표실 현황">
+    <section className="owner-desk" aria-label={tr('desk.dashboard2')}>
       <div ref={controls} className="owner-head">
-        <h1>업무 현황</h1>
+        <h1>{tr('desk.dashboard')}</h1>
         {owner !== 'projects' && (
           <select
-            aria-label="현황 프로젝트"
+            aria-label={tr('desk.dashboardProject')}
             value={project ?? ''}
             onChange={(event) => go({ owner, project: event.target.value || undefined })}
           >
-            <option value="">전체 프로젝트</option>
+            <option value="">{tr('desk.allProjects')}</option>
             {projects
               .filter((p) => !p.archived)
               .map((p) => (
@@ -81,14 +82,14 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
         <button
           type="button"
           className="plain"
-          aria-label="현황 새로고침"
+          aria-label={tr('desk.refreshDashboard')}
           onClick={() => void query.refetch()}
           disabled={query.isFetching}
         >
           <RefreshCw size={16} />
         </button>
       </div>
-      <div className="owner-filters" role="group" aria-label="현황 필터">
+      <div className="owner-filters" role="group" aria-label={tr('desk.dashboardFilters')}>
         {ownerSections.map((section) => (
           <button
             type="button"
@@ -107,40 +108,42 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
       </div>
       <p className="owner-rule">
         {owner === 'projects'
-          ? '판단이 필요한 업무가 많은 프로젝트부터 표시합니다.'
-          : '‘판단 필요’에는 대표 확인과 지연·원격 오류·자동 보완 중단이 포함됩니다. 지연된 업무는 ‘진행 중’에서 제외합니다.'}
+          ? tr('desk.projectsWithTheMostDecisionsAppearFirst')
+          : tr('desk.decisionsIncludeReviewsDelaysRemoteErrorsAndStopped')}
       </p>
       {query.isError ? (
         <p className="problem" role="alert">
           {explain(query.error)}{' '}
           <button type="button" className="link" onClick={() => void query.refetch()}>
-            다시 조회
+            {tr('delivery.refresh')}
           </button>
         </p>
       ) : !data ? (
-        <p role="status">최신 업무를 확인하고 있습니다.</p>
+        <p role="status">{tr('desk.checkingLatestTasks')}</p>
       ) : (
         <>
           <div className="owner-caption">
             <strong>
-              {owner === 'overview' ? '확인할 업무부터' : ownerLabels[owner]} · {data.total}건
+              {owner === 'overview' ? tr('desk.reviewFirst') : ownerLabels[owner]} · {data.total}
+              {counter('entries')}
             </strong>
             <span>
               {owner === 'projects'
-                ? '프로젝트를 선택하면 해당 업무를 보여 드립니다.'
-                : '최근 회차 기준 · 활동 시각과 확인된 AI 사용량'}
+                ? tr('desk.selectAProjectToSeeItsTasks')
+                : tr('desk.latestRunActivityAndKnownAiUsage')}
             </span>
           </div>
           {!data.total && (
             <p className="owner-empty">
               {owner === 'decisions'
-                ? '지금 대표가 판단할 업무가 없습니다.'
+                ? tr('desk.noDecisionsNeeded')
                 : owner === 'overview'
-                  ? '확인을 기다리거나 진행 중인 업무가 없습니다.'
-                  : '표시할 항목이 없습니다.'}
+                  ? tr('desk.nothingWaitingOrInProgress')
+                  : tr('desk.nothingToShow')}
               {owner === 'overview' && data.counts.completed > 0 && (
                 <button type="button" className="link" onClick={() => select('completed')}>
-                  완료한 업무 {data.counts.completed}건 보기 <ChevronRight size={15} />
+                  {tr('desk.completedTasks')} {data.counts.completed}
+                  {tr('desk.view')} <ChevronRight size={15} />
                 </button>
               )}
             </p>
@@ -153,13 +156,14 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
                   <button className="owner-project" type="button" onClick={() => go(target)}>
                     <strong>{row.name}</strong>
                     <span>
-                      판단 필요 {row.decisions} · 진행 중 {row.progress}
+                      {tr('desk.needsADecision')} {row.decisions} {tr('desk.inProgress')}{' '}
+                      {row.progress}
                     </span>
                     <span>
-                      완료 {row.completed} / 전체 {row.total}
+                      {tr('workflow.done')} {row.completed} {tr('desk.total')} {row.total}
                     </span>
                     <span className="owner-route">
-                      {target.owner ? ownerLabels[target.owner] : '전체 업무'}
+                      {target.owner ? ownerLabels[target.owner] : tr('desk.allTasks')}
                       <ChevronRight size={16} />
                     </span>
                   </button>
@@ -194,7 +198,7 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
                         {!!row.actual &&
                           !!row.qaPassed &&
                           ['approve', 'review', 'complete'].includes(row.reason) && (
-                            <b>QA 통과 · </b>
+                            <b>{tr('desk.qaPassed')} </b>
                           )}
                         {action.next}
                       </span>
@@ -211,7 +215,7 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
             })}
           </ul>
           {pages > 1 && (
-            <nav className="owner-pager" aria-label="현황 페이지">
+            <nav className="owner-pager" aria-label={tr('desk.dashboardPage')}>
               <button
                 type="button"
                 className="outline"
@@ -219,7 +223,7 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
                 onClick={() => move(page - 1)}
               >
                 <ChevronLeft size={16} />
-                이전
+                {tr('desk.previous')}
               </button>
               <span aria-live="polite">
                 {page} / {pages}
@@ -230,7 +234,7 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
                 disabled={page >= pages}
                 onClick={() => move(page + 1)}
               >
-                다음
+                {tr('desk.next')}
                 <ChevronRight size={16} />
               </button>
             </nav>

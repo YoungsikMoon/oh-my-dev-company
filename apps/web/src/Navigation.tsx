@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useEffect, useState, useRef, type PointerEvent } from 'react';
 import {
   Archive,
@@ -55,21 +56,99 @@ export function managementSection(kind: Exclude<Panel['kind'], 'new'>) {
 }
 
 export const filters = [
-  { id: 'all', title: '전체 업무', Icon: LayoutList },
-  { id: 'attention', title: '대표 확인', Icon: ListChecks },
-  { id: 'goals', title: '목표 추적', Icon: Target },
-  { id: 'unread', title: '새 보고', Icon: Bell },
-  { id: 'running', title: '진행 중', Icon: CircleDashed },
-  { id: 'approval', title: '승인 대기', Icon: FileCheck2 },
-  { id: 'pendingReview', title: '검토 대기', Icon: ClipboardList },
-  { id: 'rework', title: '보완 필요', Icon: RotateCcw },
-  { id: 'succeeded', title: '업무 완료', Icon: CheckCircle2 },
-  { id: 'stopped', title: '중단·실패', Icon: CirclePause },
+  {
+    id: 'all',
+    get title() {
+      return tr('desk.allTasks');
+    },
+    Icon: LayoutList,
+  },
+  {
+    id: 'attention',
+    get title() {
+      return tr('desk.needsAttention');
+    },
+    Icon: ListChecks,
+  },
+  {
+    id: 'goals',
+    get title() {
+      return tr('desk.goals');
+    },
+    Icon: Target,
+  },
+  {
+    id: 'unread',
+    get title() {
+      return tr('desk.newReports');
+    },
+    Icon: Bell,
+  },
+  {
+    id: 'running',
+    get title() {
+      return tr('projects.inProgress2');
+    },
+    Icon: CircleDashed,
+  },
+  {
+    id: 'approval',
+    get title() {
+      return tr('chat.awaitingApproval');
+    },
+    Icon: FileCheck2,
+  },
+  {
+    id: 'pendingReview',
+    get title() {
+      return tr('desk.awaitingReview');
+    },
+    Icon: ClipboardList,
+  },
+  {
+    id: 'rework',
+    get title() {
+      return tr('desk.changesRequested');
+    },
+    Icon: RotateCcw,
+  },
+  {
+    id: 'succeeded',
+    get title() {
+      return tr('chat.completed');
+    },
+    Icon: CheckCircle2,
+  },
+  {
+    id: 'stopped',
+    get title() {
+      return tr('desk.stoppedOrFailed');
+    },
+    Icon: CirclePause,
+  },
 ] as const;
 export const management = [
-  { id: 'boards', label: '도메인 및 채널', Icon: PanelsTopLeft },
-  { id: 'organization', label: '조직도', Icon: Users },
-  { id: 'settings', label: '프로젝트 설정', Icon: Settings },
+  {
+    id: 'boards',
+    get label() {
+      return tr('projects.domainsChannels');
+    },
+    Icon: PanelsTopLeft,
+  },
+  {
+    id: 'organization',
+    get label() {
+      return tr('projects.team');
+    },
+    Icon: Users,
+  },
+  {
+    id: 'settings',
+    get label() {
+      return tr('projects.projectSettings');
+    },
+    Icon: Settings,
+  },
 ] as const;
 export type View = {
   owner?: OwnerSection;
@@ -297,7 +376,7 @@ export function Navigation({
     try {
       localStorage.setItem(favoritesKey, JSON.stringify(next));
     } catch {
-      notify('즐겨찾기를 저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.');
+      notify(tr('desk.couldntSaveFavoritesCheckBrowserStorage'));
       return;
     }
     setFavorites(next);
@@ -322,7 +401,7 @@ export function Navigation({
     try {
       localStorage.setItem(orderKey, JSON.stringify(next));
     } catch {
-      notify('프로젝트 순서를 저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.');
+      notify(tr('desk.couldntSaveProjectOrderCheckBrowserStorage'));
       return;
     }
     setOrder(next);
@@ -364,7 +443,7 @@ export function Navigation({
           <button
             className="tree-expand"
             aria-expanded={expanded}
-            aria-label={p.name + (expanded ? ' 접기' : ' 펼치기')}
+            aria-label={p.name + (expanded ? tr('projects.collapse') : tr('projects.expand'))}
             onClick={() =>
               setOpen((ids) => (expanded ? ids.filter((id) => id !== p.id) : [...ids, p.id]))
             }
@@ -374,7 +453,7 @@ export function Navigation({
           <button
             className="tree-name"
             data-tree-item
-            title={movable ? p.name + ' · 끌어서 순서 변경' : p.name}
+            title={movable ? p.name + tr('desk.dragToReorder') : p.name}
             data-movable={movable || undefined}
             onPointerDown={(e) => {
               if (!e.isPrimary || e.button !== 0) return;
@@ -425,13 +504,17 @@ export function Navigation({
             </i>
             <b>{p.name}</b>
             {!!p.running && (
-              <em className="project-running" aria-label={'진행 중 ' + p.running} title="진행 중">
+              <em
+                className="project-running"
+                aria-label={tr('projects.inProgress') + p.running}
+                title={tr('projects.inProgress2')}
+              >
                 <CircleDashed size={12} />
                 {p.running}
               </em>
             )}
             {!!p.unreadReports && (
-              <span className="badge" aria-label={'새 보고 ' + p.unreadReports}>
+              <span className="badge" aria-label={tr('projects.newReports') + p.unreadReports}>
                 {p.unreadReports}
               </span>
             )}
@@ -439,8 +522,8 @@ export function Navigation({
           {tree.actions(p, { type: 'project', id: p.id }, p.name)}
           <button
             className="tree-more"
-            title="프로젝트 메뉴"
-            aria-label={p.name + ' 프로젝트 메뉴'}
+            title={tr('desk.projectMenu')}
+            aria-label={p.name + tr('desk.projectMenu2')}
             aria-haspopup="menu"
             onClick={(e) => show({ anchor: e.currentTarget, id: p.id })}
           >
@@ -461,20 +544,25 @@ export function Navigation({
       view.status === id,
   );
   return (
-    <nav ref={root} className="office-nav" aria-label="대표실 메뉴" onKeyDown={treeKeys}>
+    <nav
+      ref={root}
+      className="office-nav"
+      aria-label={tr('desk.dashboardMenu')}
+      onKeyDown={treeKeys}
+    >
       <div className="nav-caption">
         <button
           type="button"
           className="nav-overview"
-          aria-label="업무 현황"
+          aria-label={tr('desk.dashboard')}
           aria-current={view.owner ? 'page' : undefined}
           onClick={() => go({ owner: 'overview' })}
         >
           <PanelsTopLeft size={17} />
-          업무 현황
+          {tr('desk.dashboard')}
           <ChevronRight size={15} />
         </button>
-        <button className="close-nav" onClick={close} aria-label="메뉴 닫기">
+        <button className="close-nav" onClick={close} aria-label={tr('desk.closeMenu')}>
           <X size={18} />
         </button>
       </div>
@@ -483,7 +571,7 @@ export function Navigation({
           className="folder-filter"
           key={id}
           title={
-            id === 'attention' ? '원격 반영 결과, 승인 요청과 최종 보고를 확인합니다.' : undefined
+            id === 'attention' ? tr('desk.checkRemoteResultsApprovalRequestsAndReports') : undefined
           }
           aria-current={
             !view.owner && !view.project && !view.board && (view.status || 'all') === id
@@ -508,16 +596,16 @@ export function Navigation({
           onClick={() => setShowEmpty(!showEmpty)}
         >
           <ChevronDown size={16} />
-          {showEmpty ? '빈 상태 숨기기' : '상태 더 보기'}
+          {showEmpty ? tr('desk.hideEmptyStatuses') : tr('desk.showMoreStatuses')}
         </button>
       )}
       {(pinned.length > 0 || tree.shortcuts.length > 0) && (
         <>
           <div className="tree-separator" />
-          <section className="nav-favorites" aria-label="즐겨찾기">
+          <section className="nav-favorites" aria-label={tr('desk.favorites')}>
             <div className="nav-caption">
               <Star size={15} aria-hidden="true" />
-              즐겨찾기 {pinned.length + tree.shortcuts.length}
+              {tr('desk.favorites')} {pinned.length + tree.shortcuts.length}
             </div>
             {pinned.map(item)}
             {tree.shortcuts}
@@ -525,12 +613,12 @@ export function Navigation({
         </>
       )}
       <div className="tree-separator" />
-      <section aria-label="프로젝트">
+      <section aria-label={tr('projects.project')}>
         <div className="nav-caption">
-          프로젝트 {regular.length}
-          <button className="add-project" aria-label="프로젝트 추가" onClick={add}>
+          {tr('projects.projectsHeader', { count: regular.length })}
+          <button className="add-project" aria-label={tr('desk.addProject')} onClick={add}>
             <Plus size={15} />
-            추가
+            {tr('delivery.add')}
           </button>
         </div>
         {regular.map(item)}
@@ -544,7 +632,8 @@ export function Navigation({
             onClick={() => setArchived(!archived)}
           >
             <Archive size={16} />
-            보관함<span>{saved.length}</span>
+            {tr('desk.archive')}
+            <span>{saved.length}</span>
           </button>
           {archived && saved.map(item)}
         </>
@@ -561,7 +650,7 @@ export function Navigation({
             }}
           >
             <Star size={16} fill={starred ? 'currentColor' : 'none'} />
-            {starred ? '즐겨찾기 해제' : '즐겨찾기에 추가'}
+            {starred ? tr('projects.removeFromFavorites') : tr('projects.addToFavorites')}
           </MenuItem>
         )}
         {menu &&
@@ -581,7 +670,7 @@ export function Navigation({
                 }}
               >
                 <Icon size={16} />
-                {step < 0 ? '위로 이동' : '아래로 이동'}
+                {step < 0 ? tr('projects.moveUp') : tr('projects.moveDown')}
               </MenuItem>
             );
           })}
@@ -609,8 +698,8 @@ export function Navigation({
             }}
           >
             {chosen.archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-            {chosen.archived ? '프로젝트 복원' : '프로젝트 보관'}
-            {archiveLocked && <small>업무 진행 중</small>}
+            {chosen.archived ? tr('projects.restoreProject') : tr('projects.archiveProject')}
+            {archiveLocked && <small>{tr('desk.tasksInProgress')}</small>}
           </MenuItem>
         )}
         {chosen?.archived && (
@@ -623,7 +712,7 @@ export function Navigation({
             }}
           >
             <Trash2 size={16} />
-            영구 삭제
+            {tr('projects.deletePermanently')}
           </MenuItem>
         )}
       </Menu>

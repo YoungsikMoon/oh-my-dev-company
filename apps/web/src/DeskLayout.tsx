@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
 import { defaults, fitColumns, parseLayout, type Layout } from './inboxModel';
 import { Drawer } from '@mui/material';
@@ -69,7 +70,7 @@ function Divider({
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}
-      title={label + ' · 드래그 또는 방향키로 조절, 두 번 눌러 초기화'}
+      title={label + tr('desk.dragOrUseTheArrowKeysToResize')}
       onPointerDown={(e) => {
         if (e.button === 0) {
           e.preventDefault();
@@ -131,7 +132,7 @@ export function DeskLayout({
         <aside className="desk-nav" hidden={!showRail} style={{ width: rail }}>
           {nav}
           <Divider
-            label="사이드바 너비"
+            label={tr('desk.sidebarWidth')}
             min={200}
             max={Math.min(360, width - 478 - (showList ? 288 : 0))}
             reset={defaults.rail}
@@ -154,7 +155,7 @@ export function DeskLayout({
           {list}
           {!single && (
             <Divider
-              label="업무 목록 너비"
+              label={tr('desk.taskListWidth')}
               min={288}
               max={Math.min(520, width - rail - 478)}
               reset={defaults.inbox}

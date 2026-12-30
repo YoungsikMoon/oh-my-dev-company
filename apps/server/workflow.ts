@@ -7,6 +7,7 @@ import {
   type Workflow,
 } from '../../packages/contracts/index.ts';
 import { excerpt, validateScenario, type scenario } from './scenario.ts';
+import { builtIn } from './localDefaults.ts';
 
 type Work = { title: string; roles: Role[]; result: string };
 type Template = {
@@ -130,6 +131,22 @@ function assign(settings: RunSettings, template: Template) {
 type Plan = ReturnType<typeof scenario>;
 type Step = Plan['events'][number];
 
+function demoTemplate(base: Template): Template {
+  const work = (entry: Work): Work => ({
+    ...entry,
+    title: builtIn(entry.title, true),
+    result: builtIn(entry.result, true),
+  });
+  return {
+    ...base,
+    author: work(base.author),
+    ...(base.specialist && { specialist: work(base.specialist) }),
+    request: builtIn(base.request, true),
+    review: builtIn(base.review, true),
+    check: builtIn(base.check, true),
+  };
+}
+
 export function simulate(input: {
   title: string;
   instruction: string;
@@ -139,7 +156,8 @@ export function simulate(input: {
 }): Plan {
   const { settings, round, mode } = input;
   const { workflow, criteria, restrictions, collaboration } = settings;
-  const template = templates[workflow];
+  const en = settings.responseLanguage === 'en';
+  const template = en ? demoTemplate(templates[workflow]) : templates[workflow];
   const { specialist, author } = assign(settings, template);
   const recheck = workflow === 'development';
   const sequential = !template.parallel;
@@ -149,20 +167,22 @@ export function simulate(input: {
   const check = analysis ? 'basis' : 'test';
   const title = excerpt(input.title, 60);
   const instruction = excerpt(input.instruction, 140);
-  const subject = `「${title}」 ${round}차 ${workflows[workflow]}`;
+  const subject = en
+    ? `“${title}” · Round ${round} · ${builtIn(workflows[workflow], true)}`
+    : `「${title}」 ${round}차 ${workflows[workflow]}`;
   const events: Step[] = [];
   const evidence: Plan['evidence'] = {
     'criteria-1': [
       subject,
       instruction,
-      collaboration && '협업 방식 · ' + collaboration,
-      criteria && '완료 기준 · ' + criteria,
-      restrictions && '제한 사항 · ' + restrictions,
+      collaboration && (en ? 'Workflow · ' : '협업 방식 · ') + collaboration,
+      criteria && (en ? 'Acceptance criteria · ' : '완료 기준 · ') + criteria,
+      restrictions && (en ? 'Constraints · ' : '제한 사항 · ') + restrictions,
     ]
       .filter(Boolean)
       .join('\n'),
     [`${draft}-1`]: `${subject} · ${template.author.result}`,
-    [`${check}-1`]: `확인 기준 · ${criteria || instruction}`,
+    [`${check}-1`]: (en ? 'Check against · ' : '확인 기준 · ') + (criteria || instruction),
     'qa-1': template.check,
   };
   function record(step: Omit<Step, 'seq' | 'status'>, status = 'running') {
@@ -194,13 +214,13 @@ export function simulate(input: {
     {
       kind: 'round.created',
       add: [
-        { id: 'S', role: 'owner', title: '업무 지시', parents: [], state: 'passed' },
-        { id: 'F', role: 'system', title: '최종 보고', parents: [], state: 'waiting' },
+        { id: 'S', role: 'owner', title: builtIn('업무 지시', en), parents: [], state: 'passed' },
+        { id: 'F', role: 'system', title: builtIn('최종 보고', en), parents: [], state: 'waiting' },
       ],
     },
     'queued',
   );
-  const lead = node('L', 'lead', '업무 배정', 'S');
+  const lead = node('L', 'lead', en ? 'Assign work' : '업무 배정', 'S');
   const first =
     specialist && template.specialist
       ? node('U', specialist, template.specialist.title, 'L')
@@ -226,11 +246,17 @@ export function simulate(input: {
   finish(second, [draft + '-1', check + '-1'], [review]);
   start(review);
   if (recheck) {
-    const fix = node('D2', author, '취소 동작 보완', 'Q');
-    const retry = node('Q2', 'qa', '수정안 재검토', 'D2');
-    evidence[draft + '-2'] = '중간에 취소해도 이전 상태를 유지하는 절차를 추가했습니다.';
-    evidence[check + '-2'] = '처리 도중 취소한 뒤 이전 상태와 비교하는 항목을 추가했습니다.';
-    evidence['qa-2'] = '수정안에 취소 절차와 상태 비교 항목이 모두 포함됐습니다.';
+    const fix = node('D2', author, en ? 'Improve cancellation' : '취소 동작 보완', 'Q');
+    const retry = node('Q2', 'qa', en ? 'Review the revision' : '수정안 재검토', 'D2');
+    evidence[draft + '-2'] = en
+      ? 'Added a way to preserve the previous state when cancelling.'
+      : '중간에 취소해도 이전 상태를 유지하는 절차를 추가했습니다.';
+    evidence[check + '-2'] = en
+      ? 'Added a check to compare states after cancelling during processing.'
+      : '처리 도중 취소한 뒤 이전 상태와 비교하는 항목을 추가했습니다.';
+    evidence['qa-2'] = en
+      ? 'The revision covers cancellation and compares the previous state.'
+      : '수정안에 취소 절차와 상태 비교 항목이 모두 포함됐습니다.';
     finish(review, ['qa-1'], [fix], 'D');
     start(fix);
     finish(fix, [draft + '-2', check + '-2'], [retry]);
@@ -255,7 +281,9 @@ export function simulate(input: {
         owner: 'lead',
         ...(analysis ? {} : { commit }),
         evidence: [first ? 'list-1' : 'criteria-1', check + '-' + revision, 'qa-' + revision],
-        summary: `[합성 보고] ${subject} · “${instruction}”\n${template.author.result} ${recheck ? evidence['qa-2'] : template.check}\n실제 분석·수정·검증·커밋은 수행하지 않았습니다.`,
+        summary: en
+          ? `[Simulated report] ${subject} · “${instruction}”\n${template.author.result} ${recheck ? evidence['qa-2'] : template.check}\nNo actual analysis, edits, checks or commits were performed.`
+          : `[합성 보고] ${subject} · “${instruction}”\n${template.author.result} ${recheck ? evidence['qa-2'] : template.check}\n실제 분석·수정·검증·커밋은 수행하지 않았습니다.`,
       },
     },
     'succeeded',

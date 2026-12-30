@@ -147,3 +147,31 @@
     padding: 10px 16px;
   }
 }
+.languages {
+  max-width: 40rem;
+  padding: 14px 0;
+}
+.languages h2 {
+  margin-bottom: 24px;
+  font-size: 18px;
+}
+.languages label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.languages select {
+  width: min(100%, 240px);
+}
+.languages p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin: 8px 0 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+:lang(en) .global-menu button {
+  overflow-wrap: anywhere;
+}

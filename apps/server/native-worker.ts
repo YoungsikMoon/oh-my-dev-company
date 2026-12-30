@@ -11,6 +11,7 @@ import { configure, reject } from './projects.ts';
 import { browserEvidence } from './browserEvidence.ts';
 import { runSource } from './runSource.ts';
 import { Store } from './store.ts';
+import { withLanguage } from './responseLanguage.ts';
 
 // The native HTTP layer normalizes post fields, versions and request keys.
 // Only the parent process supplies the database path.
@@ -57,7 +58,14 @@ type Request =
   | { op: 'choose' }
   | { op: 'codex-diagnostics' };
 
-async function dispatch(request: Request, signal?: AbortSignal) {
+function dispatch(
+  request: Request & { language?: unknown; aiLanguage?: unknown },
+  signal?: AbortSignal,
+) {
+  return withLanguage(request.language, request.aiLanguage, () => executeRequest(request, signal));
+}
+
+async function executeRequest(request: Request, signal?: AbortSignal) {
   if (
     (request.op === 'login' ||
       request.op === 'logout' ||

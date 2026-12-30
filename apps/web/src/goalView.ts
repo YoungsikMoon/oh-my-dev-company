@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import {
   goalInstruction,
   goalRemaining,
@@ -19,11 +20,11 @@ export function draftGoal(
     .filter(Boolean);
   const issue =
     criteria.length > 6
-      ? '완료 기준은 6개까지 적을 수 있습니다.'
+      ? tr('workflow.addUpTo6Criteria')
       : criteria.some((line) => line.length > 180)
-        ? '한 줄이 180자를 넘었습니다. 기준을 나눠 주세요.'
+        ? tr('workflow.aLineExceeds180CharactersSplitTheCriterion')
         : new Set(criteria).size !== criteria.length
-          ? '같은 완료 기준이 두 번 입력됐습니다.'
+          ? tr('workflow.duplicateCriterion')
           : '';
   return !issue &&
     objective &&

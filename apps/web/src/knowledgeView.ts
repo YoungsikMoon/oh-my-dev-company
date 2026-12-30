@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import type {
   KnowledgeInput,
   KnowledgeMemory,
@@ -55,11 +56,14 @@ export function moveMemory(item: Submit, scope: string, original?: KnowledgeMemo
 }
 
 export function memoryAccess(m: KnowledgeMemory) {
-  if (m.conflictIds?.length) return '상충 · 공유 중지';
-  if (m.expired) return '만료 · 공유 중지';
-  if (m.stale) return '재검토 필요';
-  const audiences = [m.shareAI && 'AI 직원', m.shareAgent && '외부 AI'].filter(Boolean);
-  return audiences.length ? audiences.join(' · ') : '이 PC만';
+  if (m.conflictIds?.length) return tr('projects.conflictSharingPaused');
+  if (m.expired) return tr('projects.expiredSharingPaused');
+  if (m.stale) return tr('projects.reviewNeeded2');
+  const audiences = [
+    m.shareAI && tr('projects.aiTeam'),
+    m.shareAgent && tr('projects.externalAi'),
+  ].filter(Boolean);
+  return audiences.length ? audiences.join(' · ') : tr('projects.thisPcOnly');
 }
 
 export function matchesText(query: string, ...fields: string[]) {

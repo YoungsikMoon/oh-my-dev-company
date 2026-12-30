@@ -1,0 +1,34 @@
+# Oh My Dev Company 快速上手
+
+[所有語言](../README.md) · [English](../../../README.md) · [한국어](../../../README.ko.md)
+
+Oh My Dev Company（OMDC）是適用於 Windows x64 的 AI 開發團隊管理工具。你可以先和 AI 技術主管討論需求，確認工作計畫後再開始執行，並隨時查看開發、交接與獨立審查的進度。
+
+**應用程式介面目前僅支援英文和韓文。** 本指南沿用英文介面的按鈕名稱。
+
+![英文介面中的訂單管理範例專案、任務清單與對話](../../images/office-en-110.jpg)
+
+## 在 Windows 上安裝或更新
+
+**更新前**請先關閉 OMDC。備份 `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data` 裡的資料庫及其相關檔案，並保留需要的工作副本。備份時請排除存放登入憑證的 `codex-home` 資料夾。
+
+1. 從[最新穩定版發布頁面](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)下載 Windows x64 的 ZIP 壓縮檔和 `.sha256` 檔案，核對壓縮檔的 SHA-256 雜湊值。
+2. 將所有檔案解壓縮到電腦上的新資料夾。應用程式需要 Microsoft Edge WebView2。執行檔未經數位簽署，Windows 可能會顯示警告。
+3. 按兩下 `omdc.exe`，首次啟動時選取 **English**。之後可在 **Settings → Language · 한국어** 分別設定介面語言和 AI 回覆語言。
+
+## 先試用範例專案
+
+按一下 **Open sample project**，無須登入就能在另一個視窗中體驗模擬任務。如果已有自己的專案，可在解壓縮後的資料夾執行 `.\omdc.exe --demo`。
+
+- 開啟任務，在 **Workflow** 查看成員之間如何交接工作，以及審查後做了哪些修改。
+- 在 **Final report** 查看結果。讀完報告後，任務仍會等待審查。確認結果符合需求，再按一下 **Mark complete** 結案。
+
+組織圖上的姓名是 AI 成員的別名。你可以在 **Team & roles** 修改別名與職責。這些名稱不代表相關人士參與或推薦本專案。
+
+## 用在自己的專案
+
+1. 回到主視窗。安裝支援的 Microsoft Store 版 Codex，按一下 **Sign in with ChatGPT**，並在瀏覽器完成登入。若要修改程式碼，還需要安裝 Git。
+2. 透過 **Add project** 選取本機資料夾，接著按一下 **Enable director chat**，開啟與 AI 技術主管的對話。
+3. 在 **New task → Discuss** 說明目標。確認執行計畫及要分享的資料後，按一下 **Start task**。
+
+任務指示和你同意分享的資料會傳送至 OpenAI，可能會使用帳戶的額度。傳送前請移除敏感資訊。開發工作在隔離的 Git 副本中進行，將變更套用到原始儲存庫或推送至 GitHub 都需要你的核准。

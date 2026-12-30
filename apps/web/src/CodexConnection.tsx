@@ -1,3 +1,4 @@
+import { t, locale } from './i18n.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -71,28 +72,25 @@ function LoginProgress({ cancel, cancelling }: { cancel: () => void; cancelling:
       }}
     >
       <DialogTitle id={title}>
-        {cancelling ? '로그인 취소 중' : '브라우저에서 로그인하세요'}
+        {cancelling ? t('tools.cancelingSignIn') : t('tools.signInUsingYourBrowser')}
       </DialogTitle>
       <DialogContent className="cx-wait">
         <p role="status" className="cx-wait-label">
           <LoaderCircle size={18} aria-hidden="true" />
-          {cancelling ? '취소 요청을 처리하고 있습니다.' : 'ChatGPT 인증과 연결 확인 대기 중'}
+          {cancelling
+            ? t('tools.processingCancellation')
+            : t('tools.waitingForChatgptAuthenticationAndConnectionCheck')}
         </p>
         <p id={title + '-help'}>
           {cancelling
-            ? '열린 로그인 탭은 닫아도 됩니다.'
-            : '기본 브라우저에서 ChatGPT 인증을 마치고 이 창으로 돌아오세요. 로그인 후 연결과 사용 가능한 모델을 자동으로 확인합니다.'}
+            ? t('tools.youCanCloseTheSignInTab')
+            : t('tools.finishSigningInToChatgptInYour')}
         </p>
-        {!cancelling && (
-          <p className="mg-text">
-            인증 대기 시간은 최대 5분입니다. 브라우저가 열리지 않으면 취소한 뒤 기본 브라우저 설정을
-            확인하고 다시 시도하세요.
-          </p>
-        )}
+        {!cancelling && <p className="mg-text">{t('tools.signInTimesOutAfterFiveMinutes')}</p>}
       </DialogContent>
       <DialogActions className="mg-footer">
         <button type="button" className="outline" onClick={cancel} disabled={cancelling}>
-          로그인 취소
+          {t('tools.cancelSignIn')}
         </button>
       </DialogActions>
     </Dialog>
@@ -100,9 +98,30 @@ function LoginProgress({ cancel, cancelling }: { cancel: () => void; cancelling:
 }
 
 const confirmation = {
-  login: { title: 'ChatGPT 계정을 변경할까요?', label: '다른 계정으로 로그인' },
-  logout: { title: '이 앱에서 로그아웃할까요?', label: '로그아웃' },
-  connect: { title: 'Codex 연결 확인', label: '동의하고 확인' },
+  login: {
+    get title() {
+      return t('tools.switchChatgptAccount');
+    },
+    get label() {
+      return t('tools.signInWithAnotherAccount');
+    },
+  },
+  logout: {
+    get title() {
+      return t('tools.signOutOfThisApp');
+    },
+    get label() {
+      return t('tools.signOut');
+    },
+  },
+  connect: {
+    get title() {
+      return t('tools.checkCodexConnection');
+    },
+    get label() {
+      return t('tools.agreeAndCheck');
+    },
+  },
 };
 
 export function CodexSetup({
@@ -165,29 +184,23 @@ export function CodexSetup({
     }
   }
 
-  if (disabled)
-    return (
-      <p className="mg-text">
-        예시 모드에서는 PC 점검과 ChatGPT 로그인, 실제 업무 연결을 지원하지 않습니다.
-      </p>
-    );
+  if (disabled) return <p className="mg-text">{t('tools.demoModeDoesNotSupportPcChecks')}</p>;
   if (check.isError && !running)
     return (
       <div className="cx-setup">
-        <p role="alert">
-          PC 점검 결과를 불러오지 못했습니다. 대표실 서버가 실행 중인지 확인하세요.
-        </p>
+        <p role="alert">{t('tools.couldnTLoadPcChecksMakeSure')}</p>
         <button
           type="button"
           className="outline"
           onClick={() => void check.refetch()}
           disabled={check.isFetching || busy}
         >
-          PC 다시 점검
+          {t('tools.recheckPc')}
         </button>
       </div>
     );
-  if (!local) return <p role="status">이 PC의 Codex 설치본과 격리 폴더를 확인하고 있습니다.</p>;
+  if (!local)
+    return <p role="status">{t('tools.checkingCodexInstallationAndIsolatedFoldersOn')}</p>;
   const status = codexSetup(local, connection);
   const ready = status.step === 'ready';
   const blocked = busy || !!running || check.isFetching;
@@ -196,44 +209,40 @@ export function CodexSetup({
     <div className="cx-setup">
       <p role="status" className={'cx-next' + (ready ? ' cx-ready' : '')}>
         {running === 'connect'
-          ? '로그인과 사용 가능한 모델을 확인하고 있습니다.'
+          ? t('tools.checkingSignInAndAvailableModels')
           : running === 'logout'
-            ? '이 앱의 ChatGPT 계정에서 로그아웃하고 있습니다.'
+            ? t('tools.signingOutOfChatgptInThisApp')
             : check.isFetching
-              ? 'PC를 다시 점검하고 있습니다.'
+              ? t('tools.recheckingThisPc')
               : status.summary}
       </p>
       {!status.canVerify && local.windowsX64 && (
         <p className="mg-text">
-          로그인 없이 체험하려면 Windows ZIP을 푼 폴더에서 <code>.\omdc.exe --demo</code>를
-          실행하세요. 직접 빌드했다면 OMDC 소스 폴더에서 <code>npm.cmd run demo</code>를 실행하세요.
+          {t('tools.tryWithoutLogin')} <code>.\omdc.exe --demo</code>
+          {t('tools.tryFromSource')} <code>npm.cmd run demo</code>
+          {t('tools.endCommand')}
         </p>
       )}
       {status.hasAccount && (
         <div className="cx-account">
           {ready && <CheckCircle2 size={17} aria-hidden="true" />}
-          <span>{status.login === '미확인' ? '이전에 확인한 계정' : '이 앱의 계정'}</span>
+          <span>
+            {status.loginUnknown
+              ? t('tools.previouslyVerifiedAccount')
+              : t('tools.accountInThisApp')}
+          </span>
           <strong>{accountName(connection)}</strong>
         </div>
       )}
       {status.showFolders && (
         <div className="cx-guide">
-          <strong>격리 폴더 확인 방법</strong>
-          <p>
-            대표실 데이터 폴더와 그 상위에 .git, .codex, .agents, AGENTS.md 등이 있으면 실행이
-            차단됩니다. 전용 codex-home에는 사용자 설정, 지침, 추가 스킬이나 링크를 두지 마세요.
-          </p>
-          <p>
-            기존 설정을 삭제하지 마세요. 간섭이 없는 위치와 폴더 접근 권한을 확인하고, PC 공통 Codex
-            설정은 관리자에게 문의하세요.
-          </p>
+          <strong>{t('tools.checkIsolatedFolders')}</strong>
+          <p>{t('tools.filesOrFoldersSuchAsGitCodex')}</p>
+          <p>{t('tools.keepExistingSettingsCheckFolderAccessAnd')}</p>
         </div>
       )}
       {status.canVerify && !status.hasAccount && (
-        <p className="mg-text">
-          기본 브라우저에서 인증하면 이 앱이 OpenAI에 연결해 사용 가능한 모델을 자동으로 확인합니다.
-          이때 프로젝트 자료는 보내지 않습니다.
-        </p>
+        <p className="mg-text">{t('tools.afterYouSignInThroughYourDefault')}</p>
       )}
       <div className="ai-row">
         {status.canVerify && (
@@ -246,7 +255,7 @@ export function CodexSetup({
                 onClick={() => void start('login')}
               >
                 <ExternalLink size={16} aria-hidden="true" />
-                {retry ? 'ChatGPT 로그인 다시 시도' : 'ChatGPT로 로그인'}
+                {retry ? t('tools.retryChatgptSignIn') : t('tools.signInWithChatgpt')}
               </button>
             )}
             {local.isolation === 'ready' && (
@@ -257,7 +266,9 @@ export function CodexSetup({
                 onClick={() => ask('connect')}
               >
                 <Cable size={16} aria-hidden="true" />
-                {ready || status.step === 'retry' ? '연결 다시 확인' : '연결 확인'}
+                {ready || status.step === 'retry'
+                  ? t('tools.recheckConnection')
+                  : t('tools.checkConnection')}
               </button>
             )}
             {status.hasAccount && (
@@ -269,7 +280,7 @@ export function CodexSetup({
                   onClick={() => ask('login')}
                 >
                   <ExternalLink size={15} aria-hidden="true" />
-                  계정 변경
+                  {t('tools.switchAccount')}
                 </button>
                 <button
                   className="plain"
@@ -278,7 +289,7 @@ export function CodexSetup({
                   onClick={() => ask('logout')}
                 >
                   <LogOut size={15} aria-hidden="true" />
-                  로그아웃
+                  {t('tools.signOut')}
                 </button>
               </>
             )}
@@ -292,44 +303,46 @@ export function CodexSetup({
             onClick={() => void check.refetch()}
           >
             <RefreshCw size={14} aria-hidden="true" />
-            PC 다시 점검
+            {t('tools.recheckPc')}
           </button>
         )}
       </div>
       <details className="cx-checks" open={!status.canVerify || undefined}>
-        <summary>PC 점검 · 지원 버전과 연결 기록</summary>
+        <summary>{t('tools.pcChecksSupportedVersionsAndConnectionHistory')}</summary>
         <dl>
           <dt>Windows x64</dt>
-          <dd>{local.windowsX64 ? '지원 환경' : '지원하지 않음'}</dd>
-          <dt>Codex 설치본</dt>
+          <dd>{local.windowsX64 ? t('tools.supportedEnvironment') : t('tools.unsupported')}</dd>
+          <dt>{t('tools.codexInstallation')}</dt>
           <dd>
             {status.install}
             {local.version && ' · CLI ' + local.version}
           </dd>
-          <dt>격리 폴더</dt>
+          <dt>{t('tools.isolatedFolder')}</dt>
           <dd>{status.isolation}</dd>
-          <dt>전용 로그인</dt>
+          <dt>{t('tools.appSignIn')}</dt>
           <dd>{status.login}</dd>
-          <dt>업무 연결</dt>
+          <dt>{t('tools.taskConnection')}</dt>
           <dd>{status.result}</dd>
-          <dt>지원 CLI</dt>
+          <dt>{t('tools.supportedCli')}</dt>
           <dd>{local.supportedVersions}</dd>
           {local.release && (
             <>
-              <dt>Codex 앱</dt>
+              <dt>{t('tools.codexApp')}</dt>
               <dd>{local.release}</dd>
             </>
           )}
-          <dt>마지막 확인</dt>
+          <dt>{t('tools.lastChecked')}</dt>
           <dd>
             {connection?.checkedAt
-              ? new Date(connection.checkedAt).toLocaleString('ko-KR')
-              : '기록 없음'}
+              ? new Date(connection.checkedAt).toLocaleString(locale())
+              : t('tools.noHistory')}
           </dd>
         </dl>
         {ready && connection && (
           <p>
-            사용 가능한 모델 · {connection.models.map((model) => model.name || model.id).join(', ')}
+            {t('tools.availableModels', {
+              models: connection.models.map((model) => model.name || model.id).join(', '),
+            })}
           </p>
         )}
         {connection && status.step === 'retry' && <p>{connection.message}</p>}
@@ -341,13 +354,10 @@ export function CodexSetup({
             onClick={() => void check.refetch()}
           >
             <RefreshCw size={14} aria-hidden="true" />
-            PC 다시 점검
+            {t('tools.recheckPc')}
           </button>
         )}
-        <p>
-          PC 점검은 이 컴퓨터에서만 진행합니다. Microsoft Store 앱에 포함된 CLI의 실행 파일을
-          검증합니다. 앱 버전과 CLI 버전은 다릅니다.
-        </p>
+        <p>{t('tools.pcChecksRunLocallyOmdcVerifiesThe')}</p>
       </details>
       {running === 'login' && (
         <LoginProgress
@@ -371,31 +381,19 @@ export function CodexSetup({
           }
         >
           {confirm.version !== version ? (
-            <p role="alert">
-              다른 창에서 설정이 변경됐습니다. 창을 닫고 현재 계정을 다시 확인하세요.
-            </p>
+            <p role="alert">{t('tools.settingsChangedInAnotherWindowCloseThis')}</p>
           ) : confirm.action === 'connect' ? (
             <>
-              <p>
-                전용 폴더에서 Codex를 시작하고, 로그인 상태와 사용 가능한 모델을 확인하기 위해
-                OpenAI에 연결할 수 있습니다.
-              </p>
-              <p>업무를 실행하거나 프로젝트 자료를 전송하지 않습니다.</p>
+              <p>{t('tools.omdcMayStartCodexInADedicated')}</p>
+              <p>{t('tools.noTasksRunAndNoProjectData')}</p>
             </>
           ) : (
             <>
-              <strong>현재 계정 · {accountName(connection)}</strong>
+              <strong>{t('tools.currentAccount', { account: accountName(connection) })}</strong>
               {confirm.action === 'logout' ? (
-                <p>
-                  이 앱의 모든 프로젝트에서 다시 로그인할 때까지 실제 AI 업무를 시작할 수 없습니다.
-                  프로젝트와 업무 기록은 유지됩니다.
-                </p>
+                <p>{t('tools.allProjectsInThisAppMustWait')}</p>
               ) : (
-                <p>
-                  기본 브라우저에서 새 계정으로 인증하세요. 인증이 끝나면 이 앱의 모든 프로젝트에서
-                  사용할 계정이 바뀌며, OpenAI 연결과 사용 가능한 모델을 자동으로 확인합니다.
-                  프로젝트 자료는 보내지 않습니다.
-                </p>
+                <p>{t('tools.signInToTheNewAccountIn')}</p>
               )}
             </>
           )}

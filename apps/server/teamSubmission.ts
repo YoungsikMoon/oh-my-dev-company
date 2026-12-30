@@ -1,5 +1,6 @@
 import type { Submission } from './autoTeam.ts';
 import { goalAssessment } from './taskGoal.ts';
+import { runText as tr } from './responseLanguage.ts';
 import { changedPlan, verifiedScope } from './goalLoop.ts';
 import { FileAssignmentError, validatePlan } from './teamPlan.ts';
 import { stageRoutes } from './teamRouting.ts';
@@ -71,18 +72,29 @@ export function validateSubmission(
     result.goalReview = assessment;
     if (assessment.checks.some((c) => c.verdict === 'unknown')) {
       result.status = 'needs_changes';
-      result.summary =
-        '근거가 부족한 완료 기준이 있습니다. 미확인 항목의 검증 자료를 확인해 주세요.';
+      result.summary = tr(
+        '근거가 부족한 완료 기준이 있습니다. 미확인 항목의 검증 자료를 확인해 주세요.',
+        'Some criteria lack evidence. Review the supporting material for unverified items.',
+      );
     }
     if (assessment.checks.some((item) => item.verdict === 'missing')) {
-      if (result.status === 'done') result.summary = '완료 기준에 미달한 항목이 있습니다.';
+      if (result.status === 'done')
+        result.summary = tr(
+          '완료 기준에 미달한 항목이 있습니다.',
+          'Some acceptance criteria were not met.',
+        );
       result.status = 'needs_changes';
       if (!loop)
         result.summary +=
           '\n' +
           assessment.checks
             .flatMap((item, i) =>
-              item.verdict === 'missing' ? ['기준 ' + (i + 1) + ' 보완 · ' + item.reason] : [],
+              item.verdict === 'missing'
+                ? [
+                    tr('기준 ' + (i + 1) + ' 보완 · ', 'Revisit criterion ' + (i + 1) + ' · ') +
+                      item.reason,
+                  ]
+                : [],
             )
             .join('\n');
     }
@@ -104,7 +116,10 @@ export function validateSubmission(
     result.repair = changedPlan(patch, replanning);
     if (!result.repair) {
       result.status = 'blocked';
-      result.summary = '기존 배정 범위에서 다른 해결 방법과 재검증 계획을 확인하지 못했습니다.';
+      result.summary = tr(
+        '기존 배정 범위에서 다른 해결 방법과 재검증 계획을 확인하지 못했습니다.',
+        'No alternative and recheck plan was found within the assigned scope.',
+      );
     } else result.summary = result.repair.assignment.task;
   }
   let fileIssue = false;
@@ -129,13 +144,26 @@ export function validateSubmission(
       result.status = retry ? 'needs_changes' : 'blocked';
       result.references = [];
       result.summary = [
-        '파일 배정 확인 · ' + actor(error.role).position + ' (' + error.role + ')',
+        tr('파일 배정 확인 · ', 'Check file assignments · ') +
+          actor(error.role).position +
+          ' (' +
+          error.role +
+          ')',
         error.message,
         retry
-          ? '기술이사가 기존 공유 범위에서 파일 배정을 한 번 보완합니다.'
+          ? tr(
+              '기술이사가 기존 공유 범위에서 파일 배정을 한 번 보완합니다.',
+              'The AI Director can revise assignments once within the shared scope.',
+            )
           : correcting
-            ? '한 번 보완한 뒤에도 배정할 수 없습니다. 공유 파일과 지시 내용을 확인해 주세요.'
-            : '재배정과 담당자 검토, 독립 QA에 필요한 실행 횟수가 부족합니다.',
+            ? tr(
+                '한 번 보완한 뒤에도 배정할 수 없습니다. 공유 파일과 지시 내용을 확인해 주세요.',
+                'The revised assignment is still invalid. Check the shared files and instructions.',
+              )
+            : tr(
+                '재배정과 담당자 검토, 독립 QA에 필요한 실행 횟수가 부족합니다.',
+                'Too few calls remain for reassignment, specialist review and independent QA.',
+              ),
       ].join('\n');
     }
   }

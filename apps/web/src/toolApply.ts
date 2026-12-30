@@ -1,3 +1,5 @@
+import { skillProblem } from './skillCopy.ts';
+import { t } from './i18n.ts';
 import {
   catalogLimits,
   inboxId,
@@ -14,7 +16,6 @@ import {
   automationCandidate,
   preferredSkills,
   skillKey,
-  skillProblem,
 } from '../../../packages/contracts/skillAvailability.ts';
 import { catalogState } from './catalogModel.ts';
 import { setSkillUse, skillUseOptions, type SkillUse } from './skillChoices.ts';
@@ -38,20 +39,21 @@ export function currentUse(
 }
 
 export function toolProblem(projectId: string, item: CatalogItem, tool?: string) {
-  if (item.projectId && item.projectId !== projectId) return '다른 프로젝트의 전용 항목입니다.';
+  if (item.projectId && item.projectId !== projectId)
+    return t('tools.thisItemBelongsToAnotherProject');
   if (item.kind === 'skill') return skillProblem(item);
-  if (item.kind !== 'mcp') return '플러그인에 포함된 스킬이나 도구를 따로 선택하세요.';
+  if (item.kind !== 'mcp') return t('tools.selectIndividualSkillsOrToolsFromThe');
   if (item.id === inboxId)
     return item.enabled && item.id + '#' + tool === inboxTool && item.tools?.includes(tool ?? '')
       ? ''
-      : '직원 인계함을 사용할 수 없습니다.';
+      : t('tools.theTeamHandoffInboxIsUnavailable');
   if (!item.managed || !item.endpoint || !item.verified)
-    return '앱에 등록한 HTTP 서버의 연결을 먼저 확인하세요.';
+    return t('tools.verifyTheRegisteredHttpServerConnectionFirst');
   if (
     !item.verified.tools.some((entry) => entry.name === tool) ||
     !item.tools?.includes(tool ?? '')
   )
-    return '연결을 확인한 읽기 전용 도구를 선택하세요.';
+    return t('tools.chooseAVerifiedReadOnlyTool');
   return '';
 }
 
@@ -59,13 +61,13 @@ function validateValues(tool: McpTool, values: Values) {
   for (const field of tool.fields) {
     const value = values[field.name];
     if (!value?.trim()) {
-      if (field.required) return field.name + '에 필수 조회값을 입력하세요.';
+      if (field.required) return t('tools.enterTheRequiredQueryValueFor', { field: field.name });
       continue;
     }
     if (value.length > 500 || /[\p{Cc}\p{Cf}]/u.test(value))
-      return field.name + '에 한 줄로 500자 이내의 값을 입력하세요.';
+      return t('tools.enterUpTo500CharactersOnOne', { field: field.name });
     if (field.type === 'boolean' && !['true', 'false'].includes(value))
-      return field.name + '에서 예 또는 아니요를 선택하세요.';
+      return t('tools.chooseYesOrNoFor', { field: field.name });
     if (field.type === 'number' || field.type === 'integer') {
       const num = Number(value);
       if (
@@ -75,7 +77,7 @@ function validateValues(tool: McpTool, values: Values) {
       )
         return (
           field.name +
-          (field.type === 'integer' ? '에 정수를 입력하세요.' : '에 숫자를 입력하세요.')
+          (field.type === 'integer' ? t('tools.requiresInteger') : t('tools.requiresNumber'))
         );
     }
   }
@@ -109,8 +111,9 @@ export function planToolUse(
   const schema = item.verified?.tools.find((t) => t.name === tool);
   const memberIds = missing(needed, member.allow);
   const problem = toolProblem(project.id, item, tool);
-  if (project.archived || !employee) throw new Error('현재 프로젝트와 직원을 다시 확인하세요.');
-  if (!stop && !employee.active) throw new Error('조직도에서 이 직원을 활성화해 주세요.');
+  if (project.archived || !employee)
+    throw new Error(t('tools.recheckTheCurrentProjectAndTeamMember'));
+  if (!stop && !employee.active) throw new Error(t('tools.activateThisTeamMemberInTheOrg'));
   const revoke =
     skill &&
     stop &&
@@ -118,12 +121,12 @@ export function planToolUse(
     (member.allow.includes(id) || member.required.includes(id));
   if (problem && !revoke) throw new Error(problem);
   if (!stop && id === inboxId && role === 'lead')
-    throw new Error('기술이사는 직원 인계함을 사용하지 않습니다. 다른 직원을 선택하세요.');
+    throw new Error(t('tools.toolApplyTheDirectorDoesNotUseTheHandoff'));
   if (
     system.allow.length + globalIds.length > catalogLimits.allow ||
     local.allow.length + projectIds.length > catalogLimits.allow
   )
-    throw new Error('허용 개수를 초과합니다. 기존 항목의 허용을 먼저 해제하세요.');
+    throw new Error(t('tools.permissionLimitExceededRevokeAnExistingPermission'));
   let next = member;
   let nextProject = {
     ...local,
@@ -148,14 +151,12 @@ export function planToolUse(
     // Downgrading an explicit required skill must keep its source ahead of namesakes.
     const inherits = state.canInherit && !state.shadowed && !state.selected;
     if (use === 'required' && state.requiredConflict)
-      throw new Error('같은 이름으로 항상 사용할 스킬은 한 출처만 지정하세요.');
+      throw new Error(t('tools.setOnlyOneSourcePerSkillName'));
     if (!skillUseOptions(member, id, inherits)[use])
       throw new Error(
         use === 'required'
-          ? '항상 사용은 직원당 최대 ' +
-              catalogLimits.required +
-              '개입니다. 기존 허용 범위를 확인하세요.'
-          : '직원의 허용 또는 제외 한도에 도달했습니다. 기존 항목을 먼저 해제하세요.',
+          ? t('tools.eachTeamMemberCanHaveUpTo', { count: catalogLimits.required })
+          : t('tools.thisTeamMemberReachedThePermissionOr'),
       );
     if (state.usage !== use || (use === 'required' && memberIds.length))
       next = { ...member, ...setSkillUse(member, id, use, inherits) };
@@ -163,16 +164,14 @@ export function planToolUse(
       const updated = { ...projected, members: { ...data.members, [role]: next } };
       const preferred = preferredSkills(updated, role, project.id).get(skillKey(item));
       if (preferred && preferred !== id)
-        throw new Error(
-          '같은 이름의 다른 스킬이 우선합니다. 직원 설정에서 이전 지정을 먼저 확인하세요.',
-        );
+        throw new Error(t('tools.anotherSkillWithTheSameNameTakes'));
     }
   } else if (stop) {
     if (member.allow.includes(toolId))
       next = { ...member, allow: member.allow.filter((key) => key !== toolId) };
   } else {
     if (member.allow.length + memberIds.length > catalogLimits.memberAllow)
-      throw new Error('기존 직원의 허용 항목을 줄인 뒤 다시 시도하세요.');
+      throw new Error(t('tools.reduceThisTeamMemberSPermissionsAnd'));
     if (memberIds.length) next = { ...member, allow: [...member.allow, ...memberIds] };
     if (schema) {
       const external = new Set(
@@ -181,7 +180,7 @@ export function planToolUse(
         ),
       );
       if (next.allow.filter((key) => external.has(key)).length > 4)
-        throw new Error('직원 한 명에게 외부 도구는 최대 4개까지 지정할 수 있습니다.');
+        throw new Error(t('tools.assignUpToFourExternalToolsTo'));
       const issue = validateValues(schema, values);
       if (issue) throw new Error(issue);
       const inputs = Object.fromEntries(
@@ -252,7 +251,7 @@ export function toolSave(plan: ToolPlan, path: string, send: Send) {
   let saved: AiGlobalSettings | undefined;
   function check(version: number, expected: number) {
     if (version !== expected + 1)
-      throw Object.assign(new Error('저장 중 설정이 변경됐습니다. 최신 설정을 확인하세요.'), {
+      throw Object.assign(new Error(t('tools.settingsChangedWhileSavingReviewTheLatest')), {
         status: 409,
       });
   }

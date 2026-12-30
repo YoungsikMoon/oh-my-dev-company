@@ -59,6 +59,12 @@
 .aw-people button:hover {
   background: var(--hover);
 }
+.aw-workspace:lang(en) :is(.aw-pages button, .aw-controls button, .aw-scans button),
+.aw-welcome:lang(en) button {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .aw-pages button[aria-pressed='true'] {
   background: var(--surface);
   color: var(--accent);

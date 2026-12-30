@@ -1,3 +1,4 @@
+import { counter, t as tr, locale } from './i18n.ts';
 import type { Goal, GoalAttempt, GoalReview, GoalStep } from '../../../packages/contracts/goal.ts';
 import type { PostDetail, Run } from '../../../packages/contracts/index.ts';
 import { goalRemaining } from '../../../packages/contracts/goal.ts';
@@ -8,14 +9,30 @@ import { projectFlow } from './graphLayout';
 import './taskGoal.css';
 
 const verdicts = {
-  verified: '달성',
-  missing: '미달',
-  unknown: '미확인',
-  decision: '대표 판단 필요',
-  repair: '자동 보완',
-  limit: '한도 도달',
-  working: '진행 중',
-  pending: '확인 전',
+  get verified() {
+    return tr('workflow.met');
+  },
+  get missing() {
+    return tr('workflow.notMet');
+  },
+  get unknown() {
+    return tr('workflow.unknown');
+  },
+  get decision() {
+    return tr('workflow.ownerDecisionNeeded');
+  },
+  get repair() {
+    return tr('workflow.autoRevision2');
+  },
+  get limit() {
+    return tr('workflow.limitReached');
+  },
+  get working() {
+    return tr('projects.inProgress2');
+  },
+  get pending() {
+    return tr('workflow.notChecked');
+  },
 } as const;
 
 export function GoalChecks({
@@ -68,7 +85,7 @@ export function GoalEvidence({ step, runId }: { step: GoalStep; runId?: string }
       <p>{step.reason}</p>
       {step.plan && (
         <p>
-          <b>다음 계획</b>　{step.plan}
+          <b>{tr('workflow.nextPlan')}</b>　{step.plan}
         </p>
       )}
       {!!step.checks?.length && (
@@ -80,19 +97,19 @@ export function GoalEvidence({ step, runId }: { step: GoalStep; runId?: string }
       )}
       {!!step.files?.length && (
         <p>
-          <b>대상 파일</b>　{linkedText(step.files.join(' · '), scope, false)}
+          <b>{tr('workflow.targetFiles')}</b>　{linkedText(step.files.join(' · '), scope, false)}
         </p>
       )}
       {step.commit && (
         <p>
-          <b>커밋</b>　{step.commit}
+          <b>{tr('delivery.commit')}</b>　{step.commit}
         </p>
       )}
       <small>
-        누적 호출 {step.calls}회 ·{' '}
+        {tr('workflow.callCount', { count: step.calls })} ·{' '}
         {step.tokens === undefined
-          ? '토큰 수 미확인'
-          : step.tokens.toLocaleString('ko-KR') + ' 토큰'}
+          ? tr('workflow.tokenCountUnknown')
+          : step.tokens.toLocaleString(locale()) + tr('workflow.tokens')}
       </small>
     </>
   );
@@ -110,21 +127,28 @@ export function GoalHistory({
   if (!attempts?.length) return null;
   return (
     <details className="goal-history">
-      <summary>검증과 보완 기록 {attempts.length}건</summary>
+      <summary>
+        {tr('workflow.checksAndRevisions')} {attempts.length}
+        {counter('entries')}
+      </summary>
       <ol>
         {attempts.map((step, i) => (
           <li key={i}>
             <strong>
-              {step.round}차 · {step.attempt ? '보완 ' + step.attempt + '회' : '최초 검증'} ·{' '}
-              {verdicts[step.outcome]}
+              {step.round}
+              {tr('chat.roundSeparator')}{' '}
+              {step.attempt
+                ? tr('workflow.revision') + step.attempt + counter('times')
+                : tr('workflow.initialCheck')}{' '}
+              · {verdicts[step.outcome]}
             </strong>
             <time dateTime={step.createdAt}>
-              {new Date(step.createdAt).toLocaleTimeString('ko-KR')}
+              {new Date(step.createdAt).toLocaleTimeString(locale())}
             </time>
             <GoalEvidence step={step} runId={step.runId} />
             {reviewOf(goal, step.review) && (
               <details>
-                <summary>이때의 기준별 판정</summary>
+                <summary>{tr('workflow.criteriaAtThisPoint')}</summary>
                 <GoalChecks
                   criteria={goal.criteria}
                   review={step.review}
@@ -135,7 +159,7 @@ export function GoalHistory({
             )}
             {inspect && (
               <button type="button" className="link" onClick={() => inspect(step)}>
-                업무 흐름 보기
+                {tr('chat.viewWorkflow')}
               </button>
             )}
           </li>
@@ -162,7 +186,9 @@ export function GoalReport({ run }: { run: Run }) {
   return (
     <section className="goal-report">
       <h3>
-        목표 검증{count !== undefined && ' · ' + count + '/' + snapshot.criteria.length + '개 달성'}
+        {tr('workflow.goalCheck')}
+        {count !== undefined &&
+          ' · ' + count + '/' + snapshot.criteria.length + tr('workflow.met2')}
       </h3>
       {snapshot.objective && <p>{snapshot.objective}</p>}
       <GoalChecks
@@ -173,7 +199,7 @@ export function GoalReport({ run }: { run: Run }) {
       {last && last.outcome !== 'verified' && <p>{last.reason}</p>}
       {review?.next && (
         <p>
-          <b>QA 제안</b>　{review.next}
+          <b>{tr('workflow.qaSuggestion')}</b>　{review.next}
         </p>
       )}
       <GoalHistory attempts={attempts} goal={{ id: snapshot.id, criteria: snapshot.criteria }} />
@@ -193,22 +219,22 @@ export function GoalProgress({ goal, post, run }: { goal: Goal; post: PostDetail
       : '';
   const next =
     post.status === 'reconciling'
-      ? '종료 확인 필요'
+      ? tr('workflow.confirmStop')
       : goal.state === 'paused'
-        ? '일시정지'
+        ? tr('workflow.pause')
         : !isClosed(post.status)
-          ? pending || '실행 중'
+          ? pending || tr('workflow.running')
           : post.approvalPending
-            ? '원본 반영 검토'
+            ? tr('workflow.reviewLocalChanges')
             : last?.outcome === 'decision'
-              ? '대표 판단 필요'
+              ? tr('workflow.ownerDecisionNeeded')
               : last?.outcome === 'limit'
-                ? '한도 도달'
+                ? tr('workflow.limitReached')
                 : post.completedAt
-                  ? '대표 확인 완료'
+                  ? tr('workflow.ownerReviewed')
                   : current
-                    ? '결과 검토'
-                    : '다음 지시 대기';
+                    ? tr('workflow.reviewResults2')
+                    : tr('workflow.awaitingInstructions');
   const repairing = !isClosed(post.status) && last?.outcome === 'repair';
   const title = [goal.objective, next, last?.reason].filter(Boolean).join(' · ');
   return (
@@ -217,10 +243,17 @@ export function GoalProgress({ goal, post, run }: { goal: Goal; post: PostDetail
         {goal.objective} · <b>{next}</b>
       </span>
       <span>
-        {post.round}차 · {!!goal.autoUsed && '자동 보완 ' + goal.autoUsed + '회 · '}추가{' '}
-        {goalRemaining(goal, post.round)}회 남음
+        {post.round}
+        {tr('chat.roundSeparator')}{' '}
+        {!!goal.autoUsed && tr('workflow.revisionNumber', { round: goal.autoUsed })}
+        {tr('delivery.add')} {goalRemaining(goal, post.round)}
+        {tr('workflow.remaining')}
       </span>
-      {repairing && <span className="goal-reason">보완 사유 · {last.reason}</span>}
+      {repairing && (
+        <span className="goal-reason">
+          {tr('workflow.reasonForRevision')} {last.reason}
+        </span>
+      )}
     </div>
   );
 }

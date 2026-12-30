@@ -14,6 +14,7 @@ import { excerpt } from './directorModel.ts';
 import { domainContext } from './domainContext.ts';
 import { domainId } from './domainInput.ts';
 import { roster } from './migration.ts';
+import { displayText } from './localDefaults.ts';
 import { activeBoard, fields, reject } from './projects.ts';
 import { reserveSkillRequest } from './skillRun.ts';
 import {
@@ -155,7 +156,12 @@ export async function taskPlan(
   // Reserve only an idempotency key. The conversation, attachments and task
   // remain unsaved. There is no transaction or project lock during inference.
   check();
-  status('프로젝트 설정과 사용할 수 있는 채널을 확인하고 있습니다.');
+  status(
+    displayText(
+      '프로젝트 설정과 사용할 수 있는 채널을 확인하고 있습니다.',
+      'Checking project settings and available channels…',
+    ),
+  );
   const { model, effort, prompt, schema, resolve } = tx(() => {
     check();
     const data = aiSettings(db, projectId, false);
@@ -183,7 +189,7 @@ export async function taskPlan(
 
   let rawResult: string;
   try {
-    status('AI 기술이사에게 연결하고 있습니다.');
+    status(displayText('AI 기술이사에게 연결하고 있습니다.', 'Connecting to the AI Director…'));
     const output = await runner({
       model,
       effort,
@@ -194,13 +200,24 @@ export async function taskPlan(
       onEvent(event) {
         if (event.kind === 'thread') {
           check();
-          status('의논 전용 대화를 열었습니다.');
+          status(
+            displayText(
+              '의논 전용 대화를 열었습니다.',
+              'Opened a discussion without starting a task.',
+            ),
+          );
         } else if (event.kind === 'turn') {
           check();
           status(
             req.purpose === 'draft'
-              ? '합의한 조건과 완료 기준을 정리하고 있습니다.'
-              : '요청과 이전 대화를 바탕으로 확인할 점을 검토하고 있습니다.',
+              ? displayText(
+                  '합의한 조건과 완료 기준을 정리하고 있습니다.',
+                  'Summarizing agreed requirements and acceptance criteria…',
+                )
+              : displayText(
+                  '요청과 이전 대화를 바탕으로 확인할 점을 검토하고 있습니다.',
+                  'Checking the request and earlier messages for open questions…',
+                ),
           );
         }
       },
@@ -217,7 +234,12 @@ export async function taskPlan(
     reject('기술이사에게 연결하지 못했습니다. 연결 상태를 확인해 주세요.', 409);
   }
   check();
-  status('기술이사 응답과 업무 범위를 확인하고 있습니다.');
+  status(
+    displayText(
+      '기술이사 응답과 업무 범위를 확인하고 있습니다.',
+      'Checking the AI Director’s response and task scope…',
+    ),
+  );
   const result = parsePlan(rawResult, req.purpose, resolve);
   if (result.draft) activeBoard(db, projectId, result.draft.boardId);
   return result;

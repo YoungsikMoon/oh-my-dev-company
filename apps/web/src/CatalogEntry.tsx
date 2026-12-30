@@ -1,6 +1,8 @@
+import { catalogSource, skillPlan, catalogName } from './skillCopy.ts';
+import { t } from './i18n.ts';
 import { useState } from 'react';
-import { catalogSource, inboxId, type CatalogItem } from '../../../packages/contracts/ai.ts';
-import { canRunSkill, skillPlan } from '../../../packages/contracts/skillRun.ts';
+import { inboxId, type CatalogItem } from '../../../packages/contracts/ai.ts';
+import { canRunSkill } from '../../../packages/contracts/skillRun.ts';
 import { SkillRunDialog } from './SkillRunDialog';
 import type { CatalogProps } from './AiCatalog';
 import { CatalogIssue, CatalogSource, PluginContents } from './CatalogEntryDetails';
@@ -77,8 +79,8 @@ export function CatalogEntry({
       ? (local.project?.members.flatMap((member) => {
           const pref = local.data.members[member.role];
           if (!pref || !member.active) return [];
-          if (pref.exclude?.includes(item.id)) return [member.name + ' (사용 안 함)'];
-          if (pref.required.includes(item.id)) return [member.name + ' (항상 사용)'];
+          if (pref.exclude?.includes(item.id)) return [t('tools.donTUse', { name: member.name })];
+          if (pref.required.includes(item.id)) return [t('tools.alwaysUse', { name: member.name })];
           return pref.allow.includes(item.id) ? [member.name] : [];
         }) ?? [])
       : [];
@@ -112,19 +114,19 @@ export function CatalogEntry({
             className={(issue && !manual) || review ? 'catalog-state warning' : 'catalog-state'}
           >
             {review
-              ? '변경 검토 필요'
+              ? t('tools.reviewChanges')
               : guidance && !issue
                 ? status
                 : plan && unavailable
                   ? !withinScope
-                    ? '전역 허용 필요'
+                    ? t('tools.globalPermissionRequired')
                     : !selected
-                      ? '허용 필요'
-                      : '직접 실행 허용'
+                      ? t('tools.permissionRequired')
+                      : t('tools.allowDirectRuns')
                   : unavailable
                     ? selected
-                      ? '허용됨 · 실행 제외'
-                      : '신규 허용 불가'
+                      ? t('tools.allowedRunsExcluded')
+                      : t('tools.cannotGrantAccess')
                     : status}
           </span>
           {review ? (
@@ -139,7 +141,10 @@ export function CatalogEntry({
               <label className="ai-check">
                 <input
                   type="checkbox"
-                  aria-label={item.name + ' · ' + catalogSource(item) + ' 자동 선택 제외'}
+                  aria-label={t('tools.excludeFromAutomaticSelection', {
+                    name: catalogName(item),
+                    source: catalogSource(item),
+                  })}
                   checked={exclude.includes(item.id)}
                   disabled={!options.off}
                   onChange={(e) =>
@@ -148,16 +153,19 @@ export function CatalogEntry({
                     )
                   }
                 />
-                자동 선택 제외
+                {t('tools.catalogEntryExcludeFromAutomaticSelection')}
               </label>
             ) : selected || required.includes(item.id) ? (
               <button type="button" className="link" onClick={() => choose(item.id, false)}>
-                {usage === 'required' ? '항상 사용 해제' : '직원 지정 해제'}
+                {usage === 'required' ? t('tools.stopRequiring') : t('tools.unassign')}
               </button>
             ) : null
           ) : options ? (
             <select
-              aria-label={item.name + ' · ' + catalogSource(item) + ' 사용 방식'}
+              aria-label={t('tools.usageFor', {
+                name: catalogName(item),
+                source: catalogSource(item),
+              })}
               value={usage}
               disabled={!!issue && usage === 'off'}
               onChange={(e) =>
@@ -165,13 +173,15 @@ export function CatalogEntry({
               }
             >
               <option value="off" disabled={!options.off}>
-                사용 안 함
+                {t('tools.catalogEntryDonTUse')}
               </option>
               <option value="optional" disabled={!!issue || !options.optional}>
-                {automatic || inherit ? '프로젝트 자동 선택' : '직원 지정 · 업무에 따라 사용'}
+                {automatic || inherit
+                  ? t('tools.projectAutomaticSelection')
+                  : t('tools.assignedUseAsNeeded')}
               </option>
               <option value="required" disabled={!!issue || !options.required || requiredConflict}>
-                항상 사용
+                {t('tools.catalogEntryAlwaysUse')}
               </option>
             </select>
           ) : selected ||
@@ -181,20 +191,23 @@ export function CatalogEntry({
             <label className="ai-check">
               <input
                 type="checkbox"
-                aria-label={item.name + ' · ' + catalogSource(item) + ' 사용 허용'}
+                aria-label={t('tools.catalogEntryAllow', {
+                  name: catalogName(item),
+                  source: catalogSource(item),
+                })}
                 checked={selected}
                 disabled={!selected && ((!manual && (unavailable || !!issue)) || !remaining)}
                 onChange={(e) => choose(item.id, e.target.checked)}
               />
               {manual
                 ? expanded
-                  ? '프로젝트 허용'
-                  : '사용 허용'
+                  ? t('tools.allowInProject')
+                  : t('tools.allowUse')
                 : selected && issue
-                  ? '기존 선택 해제'
+                  ? t('tools.clearSelection')
                   : item.kind === 'mcp'
-                    ? '서버 허용'
-                    : '사용 허용'}
+                    ? t('tools.allowServer')
+                    : t('tools.allowUse')}
             </label>
           ) : null}
           {options &&
@@ -203,11 +216,11 @@ export function CatalogEntry({
               <button type="button" className="link" onClick={() => choose(item.id, false)}>
                 {exclude.includes(item.id)
                   ? inherit
-                    ? '제외 해제 · 자동 선택 복원'
-                    : '제외 해제'
+                    ? t('tools.clearExclusionRestoreAutomaticSelection')
+                    : t('tools.clearExclusion')
                   : canInherit
-                    ? '직접 지정 해제 · 프로젝트 설정 따름'
-                    : '지정 해제'}
+                    ? t('tools.unassignFollowProjectSettings')
+                    : t('tools.removeAssignment')}
               </button>
             )}
           {direct && (
@@ -215,10 +228,10 @@ export function CatalogEntry({
               type="button"
               className="outline"
               disabled={locked}
-              aria-label={item.name + ' 직접 실행'}
+              aria-label={t('tools.runDirectly', { name: catalogName(item) })}
               onClick={() => openRun(true)}
             >
-              {locked ? '저장 후 직접 실행' : '직접 실행'}
+              {locked ? t('tools.saveToRun') : t('tools.catalogEntryRunDirectly')}
             </button>
           )}
           {local?.apply && skill && !unavailable && !review && (
@@ -226,10 +239,10 @@ export function CatalogEntry({
               type="button"
               className="outline"
               disabled={local.locked}
-              aria-label={item.name + ' 직원에게 적용'}
+              aria-label={t('tools.applyToTeam', { name: catalogName(item) })}
               onClick={() => local.apply?.(item)}
             >
-              직원에게 적용
+              {t('tools.catalogEntryApplyToTeam')}
             </button>
           )}
           {catalog.scope === 'system' && item.managed && (
@@ -241,18 +254,18 @@ export function CatalogEntry({
                   disabled={catalog.locked}
                   onClick={() => catalog.manage('verify', item)}
                 >
-                  {item.verified ? '다시 확인' : '연결 확인'}
+                  {item.verified ? t('tools.checkAgain') : t('tools.checkConnection')}
                 </button>
               )}
               {!item.pluginId && (
                 <button
                   className="link"
                   type="button"
-                  aria-label={item.name + ' 삭제'}
+                  aria-label={t('tools.delete', { name: catalogName(item) })}
                   disabled={catalog.locked}
                   onClick={() => catalog.manage('remove', item)}
                 >
-                  삭제
+                  {t('tools.catalogEntryDelete')}
                 </button>
               )}
             </div>
@@ -272,16 +285,16 @@ export function CatalogEntry({
           {guidance ? (
             <>
               <p>
-                <strong>직원 자동 활용</strong> · {guidance}
+                <strong>{t('tools.automaticTeamUse')}</strong> · {guidance}
               </p>
               <small>
                 {issue ||
                   (shadowed
-                    ? '같은 이름의 다른 출처가 우선합니다.'
+                    ? t('tools.anotherSourceWithThisNameTakesPriority')
                     : automatic
-                      ? '업무에 맞으면 선택됩니다. 직원에게 직접 지정하거나 항상 사용하도록 고정할 수는 없습니다.'
-                      : '프로젝트 허용과 직원별 제외 설정을 확인하세요.')}
-                {plan && ' 직접 실행은 별도로 확인하고 한 번씩 진행합니다.'}
+                      ? t('tools.availableForRelevantTasksThroughAutomaticSelection')
+                      : t('tools.checkProjectPermissionsAndIndividualExclusions'))}
+                {plan && t('tools.directRunsRequireConfirmationEachTime')}
               </small>
             </>
           ) : plan && unavailable ? (
@@ -289,7 +302,7 @@ export function CatalogEntry({
               <p>
                 <strong>{plan.title}</strong> · {plan.description}
               </p>
-              <small>직원 업무 제한 사유 · {skill.reason}</small>
+              <small>{t('tools.teamRestriction', { reason: skill.reason })}</small>
             </>
           ) : (
             <>
@@ -300,9 +313,7 @@ export function CatalogEntry({
         </div>
       )}
       {requiredConflict && !unavailable && (
-        <small className="ai-reason">
-          같은 이름의 다른 출처가 ‘항상 사용’으로 지정되어 있습니다. 한 출처만 남기세요.
-        </small>
+        <small className="ai-reason">{t('tools.anotherSourceWithTheSameNameIs')}</small>
       )}
       {skill && skill.peers.length > 1 && (
         <SourceComparison

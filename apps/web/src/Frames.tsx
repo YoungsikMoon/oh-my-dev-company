@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useState } from 'react';
 import { X, ZoomIn, ZoomOut } from 'lucide-react';
 import { frameLabel, type Frame } from './skillRunFiles';
@@ -15,7 +16,7 @@ export function Frames({ frames, remove }: { frames: Frame[]; remove?: (index: n
             <button
               type="button"
               className="sr-zoom"
-              aria-label={label + (expanded === frame ? ' 작게 보기' : ' 크게 보기')}
+              aria-label={label + (expanded === frame ? tr('desk.minimize') : tr('chat.zoomIn'))}
               aria-expanded={expanded === frame}
               onClick={() => setExpanded(expanded === frame ? undefined : frame)}
             >
@@ -28,7 +29,7 @@ export function Frames({ frames, remove }: { frames: Frame[]; remove?: (index: n
                 <button
                   className="icon"
                   type="button"
-                  aria-label={label + ' 제외'}
+                  aria-label={label + tr('desk.exclude')}
                   onClick={() => {
                     if (expanded === frame) setExpanded(undefined);
                     remove(index);

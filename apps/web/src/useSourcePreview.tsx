@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { AiSettingsData, SourcePreview } from '../../../packages/contracts/ai.ts';
@@ -59,7 +60,7 @@ export function useSourcePreview(
           {fixed.join(' · ')}
           {projectId && conflicts.length > 0 && (
             <div role="alert">
-              제외한 파일이 고정 자료로 변경되었습니다. {conflicts.join(' · ')}{' '}
+              {tr('chat.anExcludedFileIsNowPinned')} {conflicts.join(' · ')}{' '}
               <button
                 type="button"
                 className="link"
@@ -69,7 +70,7 @@ export function useSourcePreview(
                   if (next) change(next);
                 }}
               >
-                이 파일도 포함
+                {tr('chat.includeThisFile')}
               </button>
             </div>
           )}
@@ -82,19 +83,20 @@ export function useSourcePreview(
   const { selected, excluded } = previewFiles(preview?.files ?? [], hidden);
   const refresh = (
     <button type="button" className="link" onClick={() => void q.refetch()}>
-      다시 찾기
+      {tr('chat.searchAgain')}
     </button>
   );
   const control = preview ? (
     <div className="source-preview">
       <div className="ai-row">
         <strong>
-          전송할 파일 {selected.length}개 ·{' '}
-          {Math.ceil(selected.reduce((n, f) => n + f.bytes, 0) / 1024)} KiB
+          {tr('chat.filesToShare')} {selected.length}
+          {tr('tasks.itemDivider')} {Math.ceil(selected.reduce((n, f) => n + f.bytes, 0) / 1024)}{' '}
+          KiB
         </strong>
         {refresh}
       </div>
-      <ul aria-label="전송할 파일과 선택 이유" tabIndex={0}>
+      <ul aria-label={tr('chat.selectedFilesAndReasons')} tabIndex={0}>
         {preview.files.map((f) => (
           <li key={f.path}>
             <label>
@@ -108,14 +110,12 @@ export function useSourcePreview(
               />
               <code>{f.path}</code>
             </label>
-            <small>{hidden?.has(f.path) ? '전송 제외' : f.reason}</small>
+            <small>{hidden?.has(f.path) ? tr('chat.exclude') : f.reason}</small>
           </li>
         ))}
       </ul>
-      {!selected.length && <div role="alert">전송할 파일을 한 개 이상 선택하세요.</div>}
-      {preview.truncated && (
-        <div>탐색 한도에 도달했습니다. 빠진 자료는 프로젝트 설정에서 고정할 수 있습니다.</div>
-      )}
+      {!selected.length && <div role="alert">{tr('chat.selectAtLeastOneFileToShare')}</div>}
+      {preview.truncated && <div>{tr('chat.searchLimitReachedPinMissingFilesInProject')}</div>}
     </div>
   ) : enabled && q.isError ? (
     <div role="alert">
@@ -124,8 +124,8 @@ export function useSourcePreview(
   ) : (
     <div role="status">
       {active
-        ? '이 PC에서 관련 파일을 찾고 있습니다.'
-        : '제목과 지시 내용을 입력하면 전송할 파일을 먼저 보여 드립니다.'}
+        ? tr('chat.findingRelevantFilesOnThisPc')
+        : tr('chat.enterATitleAndInstructionsToPreviewShared')}
     </div>
   );
   return {

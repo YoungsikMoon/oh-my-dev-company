@@ -1,3 +1,5 @@
+import { checkStatus } from './checkStatus.ts';
+import { runText as tr } from './responseLanguage.ts';
 import type { Proposal, Submission } from './autoTeam.ts';
 import { assignedLookups } from './mcpPolicy.ts';
 import { readInbox } from './inbox.ts';
@@ -119,12 +121,12 @@ export async function executeTurn(
           verifyInputs();
           if (response) {
             toolResults.push({ name, text: response.text });
-            toolNotes.push(name + ' 완료');
+            toolNotes.push(name + tr(' 완료', ' completed'));
             recordTool(name, '호출 완료');
           } else {
             recordTool(name, '호출 실패');
             meta.skipped.push(name + ' · 완료 근거나 결과를 확인하지 못했습니다.');
-            toolNotes.push(name + ' 미완료');
+            toolNotes.push(name + tr(' 미완료', ' incomplete'));
             report.omitted = true;
           }
         }
@@ -135,7 +137,12 @@ export async function executeTurn(
             if (!root || !registered.length) reject('공유한 Git 추적 파일이 없습니다.');
             const text = skillGitSummary(root, registered);
             toolResults.push({ name: 'Git 변경 요약', text });
-            toolNotes.push('지정한 소스의 Git 변경 요약 확인');
+            toolNotes.push(
+              tr(
+                '지정한 소스의 Git 변경 요약 확인',
+                'Reviewed the Git summary for the selected sources.',
+              ),
+            );
             recordTool('지정 파일 Git 변경 요약', '호출 완료');
           } catch {
             recordTool('지정 파일 Git 변경 요약', '호출 실패');
@@ -188,7 +195,10 @@ export async function executeTurn(
       });
       if (attach) {
         recordTool('첨부 장면 ' + images.length + '장 전달', '호출 완료');
-        if (primary) toolNotes.push('첨부 장면 ' + images.length + '장 전달');
+        if (primary)
+          toolNotes.push(
+            tr('첨부 장면 ' + images.length + '장 전달', 'Images shared · ' + images.length),
+          );
       }
     } finally {
       attempt.close();
@@ -246,7 +256,12 @@ export async function executeTurn(
       if (browser)
         publish({
           kind: 'tool.observed',
-          activity: { node, state: '브라우저 QA', names: [browser] },
+          activity: {
+            node,
+            state: '브라우저 QA',
+            names: [browser],
+            checkStatuses: [checkStatus(browser)],
+          },
         });
       if (!dev.passed) result.status = 'needs_changes';
       else {

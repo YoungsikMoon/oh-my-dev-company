@@ -1,3 +1,4 @@
+import { t as tr, locale } from './i18n.ts';
 import {
   createContext,
   memo,
@@ -8,22 +9,24 @@ import {
   useState,
 } from 'react';
 import { CornerDownRight, LockKeyhole, Reply } from 'lucide-react';
-import { workflows, type Comment, type PostDetail } from '../../../packages/contracts/index.ts';
+import { workflows } from './channelPresets.ts';
+import { type Comment, type PostDetail } from '../../../packages/contracts/index.ts';
 import { api, refresh } from './api';
 import { Avatar } from './Avatar';
 import type { Composer } from './ChatComposer';
 import { CommentAttachments } from './ChatImages';
 import type { proposalFor } from './chatIntent';
 import { quotePreview } from './chatMarkdown';
-import { revisionPrefix, type ChatItem } from './chatTimeline';
+import { commentPreview, revisionPrefix, type ChatItem } from './chatTimeline';
 import { CopyAnswer } from './DirectorChat';
 import { executionLabel } from './execution';
 import { time } from './inboxModel';
 import { Markdown } from './Markdown';
+import { useTranslation } from 'react-i18next';
 
 export function Stamp({ date }: { date: string }) {
   return (
-    <time title={new Date(date).toLocaleString('ko-KR')} dateTime={date}>
+    <time title={new Date(date).toLocaleString(locale())} dateTime={date}>
       {time(date)}
     </time>
   );
@@ -65,12 +68,20 @@ export const MessageBubble = memo(function MessageBubble({
   history?: ReactNode;
 }) {
   const c = row.comment;
+  useTranslation();
   const report = c?.kind === 'report';
   const director = c?.director === true;
   const instruction = row.kind === 'instruction';
-  const name = report || director ? c.leadName || c.leadPosition || '기술이사' : '대표';
+  const name =
+    report || director ? c.leadName || c.leadPosition || tr('chat.aiDirector2') : tr('chat.owner');
   const revision = c?.kind === 'instruction' && c.body.startsWith(revisionPrefix);
-  const label = report ? '최종 보고' : revision ? '보완 요청' : c ? '추가 지시' : '업무 지시';
+  const label = report
+    ? tr('chat.finalReport')
+    : revision
+      ? tr('chat.revisionRequest')
+      : c
+        ? tr('chat.additionalInstructions')
+        : tr('chat.taskBrief');
   return (
     <div
       className={'om-message ' + (report ? 'om-report' : director ? 'om-director' : 'om-mine')}
@@ -80,30 +91,40 @@ export const MessageBubble = memo(function MessageBubble({
       <div className="om-body">
         <div className="om-byline">
           <strong>{name}</strong>
-          {director && <span>AI 기술이사</span>}
+          {director && <span>{tr('chat.aiDirector')}</span>}
           {c?.localOnly && (
             <span className="om-state">
               <LockKeyhole size={12} />
-              {shared ? '로컬 댓글 · AI 요청에 선택됨' : '로컬 댓글 · AI 대화에서 제외'}
+              {shared
+                ? tr('chat.localCommentIncludedInAiRequest')
+                : tr('chat.localCommentExcludedFromAiChat')}
             </span>
           )}
           {response && (
             <>
-              {response?.kind === 'clarify' && <span className="om-round">추가 확인 필요</span>}
-              {response?.kind === 'supplement' && <span className="om-round">보고 보완 제안</span>}
-              {response?.kind === 'separate' && <span className="om-round">별도 업무 제안</span>}
-              {response?.kind === 'opinion' && <span className="om-round">의견 확인</span>}
+              {response?.kind === 'clarify' && (
+                <span className="om-round">{tr('chat.clarificationNeeded')}</span>
+              )}
+              {response?.kind === 'supplement' && (
+                <span className="om-round">{tr('chat.reportUpdateSuggested')}</span>
+              )}
+              {response?.kind === 'separate' && (
+                <span className="om-round">{tr('chat.separateTaskSuggested')}</span>
+              )}
+              {response?.kind === 'opinion' && (
+                <span className="om-round">{tr('chat.feedbackReceived')}</span>
+              )}
               {suggested && (
                 <span className="om-round">
                   {response.kind === 'draft'
-                    ? '후속 작업 초안'
+                    ? tr('chat.followUpDraft')
                     : response.kind === 'resume'
-                      ? '업무 재개 제안'
+                      ? tr('chat.resumeTask')
                       : response.kind === 'review'
-                        ? '읽기 전용 검토 제안'
+                        ? tr('chat.readOnlyReviewSuggested')
                         : suggested.intent === 'revise'
-                          ? '보완 제안'
-                          : '추가 작업 제안'}
+                          ? tr('chat.revisionSuggested')
+                          : tr('chat.moreWorkSuggested')}
                 </span>
               )}
             </>
@@ -111,9 +132,7 @@ export const MessageBubble = memo(function MessageBubble({
 
           {report && c.leadPosition && c.leadPosition !== name && <span>{c.leadPosition}</span>}
           {(report || instruction) && (
-            <span className="om-round">
-              {row.round}차 {label}
-            </span>
+            <span className="om-round">{tr('chat.runWithLabel', { round: row.round, label })}</span>
           )}
           <Stamp date={row.createdAt} />
           {report && <Seen comment={c} visible={visible} />}
@@ -126,9 +145,16 @@ export const MessageBubble = memo(function MessageBubble({
           >
             <CornerDownRight size={13} />
             <span>
-              {parent.round}차{' '}
-              {parent.kind === 'report' ? '보고' : parent.director ? '답변' : '댓글'} ·{' '}
-              {quotePreview(parent.body) || '원문 보기'}
+              {tr('chat.runWithLabel', {
+                round: parent.round,
+                label:
+                  parent.kind === 'report'
+                    ? tr('chat.report')
+                    : parent.director
+                      ? tr('chat.answer')
+                      : tr('chat.comment'),
+              })}{' '}
+              · {quotePreview(commentPreview(parent)) || tr('chat.viewOriginal')}
             </span>
           </button>
         )}
@@ -143,13 +169,13 @@ export const MessageBubble = memo(function MessageBubble({
           )}
           {!c && post.criteria && (
             <div className="om-condition">
-              <b>완료 기준</b>
+              <b>{tr('chat.acceptanceCriteria')}</b>
               <Markdown text={post.criteria} />
             </div>
           )}
           {!c && post.restrictions && (
             <div className="om-condition">
-              <b>제한사항</b>
+              <b>{tr('chat.constraints')}</b>
               <Markdown text={post.restrictions} />
             </div>
           )}
@@ -160,7 +186,7 @@ export const MessageBubble = memo(function MessageBubble({
             {executionLabel(actual, c?.mode ?? post.mode)}
           </div>
         )}
-        {report && !actual && <div className="om-meta">모의 결과 · 원본 미반영</div>}
+        {report && !actual && <div className="om-meta">{tr('chat.simulationSourceUnchanged')}</div>}
         {notices}
         <div className="om-buttons">
           {children}
@@ -179,7 +205,7 @@ export const MessageBubble = memo(function MessageBubble({
               }
             >
               <Reply size={13} />
-              {c.localOnly ? '로컬 답글' : '답글'}
+              {c.localOnly ? tr('chat.localReply') : tr('chat.reply')}
             </button>
           )}
         </div>
@@ -254,9 +280,9 @@ export function Seen({ comment, visible }: { comment: Comment; visible: boolean 
   if (comment.read) return null;
   return failed ? (
     <button className="link" onClick={() => setFailed(false)}>
-      읽음 재시도
+      {tr('chat.retryMarkingAsRead')}
     </button>
   ) : (
-    <span className="new" ref={marker} aria-label="읽지 않음" />
+    <span className="new" ref={marker} aria-label={tr('chat.unread')} />
   );
 }

@@ -1,3 +1,4 @@
+import { t } from './i18n.ts';
 import { useId } from 'react';
 import {
   ChevronRight,
@@ -16,32 +17,52 @@ import './projectSkillAutomation.css';
 const features = [
   {
     field: 'web',
-    title: '웹 조사',
-    detail: '조사에 필요할 때 제목과 지시에서 만든 검색어를 외부 검색 서비스로 전송',
+    get title() {
+      return t('tools.webResearch');
+    },
+    get detail() {
+      return t('tools.sendSearchTermsBasedOnTheTitle');
+    },
     icon: Globe,
   },
   {
     field: 'documents',
-    title: '문서 생성',
-    detail: '문서 작성을 요청하면 직원 QA 통과 후 이 PC에 파일로 저장',
+    get title() {
+      return t('tools.documentGeneration');
+    },
+    get detail() {
+      return t('tools.saveRequestedDocumentsToThisPcAfter');
+    },
     icon: FileText,
   },
   {
     field: 'media',
-    title: '첨부 장면 분석',
-    detail: '직접 첨부한 장면만 주 담당자·장면 분석 직원·QA에게 전달',
+    get title() {
+      return t('tools.analyzeAttachedFrames');
+    },
+    get detail() {
+      return t('tools.shareOnlyTheFramesYouAttachWith');
+    },
     icon: Images,
   },
   {
     field: 'review',
-    title: '교차 검토',
-    detail: '다른 관점이 필요할 때 추가 검토 요청',
+    get title() {
+      return t('tools.crossReview');
+    },
+    get detail() {
+      return t('tools.requestAnotherReviewWhenADifferentPerspective');
+    },
     icon: MessagesSquare,
   },
   {
     field: 'git',
-    title: '지정 파일의 Git 변경 요약',
-    detail: '직접 지정한 자료 중 Git이 추적하는 파일의 변경 통계만 사용',
+    get title() {
+      return t('tools.gitSummaryForSelectedFiles');
+    },
+    get detail() {
+      return t('tools.useOnlyChangeStatisticsForSelectedGit');
+    },
     icon: GitBranch,
   },
 ] as const;
@@ -87,15 +108,16 @@ export function ProjectSkillAutomation({
         <div>
           <strong id={title}>
             <Sparkles size={16} aria-hidden="true" />
-            직원 스킬 자동 활용
+            {t('tools.automaticSkillSelection')}
           </strong>
           <small>
             {mode === 'extended'
-              ? '확장 자동 선택'
+              ? t('tools.extendedAutomaticSelection')
               : mode === 'basic'
-                ? '기본 자동 선택'
-                : '직원 지정만 사용'}{' '}
-            · 프로젝트 허용 {offer.eligible - offer.added} / {offer.eligible}개
+                ? t('tools.basicAutomaticSelection')
+                : t('tools.assignmentsOnly')}
+            {t('tools.allowedInProject')} {offer.eligible - offer.added}{' '}
+            {t('tools.eligibleCount', { count: offer.eligible })}
           </small>
         </div>
         <div className="ai-row">
@@ -105,11 +127,15 @@ export function ProjectSkillAutomation({
             disabled={offer.applied || !offer.patch}
             onClick={() => offer.patch && edit(offer.patch)}
           >
-            {offer.applied ? (dirty ? '추천 설정 선택됨' : '추천 설정 적용됨') : '추천 설정 적용'}
+            {offer.applied
+              ? dirty
+                ? t('tools.recommendationsSelected')
+                : t('tools.recommendationsApplied')
+              : t('tools.applyRecommendations')}
           </button>
           {openTools && (
             <button type="button" className="link" onClick={openTools}>
-              세부 설정
+              {t('tools.details')}
               <ChevronRight size={14} />
             </button>
           )}
@@ -118,57 +144,49 @@ export function ProjectSkillAutomation({
       <div className="sa-description">
         {offer.eligible > 0 ? (
           <p>
-            전역 허용 및 프로젝트 전용 스킬 {offer.eligible}개를 이 프로젝트에서 허용합니다
-            {offer.added > 0 ? ' (' + offer.added + '개 추가)' : ''}. 같은 이름은 한 출처만
-            선택합니다{offer.unique < offer.eligible ? ' (이름 기준 ' + offer.unique + '개)' : ''}.
+            {t('tools.allowGloballyApprovedOrProjectSpecificSkills', { count: offer.eligible })}
+            {offer.added > 0 ? t('tools.added', { count: offer.added }) : ''}
+            {t('tools.onlyOneSourceIsSelectedPerName')}
+            {offer.unique < offer.eligible ? t('tools.unique', { count: offer.unique }) : ''}.
           </p>
         ) : (
-          <p>
-            현재 추천할 스킬이 없습니다. 도구 및 스킬에서 검색하고 전역 허용을 확인하세요. 추가
-            기능은 먼저 설정할 수 있습니다.
-          </p>
+          <p>{t('tools.noRecommendationsYetScanUnderToolsAnd')}</p>
         )}
         <p>
-          <strong>추천 설정을 저장하면 웹 조사도 켜집니다.</strong> 조사에 필요하면 제목과 지시에서
-          만든 검색어를 외부 검색 서비스에 보낼 수 있습니다.
+          <strong>{t('tools.savingRecommendationsAlsoEnablesWebResearch')}</strong>{' '}
+          {t('tools.researchMaySendSearchTermsDerivedFrom')}
           {openTools
-            ? ' 웹 조사를 원하지 않으면 세부 설정에서 끄세요.'
-            : ' 원하지 않으면 아래에서 웹 조사를 끄세요.'}
+            ? t('tools.turnOffWebResearchInDetailsTo')
+            : t('tools.turnOffWebResearchBelowToOpt')}
         </p>
-        <p>
-          문서 생성·첨부 장면 분석·교차 검토·지정 파일의 Git 변경 요약도 켭니다. 업무 한도 안에서
-          필요할 때만 최대 3회 추가 호출합니다. 직원별 제외와 자료 전송 동의는 유지합니다.
-        </p>
+        <p>{t('tools.alsoEnablesDocumentGenerationFrameAnalysisCross')}</p>
       </div>
       {!!offer.review && (
-        <small>
-          출처나 내용 변경을 확인해야 하는 {offer.review}개는 일괄 허용에서 제외했습니다.
-        </small>
+        <small>{t('tools.excludedFromBulkApprovalDueToChanges', { count: offer.review })}</small>
       )}
       {!!offer.overflow && (
         <p role="alert">
-          허용 한도를 {offer.overflow}개 초과합니다. 기존 허용을 줄이거나 필요한 항목만 직접
-          선택하세요.
+          {t('tools.overThePermissionLimitByRevokeExisting', { count: offer.overflow })}
         </p>
       )}
       {!openTools && (
         <>
           <div className="sa-mode">
             <label>
-              스킬 선택 방식
+              {t('tools.skillSelection')}
               <select value={mode} onChange={(e) => changeMode(e.target.value)}>
-                <option value="off">직원 지정만 사용</option>
-                <option value="basic">기본 자동 선택</option>
-                <option value="extended">확장 자동 선택</option>
+                <option value="off">{t('tools.assignmentsOnly')}</option>
+                <option value="basic">{t('tools.basicAutomaticSelection')}</option>
+                <option value="extended">{t('tools.extendedAutomaticSelection')}</option>
               </select>
             </label>
             <small>
               {mode === 'off'
-                ? '직원별로 직접 지정한 스킬만 사용합니다.'
+                ? t('tools.useOnlySkillsAssignedDirectlyToEach')
                 : mode === 'basic'
-                  ? '기본 사용이 가능한 스킬만 자동으로 고릅니다. 제한적 사용은 직원에게 직접 지정하세요.'
-                  : '프로젝트에서 허용한 스킬 중 업무와 담당 직무에 맞는 지침을 직원당 최대 2개 고릅니다. 항상 사용은 별도입니다.'}{' '}
-              자동 선택은 같은 이름에서 한 출처만 고르며 직원별 ‘사용 안 함’이 우선합니다.
+                  ? t('tools.automaticallyChooseFullyAvailableSkillsOnlyAssign')
+                  : t('tools.chooseUpToTwoProjectApprovedSkills')}
+              {t('tools.automaticSelectionUsesOneSourcePerName')}
             </small>
           </div>
           {options && (
@@ -195,7 +213,7 @@ export function ProjectSkillAutomation({
               </div>
               <div className="sa-mode">
                 <label>
-                  추가 호출 한도
+                  {t('tools.extraCallLimit')}
                   <select
                     value={options.extraCalls}
                     onChange={(e) =>
@@ -204,33 +222,29 @@ export function ProjectSkillAutomation({
                   >
                     {[0, 1, 2, 3].map((n) => (
                       <option key={n} value={n}>
-                        {n ? '최대 ' + n + '회' : '0회 · 추가 호출 안 함'}
+                        {n ? t('tools.upTo', { count: n }) : t('tools.label0NoExtraCalls')}
                       </option>
                     ))}
                   </select>
                 </label>
                 <small>
-                  웹 조사와 교차 검토가 공유합니다. 업무 총 한도 {total}회 안에서 필요할 때만
-                  호출하며 계정 사용량이 발생합니다. 첨부 장면은 기본 호출에 포함됩니다.{' '}
+                  {t('tools.sharedByWebResearchAndCrossReview', { count: total })}
                   {advanced && (
                     <button type="button" className="link" onClick={advanced}>
-                      총 한도 변경
+                      {t('tools.changeTaskLimit')}
                     </button>
                   )}
                 </small>
               </div>
               {(options.web || options.review) && (!options.extraCalls || total <= 3) && (
                 <p className="ai-warn">
-                  현재 한도로는 웹 조사·교차 검토를 추가 호출할 수 없습니다.{' '}
+                  {t('tools.theCurrentLimitsLeaveNoExtraCalls')}
                   {total <= 3
-                    ? '업무 총 한도를 4회 이상으로 조정하세요.'
-                    : '추가 호출 한도를 1회 이상으로 조정하세요.'}
+                    ? t('tools.setTheTaskLimitToAtLeast')
+                    : t('tools.allowAtLeastOneExtraCall')}
                 </p>
               )}
-              <small>
-                자료 전송은 별도 동의가 필요합니다. 기존 Git·MCP 권한은 유지되며 외부 서비스를
-                변경하지 않습니다. 직원에게 전달할 스킬은 업무와 직무에 맞춰 고릅니다.
-              </small>
+              <small>{t('tools.sharingMaterialsRequiresSeparateConsentGitAnd')}</small>
             </>
           )}
         </>

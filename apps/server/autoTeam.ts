@@ -1,3 +1,5 @@
+import { checkStatus, checkText } from './checkStatus.ts';
+import { runText as tr } from './responseLanguage.ts';
 import type { FlowRoute, Member, Role } from '../../packages/contracts/index.ts';
 import type { Source, Stage, verifyResult } from './analysisPolicy.ts';
 import type { Development } from './development.ts';
@@ -165,7 +167,7 @@ export async function runAutomatic({
     const index = mayAsk.indexOf(job.role) + 1;
     const answerId = 'H' + index;
     const resumeId = 'R' + index;
-    const question = employee.position + ' 질문 · ' + evidence[node];
+    const question = employee.position + tr(' 질문 · ', ' question · ') + evidence[node];
     const peer = byRole.get(colleague)!;
     const assignment = {
       role: colleague,
@@ -185,7 +187,7 @@ export async function runAutomatic({
         { checkPlan, assignment, sources: materials(peer, available, [result]), answering: node },
       ),
     );
-    const answer = actor(colleague).position + ' 답변 · ' + evidence[answerId];
+    const answer = actor(colleague).position + tr(' 답변 · ', ' answer · ') + evidence[answerId];
     questions.set(job.role, question + '\n' + answer);
     const final = await call(job.role, () =>
       execute(
@@ -240,15 +242,17 @@ export async function runAutomatic({
     check();
     if (dev.passed) dev.commitCandidate(title);
     else findings = { ...findings, status: 'needs_changes' };
+    const names = dev.checks
+      .toSorted((a, b) => Number(b === dev.browserSummary) - Number(a === dev.browserSummary))
+      .slice(0, 16);
     publish({
       kind: 'integration.finished',
       tree: dev.tree,
       changes: { I: dev.passed ? 'passed' : 'changes_requested' },
       activity: {
         node: 'I',
-        names: dev.checks
-          .toSorted((a, b) => Number(b === dev.browserSummary) - Number(a === dev.browserSummary))
-          .slice(0, 16),
+        names,
+        checkStatuses: names.map(checkStatus),
         state: dev.passed ? '검사 통과 · 작업본 커밋' : '검사 미통과',
       },
     });
@@ -317,7 +321,7 @@ export async function runAutomatic({
         assignment.task,
       );
       extra.push(
-        '자동 보완 ' +
+        tr('자동 보완 ', 'Automatic retry ') +
           attempt +
           ' · ' +
           actor(assignment.role).position +
@@ -380,8 +384,9 @@ export async function runAutomatic({
     const parent = evidence.Q ? 'Q' : 'I';
     extra.push(
       evidence.Q
-        ? 'QA 보완 요청 · ' + review.summary
-        : '통합 검사 실패 후 보완 · ' + dev!.checks.join(' · '),
+        ? tr('QA 보완 요청 · ', 'QA requested changes · ') + review.summary
+        : tr('통합 검사 실패 후 보완 · ', 'Rework after integration checks failed · ') +
+            dev!.checks.map(checkText).join(' · '),
     );
     const repair = evidence.Q ?? '실패한 격리 검사를 보완하고 다시 검증하세요.';
     const task = [...Object.values(transfers), '배정된 업무 · ' + repair].join('\n');

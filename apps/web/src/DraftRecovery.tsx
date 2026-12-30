@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { DraftResult, DraftScope } from '../../../packages/contracts/drafts.ts';
 import { api } from './api';
@@ -116,33 +117,33 @@ export function DraftNotice({
   if (phase === 'idle' || phase === 'loading') return null;
   const message =
     phase === 'dirty'
-      ? '이 기기에 글 저장 중…'
+      ? tr('tasks.savingOnThisDevice')
       : phase === 'saved'
-        ? '입력한 글을 이 기기에 저장했습니다.'
+        ? tr('tasks.draftSavedOnThisDevice')
         : phase === 'restored'
-          ? '이 기기에서 글만 복원했습니다. 전송 전에 내용을 확인하세요.'
+          ? tr('tasks.textRestoredLocallyCheckItBeforeSending')
           : phase === 'refused'
-            ? '민감한 내용이 있거나 형식이 맞지 않아 이 글은 저장하지 않았습니다.'
+            ? tr('tasks.notSavedBecauseOfSensitiveContentOrAn')
             : phase === 'offline'
-              ? '저장 상태를 확인할 수 없습니다. 창을 닫기 전에 다시 확인하세요.'
+              ? tr('tasks.saveStatusUnknownCheckAgainBeforeClosing')
               : uncertain
-                ? '이전 전송 결과를 확인한 뒤 불러오세요.'
+                ? tr('tasks.checkTheLastSendResultBeforeRestoring')
                 : remote
-                  ? '다른 초안이 있습니다. 사용할 글을 선택하세요.'
-                  : '이 위치에는 저장본이 없습니다. 이전 글을 보냈거나 지웠는지 확인하세요.';
+                  ? tr('tasks.anotherDraftExistsChooseWhichTextToUse')
+                  : tr('tasks.noDraftHereCheckWhetherYouSentOr');
   return (
     <div className="owner-draft" data-phase={phase}>
       <span role="status">{message}</span>
       {phase === 'offline' && (
         <button type="button" className="link" disabled={disabled} onClick={draft.retry}>
-          다시 확인
+          {tr('tasks.checkAgain')}
         </button>
       )}
       {phase === 'choice' && (
         <>
           {remote && (
             <details>
-              <summary>저장본 미리보기</summary>
+              <summary>{tr('tasks.previewDraft')}</summary>
               <p>{remote}</p>
             </details>
           )}
@@ -152,7 +153,7 @@ export function DraftNotice({
             disabled={disabled}
             onClick={() => draft.choose('restore')}
           >
-            {remote ? '저장본 불러오기' : '입력 비우기'}
+            {remote ? tr('tasks.restoreDraft') : tr('tasks.clearInput')}
           </button>
           <button
             type="button"
@@ -160,7 +161,7 @@ export function DraftNotice({
             disabled={disabled}
             onClick={() => draft.choose('keep')}
           >
-            {hasInput ? '현재 글로 저장' : '저장본 지우기'}
+            {hasInput ? tr('tasks.saveCurrentText') : tr('tasks.deleteDraft')}
           </button>
         </>
       )}

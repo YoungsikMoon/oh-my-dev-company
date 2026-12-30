@@ -154,7 +154,18 @@ export class LiveQueue {
         .run('$.attempts.' + wire.node + '.' + wire.kind, wire.id, ref.id);
     return this.emit(ref, { ...safe, seq: ref.seq + 1, status }, evidence, now());
   }
-  private terminate(ref: Ref, reason: string, status: 'cancelled' | 'failed') {
+  private terminate(
+    ref: Ref,
+    reason: string | { ko: string; en: string },
+    status: 'cancelled' | 'failed',
+  ) {
+    // A cancel request can arrive with a new UI preference. The original
+    // language is part of the run, even if no worker was dispatched yet.
+    const en =
+      this.db
+        .prepare("SELECT json_extract(settings,'$.responseLanguage') lang FROM runs WHERE id=?")
+        .get(ref.id)?.lang === 'en';
+    const detail = typeof reason === 'string' ? reason : en ? reason.en : reason.ko;
     const changes: Record<string, string> = {};
     for (const row of this.db
       .prepare('SELECT payload FROM events WHERE runId=? ORDER BY seq')
@@ -176,12 +187,17 @@ export class LiveQueue {
           kind: 'report',
           owner: 'lead',
           source: 'team_records',
-          summary:
-            '[Codex · ' +
-            (status === 'failed' ? '검토 미완료' : '중단') +
-            '] ' +
-            reason +
-            '\n원본 변경 없음 · 추가 자동 재실행 없음',
+          summary: en
+            ? '[Codex · ' +
+              (status === 'failed' ? 'Review incomplete' : 'Stopped') +
+              '] ' +
+              detail +
+              '\nOriginal unchanged · No automatic retry'
+            : '[Codex · ' +
+              (status === 'failed' ? '검토 미완료' : '중단') +
+              '] ' +
+              detail +
+              '\n원본 변경 없음 · 추가 자동 재실행 없음',
         },
       },
       status,
@@ -205,11 +221,19 @@ export class LiveQueue {
     if (!receipt) reject('자동 실행 기록을 확인할 수 없습니다.', 409);
     return this.terminate(
       r,
-      '대표가 실행 종료를 대조했습니다. 결과 미확인으로 종료합니다. AI 호출 예약 ' +
-        receipt.calls +
-        '회 · 자동 보완 ' +
-        receipt.used +
-        '회 사용.',
+      {
+        ko:
+          '대표가 실행 종료를 대조했습니다. 결과 미확인으로 종료합니다. AI 호출 예약 ' +
+          receipt.calls +
+          '회 · 자동 보완 ' +
+          receipt.used +
+          '회 사용.',
+        en:
+          'The owner confirmed the run stopped. Outcome unknown. Reserved AI calls · ' +
+          receipt.calls +
+          ' · Automatic retries used · ' +
+          receipt.used,
+      },
       'failed',
     );
   }
@@ -217,7 +241,14 @@ export class LiveQueue {
     const r = this.current(id);
     if (!r) reject('종료된 실행입니다.', 409);
     if (r.status === 'queued')
-      return this.terminate(r, '대표 요청으로 실행 전에 중단했습니다.', 'cancelled');
+      return this.terminate(
+        r,
+        {
+          ko: '대표 요청으로 실행 전에 중단했습니다.',
+          en: 'The owner stopped the run before it started.',
+        },
+        'cancelled',
+      );
     if (r.status === 'reconciling')
       reject('종료 여부를 확인할 수 없어 중복 중단과 재실행을 차단했습니다.', 409);
     if (r.status !== 'cancelling') this.append(r, { kind: 'cancel.requested' }, 'cancelling');
@@ -272,7 +303,7 @@ export class LiveQueue {
     const id = ticket.id;
     const guarded = ticket.settings.goal?.automatic === true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let stopped: string | undefined;
+    let stopped: { ko: string; en: string } | undefined;
     const owned = () => {
       const r = this.current(id);
       return r && r.status !== 'reconciling' && JSON.parse(r.plan).owner === owner ? r : undefined;
@@ -314,7 +345,10 @@ export class LiveQueue {
       if (guarded) {
         timer = setTimeout(
           () => {
-            stopped = '자동 실행 제한 시간 30분에 도달했습니다. 대표가 결과를 확인해 주세요.';
+            stopped = {
+              ko: '자동 실행 제한 시간 30분에 도달했습니다. 대표가 결과를 확인해 주세요.',
+              en: 'The 30-minute automatic run limit was reached. Owner review is required.',
+            };
             abort.abort();
           },
           automaticDuration - dispatchState(this.db, ticket).elapsed,
@@ -468,10 +502,13 @@ export class LiveQueue {
           r,
           stopped ??
             (cancelled
-              ? '실행 중단을 확인했습니다.'
+              ? { ko: '실행 중단을 확인했습니다.', en: 'The run has stopped.' }
               : safe && err instanceof Error
                 ? err.message
-                : '실행을 마치지 못했습니다. 연결과 설정을 확인해 주세요.'),
+                : {
+                    ko: '실행을 마치지 못했습니다. 연결과 설정을 확인해 주세요.',
+                    en: 'Could not finish the run. Check the connection and settings.',
+                  }),
           cancelled ? 'cancelled' : 'failed',
         );
       });

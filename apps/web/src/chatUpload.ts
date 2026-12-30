@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { checkedChatFiles } from '../../../packages/contracts/chatFiles.ts';
 import { readChatFile, chatFileAccept } from './readChatFile.ts';
 import { prepareMedia, runLimits } from './skillRunFiles.ts';
@@ -22,7 +23,7 @@ export async function prepareChatUpload(
     signal.throwIfAborted();
     if (images.length + files.length >= runLimits.frames || i >= runLimits.frames * 2) {
       issues.push(
-        '나머지 ' + (selection.length - i) + '개 제외 · 한 번에 최대 6개까지 첨부하세요.',
+        tr('chat.excludedCount', { count: selection.length - i, limit: runLimits.frames }),
       );
       break;
     }
@@ -34,7 +35,7 @@ export async function prepareChatUpload(
       } else {
         const next = await readChatFile(file, signal);
         if (files.some((f) => f.name === next.name && f.text === next.text))
-          throw Error('이미 첨부한 파일입니다.');
+          throw Error(tr('chat.alreadyAttached'));
         files = checkedChatFiles([...files, next], images.length);
       }
     } catch (error) {
@@ -42,7 +43,7 @@ export async function prepareChatUpload(
       const reason =
         error instanceof Error && error.name === 'Error'
           ? error.message
-          : '파일을 읽지 못했습니다. 다시 선택하세요.';
+          : tr('chat.couldntReadTheFileSelectItAgain');
       issues.push(file.name.slice(0, 60) + ' · ' + reason);
     }
   }

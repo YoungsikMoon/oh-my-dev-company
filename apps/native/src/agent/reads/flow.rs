@@ -97,6 +97,62 @@ pub(super) fn github(
     Ok(result)
 }
 
+// Only old snapshots lack explicit statuses. Never let an arbitrary check
+// name override a status code, including malformed or truncated arrays.
+fn check_items(source: &Value, field: &str) -> Vec<Value> {
+    let checks = array(&source[field]);
+    let statuses = source.get("checkStatuses");
+    checks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, label_value)| {
+            let check = label_value.as_str()?;
+            let status = if let Some(codes) = statuses {
+                match array(codes).get(i).and_then(Value::as_str) {
+                    Some("passed") if array(codes).len() == checks.len() => "passed",
+                    Some("failed") if array(codes).len() == checks.len() => "failed",
+                    _ => "unverified",
+                }
+            } else {
+                match check
+                    .split([' ', ':', '·'])
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "통과" | "passed" => "passed",
+                    "실패" | "failed" => "failed",
+                    _ => "unverified",
+                }
+            };
+            Some(json!({"status":status,"name":label(check)}))
+        })
+        .collect()
+}
+
+#[test]
+fn stable_check_codes_take_priority_and_old_results_still_work() {
+    let mut data = json!({"checks":["통과 · A","Failed · B","통과하지 않음","passed: C"]});
+    let statuses = |v: &Value| {
+        check_items(v, "checks")
+            .into_iter()
+            .map(|n| n["status"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        statuses(&data),
+        ["passed", "failed", "unverified", "passed"]
+    );
+    data["checkStatuses"] = json!(["failed", "passed", "unknown", "unverified"]);
+    assert_eq!(
+        statuses(&data),
+        ["failed", "passed", "unverified", "unverified"]
+    );
+    data["checkStatuses"] = json!(["passed"]);
+    assert_eq!(statuses(&data), ["unverified"; 4]);
+}
+
 pub(super) fn delivery(
     db: &Connection,
     base: &Value,
@@ -163,30 +219,21 @@ pub(super) fn delivery(
         "task.tests" => {
             let history = db
                 .query_row(
-                    "SELECT json_extract(payload,'$.activity.names') FROM events
+                    "SELECT json_extract(payload,'$.activity') FROM events
                 WHERE runId=? AND kind='integration.finished' ORDER BY seq DESC LIMIT 1",
                     [run],
                     |r| r.get::<_, Option<String>>(0),
                 )
                 .optional()?
                 .flatten();
-            let checks: Value = if snapshot["checks"].is_array() {
-                snapshot["checks"].clone()
+            let history: Value = serde_json::from_str(history.as_deref().unwrap_or("null"))?;
+            let (source, field) = if snapshot["checks"].is_array() {
+                (&snapshot, "checks")
             } else {
-                serde_json::from_str(history.as_deref().unwrap_or("null"))?
+                (&history, "names")
             };
-            let mut items = Vec::new();
-            for check in array(&checks).iter().filter_map(Value::as_str) {
-                let status = if check.starts_with("통과") {
-                    "passed"
-                } else if check.starts_with("실패") {
-                    "failed"
-                } else {
-                    "unverified"
-                };
-                items.push(json!({"status":status,"name":label(check)}));
-            }
-            result["recorded"] = checks.is_array().into();
+            let items = check_items(source, field);
+            result["recorded"] = source[field].is_array().into();
             result["scope"] = if snapshot["checks"].is_array() {
                 "reviewed_delivery"
             } else {

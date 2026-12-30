@@ -1,6 +1,8 @@
+import { catalogSource, skillLabels } from './skillCopy.ts';
+import { t } from './i18n.ts';
 import { CircleCheck, CircleMinus, CircleSlash, Copy } from 'lucide-react';
-import { catalogSource, type CatalogItem } from '../../../packages/contracts/ai.ts';
-import { skillLabels } from '../../../packages/contracts/skillAvailability.ts';
+import { type CatalogItem } from '../../../packages/contracts/ai.ts';
+
 import { catalogState, origin, permissionIssue, type CatalogPreferences } from './catalogModel';
 import { canRunSkill } from '../../../packages/contracts/skillRun.ts';
 import type { CatalogProps } from './AiCatalog';
@@ -9,12 +11,24 @@ import type { Availability, SkillInfo, SkillFilters, filterSkills } from './skil
 const marks = { ready: CircleCheck, limited: CircleMinus, blocked: CircleSlash };
 const statuses = Object.keys(marks) as Availability[];
 export const modeLabels = {
-  research: '웹으로 조사',
-  document: '문서 만들기',
-  media: '영상 장면 분석',
-  agents: '여러 관점으로 검토',
-  assist: '자료로 보조 작업',
-  general: '지침으로 작업',
+  get research() {
+    return t('tools.skillOverviewWebResearch');
+  },
+  get document() {
+    return t('tools.createDocuments');
+  },
+  get media() {
+    return t('tools.analyzeVideoFrames');
+  },
+  get agents() {
+    return t('tools.reviewMultiplePerspectives');
+  },
+  get assist() {
+    return t('tools.assistWithMaterials');
+  },
+  get general() {
+    return t('tools.followInstructions');
+  },
 };
 
 export function SkillOverview({
@@ -43,25 +57,32 @@ export function SkillOverview({
       {!global && (
         <div className="skill-totals">
           <strong>
-            {recommended ? '전체 스킬' : '목록의 스킬'} {counts.total}개
+            {recommended ? t('tools.allSkills') : t('tools.skillsInList')}{' '}
+            {t('tools.itemCount', { count: counts.total })}
           </strong>
           <small>
-            이 중 {member ? '직원에게 직접 지정' : '현재 범위에서 허용'} {counts.allowed}개
+            {t('tools.ofThese')}{' '}
+            {member ? t('tools.directlyAssigned') : t('tools.allowedInThisScope')}{' '}
+            {t('tools.itemCount', { count: counts.allowed })}
             {!filters.access && !filters.status && !filters.duplicates && (
               <>
-                {' · 직원 자동 후보 ' + permissions.automatic + '개'}
-                {!member && ' · 직접 실행 허용 ' + permissions.direct + '개'}
+                {t('tools.automaticCandidates', { count: permissions.automatic })}
+                {!member && t('tools.directRunsAllowed', { count: permissions.direct })}
               </>
             )}
           </small>
           {(filters.status || filters.duplicates || filters.mode || filters.access) && (
             <button type="button" className="link" onClick={() => setFilters({})}>
-              스킬 필터 초기화
+              {t('tools.resetSkillFilters')}
             </button>
           )}
         </div>
       )}
-      <div className="skill-filters" role="group" aria-label="스킬 사용 가능 여부와 중복">
+      <div
+        className="skill-filters"
+        role="group"
+        aria-label={t('tools.skillAvailabilityAndDuplicates')}
+      >
         {statuses.map((status) => {
           const Icon = marks[status];
           const selected = filters.status === status;
@@ -85,13 +106,13 @@ export function SkillOverview({
           onClick={() => setFilters({ ...filters, duplicates: !filters.duplicates })}
         >
           <Copy size={15} aria-hidden="true" />
-          이름 중복
+          {t('tools.duplicateNames')}
           <b>{counts.duplicates}</b>
         </button>
       </div>
       <div className="skill-access">
         <label className="manual-filter">
-          권한과 사용 방식
+          {t('tools.accessAndUsage')}
           <select
             value={filters.access ?? ''}
             onChange={(e) =>
@@ -101,25 +122,32 @@ export function SkillOverview({
               })
             }
           >
-            <option value="">전체</option>
+            <option value="">{t('tools.all')}</option>
             {!global && (
               <option value="allowed">
-                {member ? '직접 지정' : '허용'} · {permissions.allowed}개
+                {member ? t('tools.assignedDirectly') : t('tools.allow')}{' '}
+                {t('tools.toolCount', { count: permissions.allowed })}
               </option>
             )}
             {!global && (
-              <option value="automatic">직원 자동 선택 후보 · {permissions.automatic}개</option>
+              <option value="automatic">
+                {t('tools.skillOverviewAutomaticCandidates', { count: permissions.automatic })}
+              </option>
             )}
             {member ? (
-              <option value="excluded">직원별 제외 · {permissions.excluded}개</option>
+              <option value="excluded">
+                {t('tools.individualExclusions', { count: permissions.excluded })}
+              </option>
             ) : (
-              <option value="direct">직접 실행 허용 · {permissions.direct}개</option>
+              <option value="direct">
+                {t('tools.skillOverviewDirectRunsAllowed', { count: permissions.direct })}
+              </option>
             )}
           </select>
         </label>
         {!member && (
           <label className="manual-filter">
-            직접 실행 방법
+            {t('tools.directRunMode')}
             <select
               value={filters.mode ?? ''}
               onChange={(e) =>
@@ -129,10 +157,10 @@ export function SkillOverview({
                 })
               }
             >
-              <option value="">전체</option>
+              <option value="">{t('tools.all')}</option>
               {(Object.keys(modeLabels) as (keyof typeof modeLabels)[]).map((key) => (
                 <option key={key} value={key}>
-                  {modeLabels[key]} · {modes[key]}개
+                  {t('tools.countByMode', { mode: modeLabels[key], total: modes[key] })}
                 </option>
               ))}
             </select>
@@ -141,12 +169,12 @@ export function SkillOverview({
       </div>
       <small>
         {global
-          ? '직원 지정 가능 여부는 지침을 기준으로 판단합니다. 확장 자동 선택에서는 지정이 어려운 스킬도 보조 작업에 쓸 수 있습니다.'
-          : '직원에게 직접 지정할 수 있는 범위를 지침으로 추정합니다.'}
+          ? t('tools.assignmentEligibilityIsEstimatedFromTheInstructions')
+          : t('tools.instructionsDetermineWhichSkillsCanBeAssigned')}
         {expanded
-          ? ' 확장 자동 선택에서는 직접 지정이 어려운 스킬도 지침과 지원 기능을 활용합니다.'
-          : !member && !global && ' 허용한 스킬은 ‘직접 실행’으로 한 번씩 사용할 수 있습니다.'}
-        {filters.duplicates && ' 같은 이름의 스킬은 출처별로 셉니다.'}
+          ? t('tools.extendedSelectionCanAlsoUseGuidanceAnd')
+          : !member && !global && t('tools.runAllowedSkillsIndividuallyUsingRunDirectly')}
+        {filters.duplicates && t('tools.skillsWithTheSameNameAreCounted')}
       </small>
     </div>
   );
@@ -185,12 +213,11 @@ export function SourceComparison({
   if (!peers || peers.length < 2) return null;
   return (
     <details className="skill-compare">
-      <summary>이름 중복 {peers.length}개 · 출처와 버전 비교</summary>
+      <summary>
+        {t('tools.matchingNamesCompareSourcesAndVersions', { count: peers.length })}
+      </summary>
       <div>
-        <p>
-          같은 이름을 여러 개 허용해도 직원마다 한 출처만 사용합니다. 직원 직접 지정, 프로젝트 전용,
-          먼저 허용한 스킬 순입니다. 한 출처로 고정하려면 프로젝트에서 다른 출처를 해제하세요.
-        </p>
+        <p>{t('tools.eachTeamMemberUsesOneSourcePer')}</p>
         {peers.map((other) => {
           const info = skills.get(other.id)!;
           const state = catalogState(catalog, other, preferences);
@@ -203,12 +230,13 @@ export function SourceComparison({
                 <strong>{other.name}</strong>
                 {info.pluginName && ' · ' + info.pluginName}
                 {info.version && ' · ' + info.version}
-                {current && <span className="tag">현재 항목</span>}
+                {current && <span className="tag">{t('tools.currentItem')}</span>}
                 <small>
                   {origin(other)} · {source}
                 </small>
                 <small>
-                  {skillLabels[info.status]} · {needsReview ? '변경 검토 필요' : state.status}
+                  {skillLabels[info.status]} ·{' '}
+                  {needsReview ? t('tools.reviewChanges') : state.status}
                 </small>
               </div>
               {catalog.scope === 'project' && (
@@ -216,7 +244,10 @@ export function SourceComparison({
                   <input
                     type="checkbox"
                     checked={state.selected}
-                    aria-label={other.name + ' · ' + source + ' 프로젝트 허용'}
+                    aria-label={t('tools.skillOverviewAllowInProject', {
+                      name: other.name,
+                      source,
+                    })}
                     disabled={
                       !state.selected &&
                       (!canRunSkill(other) ||
@@ -226,17 +257,17 @@ export function SourceComparison({
                     }
                     onChange={(e) => choose(other.id, e.target.checked)}
                   />
-                  프로젝트 허용
+                  {t('tools.allowInProject')}
                 </label>
               )}
               {!current && (
                 <button
                   type="button"
                   className="link"
-                  aria-label={source + ' 항목 보기'}
+                  aria-label={t('tools.view', { source })}
                   onClick={() => reveal(other)}
                 >
-                  항목 보기
+                  {t('tools.viewItem')}
                 </button>
               )}
             </div>
@@ -251,7 +282,7 @@ export function SourceComparison({
               reveal(item);
             }}
           >
-            프로젝트에서 선택
+            {t('tools.selectInProject')}
           </button>
         )}
       </div>

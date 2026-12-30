@@ -327,6 +327,9 @@ async fn transport_only_posts_to_the_agent_route_with_the_correct_headers() {
         assert!(h.contains("authorization: bearer demo-test"));
         assert!(h.contains("x-omdc-client: mcp"));
         assert!(h.contains("x-omdc-api: 1"));
+        let prefs = language::Preferences::read();
+        assert!(h.contains(&format!("x-omdc-language: {}", prefs.display)));
+        assert!(h.contains(&format!("x-omdc-ai-language: {}", prefs.response)));
         let req: Value = serde_json::from_str(b).unwrap();
         assert_eq!(req, json!({"op":"task.brief","args":{"task":1}}));
         assert!(!b.contains("demo-test"));

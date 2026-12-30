@@ -1,3 +1,5 @@
+import { checkText } from './checkStatus.ts';
+import { runText as tr } from './responseLanguage.ts';
 import { goalInstruction, type GoalReview, type GoalStep } from '../../packages/contracts/goal.ts';
 import type { RunSettings } from '../../packages/contracts/index.ts';
 import { analysisOutput, cleanMessage } from './analysisPolicy.ts';
@@ -90,11 +92,11 @@ export function changedPlan(raw: Record<string, unknown>, { jobs, changes }: Rep
       files,
       after: [],
       task:
-        '원인 · ' +
+        tr('원인 · ', 'Cause · ') +
         cause.trim() +
-        '\n보완 · ' +
+        tr('\n보완 · ', '\nChange · ') +
         change.trim() +
-        '\n재검증 · ' +
+        tr('\n재검증 · ', '\nVerification · ') +
         verification.trim(),
     },
   };
@@ -160,7 +162,10 @@ function unsupportedObservation(criterion: string) {
       text,
     )
   )
-    return 'SQL은 텍스트만 검사합니다. 실제 데이터베이스 실행 근거가 없습니다.';
+    return tr(
+      'SQL은 텍스트만 검사합니다. 실제 데이터베이스 실행 근거가 없습니다.',
+      'SQL checks only cover the text. There is no evidence of database execution.',
+    );
 
   const browser =
     /브라우저|크롬|엣지|\b(?:browser|chrome|edge|firefox|safari|webkit|playwright)\b/i.test(text);
@@ -173,14 +178,20 @@ function unsupportedObservation(criterion: string) {
       text,
     );
   if ((external || browser) && login)
-    return '합성 시나리오 결과만으로 실제 로그인·인증을 확인할 수 없습니다.';
+    return tr(
+      '합성 시나리오 결과만으로 실제 로그인·인증을 확인할 수 없습니다.',
+      'Synthetic scenarios cannot verify real sign-in or authentication.',
+    );
   if (
     browser &&
     /(?:동작|작동|재현|화면|접속|클릭|출력|표시|렌더링)(?:을|를|이)? *(?:성공|확인|검증|완료|통과|한다|된다)|\b(?:renders|works|loads) (?:in|on)\b/i.test(
       text,
     )
   )
-    return '지정된 브라우저 QA 외의 화면 동작에는 별도 실행 근거가 필요합니다.';
+    return tr(
+      '지정된 브라우저 QA 외의 화면 동작에는 별도 실행 근거가 필요합니다.',
+      'UI behavior beyond the specified browser QA needs separate evidence.',
+    );
 }
 
 // Re-run QA against the entire latest candidate. Never let a cited source line
@@ -197,7 +208,10 @@ export function verifiedScope(
     if (original.includes(marker) && dev?.integrationVerified !== true) {
       review.checks[i] = {
         verdict: 'unknown',
-        reason: '연결 검사 근거 없음 · 양쪽 동작을 함께 확인한 기록이 필요합니다.',
+        reason: tr(
+          '연결 검사 근거 없음 · 양쪽 동작을 함께 확인한 기록이 필요합니다.',
+          'Missing integration evidence. Both sides must be checked together.',
+        ),
       };
       continue;
     }
@@ -210,7 +224,10 @@ export function verifiedScope(
     if (needsBrowser && (!dev?.passed || dev.browserVerified !== true)) {
       review.checks[i] = {
         verdict: 'unknown',
-        reason: '현재 변경에 대한 브라우저 검증 근거가 없습니다.',
+        reason: tr(
+          '현재 변경에 대한 브라우저 검증 근거가 없습니다.',
+          'No browser verification was recorded for these changes.',
+        ),
       };
       continue;
     }
@@ -228,7 +245,10 @@ export function verifiedScope(
     ) {
       review.checks[i] = {
         verdict: 'unknown',
-        reason: '브라우저 QA 범위 밖의 추가 조건은 별도 근거가 필요합니다.',
+        reason: tr(
+          '브라우저 QA 범위 밖의 추가 조건은 별도 근거가 필요합니다.',
+          'Conditions outside browser QA require separate evidence.',
+        ),
       };
       continue;
     }
@@ -249,20 +269,29 @@ export function verifiedScope(
         criterion,
       )
     )
-      reason = '외부 환경에서 실제로 확인한 기록이 없습니다.';
+      reason = tr(
+        '외부 환경에서 실제로 확인한 기록이 없습니다.',
+        'No verification was recorded in the external environment.',
+      );
     else if (
       /(?:응답\s*(?:시간|속도)|처리\s*시간|실행\s*시간|지연\s*시간|속도|성능|처리량|latency|throughput|faster|performance|response time|\bp(?:50|90|95|99)\b|\d\s*(?:ms\b|milliseconds?|seconds?|밀리초|초\s*(?:이내|이하|미만|단축|이상)|%\s*(?:증가|향상|단축|개선|감소)))/i.test(
         criterion,
       )
     )
-      reason = '같은 조건의 성능 측정 근거가 없습니다.';
+      reason = tr(
+        '같은 조건의 성능 측정 근거가 없습니다.',
+        'No performance measurements were recorded under comparable conditions.',
+      );
     else if (
       /(?:테스트|검사|회귀|빌드|\b(?:tests?|vitest|tsc|type\s*check|mypy|pyright|cargo\s+check)\b).*(?:통과|성공|실행|검증|pass|succeed|green|success)|(?:실행|통과|성공|run|pass|green).*(?:테스트|검사|빌드|\b(?:tests?|vitest|tsc|type\s*check)\b)|\b(?:build|pytest|cargo\s+test)\b/i.test(
         criterion,
       ) &&
       !verifiedTests(criterion, dev)
     ) {
-      reason = '요청한 범위의 실행 기록을 확인하지 못했습니다.';
+      reason = tr(
+        '요청한 범위의 실행 기록을 확인하지 못했습니다.',
+        'No run covered the requested scope.',
+      );
     }
     if (reason) review.checks[i] = { verdict: 'unknown', reason };
   }
@@ -300,7 +329,13 @@ export function automaticGoal(
     dev?: Development,
   ): Decision => {
     if (review?.checks.some((c) => c.verdict === 'unknown'))
-      return { outcome: 'unknown', reason: '확인할 수 없는 기준이 있어 대표의 검토가 필요합니다.' };
+      return {
+        outcome: 'unknown',
+        reason: tr(
+          '확인할 수 없는 기준이 있어 대표의 검토가 필요합니다.',
+          'Some criteria could not be verified. Owner review is required.',
+        ),
+      };
     let reason = '';
     if (review) {
       const missing = review.checks.flatMap((c, i) => (c.verdict === 'missing' ? [i + 1] : []));
@@ -308,9 +343,18 @@ export function automaticGoal(
         return passed
           ? {
               outcome: 'verified',
-              reason: '독립 QA가 모든 완료 기준을 확인했습니다. 최종 판단은 대표에게 맡깁니다.',
+              reason: tr(
+                '독립 QA가 모든 완료 기준을 확인했습니다. 최종 판단은 대표에게 맡깁니다.',
+                'Independent QA verified all acceptance criteria. The final decision rests with the owner.',
+              ),
             }
-          : { outcome: 'decision', reason: '기준별 판정과 QA 의견이 달라 검토가 필요합니다.' };
+          : {
+              outcome: 'decision',
+              reason: tr(
+                '기준별 판정과 QA 의견이 달라 검토가 필요합니다.',
+                'Criterion results and QA disagree. Review is required.',
+              ),
+            };
       const previous = misses;
       if (
         previous &&
@@ -318,10 +362,14 @@ export function automaticGoal(
       )
         return {
           outcome: 'decision',
-          reason: '미달한 기준이 줄지 않았거나 이미 확인한 기준에 문제가 생겼습니다.',
+          reason: tr(
+            '미달한 기준이 줄지 않았거나 이미 확인한 기준에 문제가 생겼습니다.',
+            'The number of unmet criteria did not decrease or a previously verified criterion failed.',
+          ),
         };
       misses = missing;
-      reason = '완료 기준 ' + missing.join(', ') + ' 미달';
+      reason =
+        tr('완료 기준 ', 'Unmet acceptance criteria · ') + missing.join(', ') + tr(' 미달', '');
     } else {
       const failed = dev?.checks.filter((c) => c.startsWith('실패')) ?? [];
       if (
@@ -331,7 +379,10 @@ export function automaticGoal(
       )
         return {
           outcome: 'decision',
-          reason: '검사 실패 원인과 실행 범위를 대표가 확인해야 합니다.',
+          reason: tr(
+            '검사 실패 원인과 실행 범위를 대표가 확인해야 합니다.',
+            'The owner must check the reason for failure and the scope of the checks.',
+          ),
         };
       const previous = failures;
       if (
@@ -340,15 +391,23 @@ export function automaticGoal(
       )
         return {
           outcome: 'decision',
-          reason: '동일한 검사 실패 또는 새 오류가 발생해 보완을 중단했습니다.',
+          reason: tr(
+            '동일한 검사 실패 또는 새 오류가 발생해 보완을 중단했습니다.',
+            'Rework stopped because a failure recurred or a new error appeared.',
+          ),
         };
       failures = failed;
-      reason = failed[0];
+      reason = checkText(failed[0]);
     }
     if (attempt >= remaining || live.turns - usage().calls < 3)
       return {
         outcome: 'limit',
-        reason: reason + ' · 보완 횟수 또는 재계획·수정·독립 QA 호출 한도가 부족합니다.',
+        reason:
+          reason +
+          tr(
+            ' · 보완 횟수 또는 재계획·수정·독립 QA 호출 한도가 부족합니다.',
+            ' · Not enough attempts or calls left for replanning, changes and independent QA.',
+          ),
       };
     return { outcome: 'missing', reason };
   };
@@ -367,7 +426,8 @@ export function automaticGoal(
       plan?: string,
     ) {
       if (!['missing', 'repair'].includes(decision.outcome))
-        conclusion = decision.reason + ' (자동 보완 ' + attempt + '회)';
+        conclusion =
+          decision.reason + tr(' (자동 보완 ', ' (Automatic retries · ') + attempt + tr('회)', ')');
       loop.record({
         ...usage(),
         attempt,

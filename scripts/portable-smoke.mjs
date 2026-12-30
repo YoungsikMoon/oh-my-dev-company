@@ -273,6 +273,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $child=$null
 $ui='unavailable'
+$chosen=$false
 $version=$false
 $board=$false
 $task=$false
@@ -303,7 +304,9 @@ public static class DemoWindow {
     GetWindowThreadProcessId(window,out id);
     var text = new StringBuilder(128);
     GetWindowText(window,text,128);
-    return !child.HasExited && id == child.Id && text.ToString()=="Oh My Dev Company · 예시";
+    // Before the user has chosen a language the native title follows Windows.
+    return !child.HasExited && id == child.Id &&
+      (text.ToString()=="Oh My Dev Company · Demo" || text.ToString()=="Oh My Dev Company · 예시");
   }
   public static IntPtr Find(Process child) {
     if (child.HasExited) return IntPtr.Zero;
@@ -369,19 +372,32 @@ public static class DemoWindow {
         if ($view.Current.ProcessId -ne $child.Id) {break}
         $nodes=$view.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
         $next=$null
+        $ko=$null
+        $en=$null
         foreach($node in $nodes) {
           $label=$node.Current.Name
           if ($label -like ('*' + $env:SMOKE_LABEL + '*')) {$version=$true}
-          if ($label -like '*주문 관리*') {$board=$true}
-          if ($label -like '*주문 목록 검색 조건 유지*') {$task=$true}
-          if ($label -eq '변경 이력') {$about=$true}
-          if ($label -eq '오픈소스 검색') {$notices=$true}
+          if ($label -like ('*' + $env:SMOKE_BOARD + '*')) {$board=$true}
+          if ($label -like ('*' + $env:SMOKE_TASK + '*')) {$task=$true}
+          if ($label -eq $env:SMOKE_HISTORY) {$about=$true}
+          if ($label -eq $env:SMOKE_SEARCH) {$notices=$true}
           if ($node.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button) {
+            if ($label -eq '한국어') {$ko=$node}
+            if ($label -eq 'English') {$en=$node}
             if (!$openedAbout -and $label.StartsWith($env:SMOKE_LABEL)) {$next=$node}
-            if ($openedAbout -and !$openedNotices -and $label -eq '오픈소스 고지') {$next=$node}
+            if ($openedAbout -and !$openedNotices -and $label -eq $env:SMOKE_NOTICES) {$next=$node}
           }
         }
-        if ($version -and $board -and $task -and $null -eq $uiMs) {$uiMs=$timer.ElapsedMilliseconds}
+        # Both choices must appear before the office and belong to this fresh demo.
+        if (!$chosen -and !$version -and !$board -and !$task -and $null -ne $ko -and $null -ne $en -and [DemoWindow]::Find($child) -eq $window) {
+          $select=if ($env:SMOKE_LANGUAGE -eq 'en') {$en} else {$ko}
+          $invoke=$null
+          if ($select.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) {
+            $invoke.Invoke()
+            $chosen=$true
+          }
+        }
+        if ($chosen -and $version -and $board -and $task -and $null -eq $uiMs) {$uiMs=$timer.ElapsedMilliseconds}
         # Invoke only the two reading controls on this child's current window.
         if ($null -ne $next -and $null -ne $uiMs -and [DemoWindow]::Find($child) -eq $window) {
           $invoke=$null
@@ -393,7 +409,7 @@ public static class DemoWindow {
           if (!$openedAbout -and $next.Current.Name.StartsWith($env:SMOKE_LABEL)) {
             if ($canInvoke) {$invoke.Invoke(); $openedAbout=$true}
             elseif ($canExpand) {$expand.Expand(); $openedAbout=$true}
-          } elseif ($openedAbout -and $about -and !$openedNotices -and $next.Current.Name -eq '오픈소스 고지') {
+          } elseif ($openedAbout -and $about -and !$openedNotices -and $next.Current.Name -eq $env:SMOKE_NOTICES) {
             if ($canInvoke) {$invoke.Invoke(); $openedNotices=$true}
             elseif ($canToggle) {$toggle.Toggle(); $openedNotices=$true}
           }
@@ -418,7 +434,7 @@ public static class DemoWindow {
   }
 }
 if (!$closed) {Write-Output 'shutdown'; throw 'normal shutdown failed'}
-@{windowMs=$readyMs; uiMs=$uiMs; window=$started; demoDatabase=$true; webViewProfile=$profile; uiAutomation=$ui; versionLabel=$version; sampleProject=$board; sampleTask=$task; history=$about; licenses=$notices; normalExit=$closed} | ConvertTo-Json -Compress
+@{windowMs=$readyMs; uiMs=$uiMs; window=$started; demoDatabase=$true; webViewProfile=$profile; uiAutomation=$ui; languageChoice=$chosen; versionLabel=$version; sampleProject=$board; sampleTask=$task; history=$about; licenses=$notices; normalExit=$closed} | ConvertTo-Json -Compress
 `;
 
 function launch(index) {
@@ -454,7 +470,16 @@ function launch(index) {
       '--disable-background-networking --disable-component-update --disable-sync --no-first-run',
     SMOKE_BINARY: exe,
     SMOKE_INSTALL: install,
-    SMOKE_LABEL: '앱 정보 및 업데이트 · 현재 버전 v' + productVersion,
+    SMOKE_LANGUAGE: index === 1 ? 'ko' : 'en',
+    SMOKE_LABEL:
+      (index === 1 ? '앱 정보 및 업데이트 · 현재 버전 v' : 'About and updates · Current v') +
+      productVersion,
+    SMOKE_BOARD: index === 1 ? '주문 관리' : 'Orders',
+    SMOKE_TASK:
+      index === 1 ? '주문 목록 검색 조건 유지' : 'Keep order filters when returning to the list',
+    SMOKE_HISTORY: index === 1 ? '변경 이력' : 'Release notes',
+    SMOKE_SEARCH: index === 1 ? '오픈소스 검색' : 'Search open source',
+    SMOKE_NOTICES: index === 1 ? '오픈소스 고지' : 'Open source notices',
   };
   for (const key of [
     'ProgramFiles',
@@ -559,6 +584,7 @@ try {
     phase = 'isolated desktop launch ' + attempt;
     const result = launch(attempt);
     console.log('Demo', attempt, JSON.stringify(result));
+    check(result.languageChoice, 'first launch did not offer both languages');
     check(result.uiAutomation === 'verified', 'screen contents not confirmed by UI Automation');
   }
   console.log('Two fresh demos. Persistent office upgrade and account access were not tested.');

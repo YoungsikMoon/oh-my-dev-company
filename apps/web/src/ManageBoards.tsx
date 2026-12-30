@@ -1,3 +1,4 @@
+import { counter, t as tr } from './i18n.ts';
 import { useState } from 'react';
 import {
   Archive,
@@ -14,14 +15,9 @@ import {
 import DomainManager from './DomainManager';
 import { activeBoards, projectDomains } from './domainView';
 import './domains.css';
-import {
-  presets,
-  workflows,
-  type Board,
-  type Workflow,
-} from '../../../packages/contracts/index.ts';
+import { type Board, type Workflow } from '../../../packages/contracts/index.ts';
 import { OfficeIcon } from './OfficeIcon';
-import { workflowOptions } from './channelPresets';
+import { presets, workflows, workflowOptions } from './channelPresets';
 import { ArchiveDialog, Editor, IconPicker, projectPath, type Area } from './ManagementForms';
 
 function fields(board: Board) {
@@ -31,9 +27,9 @@ function fields(board: Board) {
 
 function cannotDisable(board: Board, boards: Board[]) {
   if (board.archived || !board.active) return '';
-  if (board.running) return '진행 중인 업무가 끝나면 비활성화하거나 보관할 수 있습니다.';
+  if (board.running) return tr('projects.waitUntilActiveTasksFinishBeforeDisablingOr');
   if (!boards.some((b) => b.id !== board.id && b.active && !b.archived))
-    return '사용 중인 채널이 하나 이상 필요합니다.';
+    return tr('projects.atLeastOneChannelMustStayActive');
   return '';
 }
 
@@ -99,8 +95,11 @@ function BoardEditor({
   }
   return (
     <Editor
-      title={(board ? '채널 수정' : '채널 추가') + (domainId && parent ? ' · ' + parent.name : '')}
-      label={board ? '저장' : '채널 추가'}
+      title={
+        (board ? tr('projects.editChannel') : tr('desk.addChannel')) +
+        (domainId && parent ? ' · ' + parent.name : '')
+      }
+      label={board ? tr('projects.save') : tr('desk.addChannel')}
       close={close}
       busy={busy}
       stale={version !== project.version}
@@ -124,7 +123,7 @@ function BoardEditor({
     >
       {!board && !domainId && (
         <label>
-          소속 도메인
+          {tr('projects.parentDomain')}
           <select
             autoFocus={!parent}
             required
@@ -132,7 +131,7 @@ function BoardEditor({
             onChange={(e) => setParentId(e.target.value)}
           >
             <option value="" disabled>
-              도메인 선택
+              {tr('projects.selectADomain')}
             </option>
             {domains.map((d) => (
               <option key={d.id} value={d.id}>
@@ -140,12 +139,12 @@ function BoardEditor({
               </option>
             ))}
           </select>
-          {!domains.length && <small role="alert">도메인을 먼저 추가하거나 복원해 주세요.</small>}
+          {!domains.length && <small role="alert">{tr('projects.addOrRestoreADomainFirst')}</small>}
         </label>
       )}
       {suggestions.length > 0 && (
         <fieldset className="mg-suggestions">
-          <legend>추천 채널</legend>
+          <legend>{tr('projects.suggestedChannels')}</legend>
           <div>
             {suggestions.map((key) => (
               <button
@@ -163,7 +162,7 @@ function BoardEditor({
       )}
       <div className="mg-pair">
         <label>
-          채널 이름
+          {tr('projects.channelName')}
           <input
             required
             autoFocus={!!parent}
@@ -174,13 +173,11 @@ function BoardEditor({
             onChange={(e) => change({ ...form, name: e.target.value })}
           />
           {duplicate && (
-            <small role="alert">
-              이 도메인에서 사용 중인 이름입니다. 보관한 채널도 확인해 주세요.
-            </small>
+            <small role="alert">{tr('projects.nameTakenInThisDomainCheckArchivedChannels')}</small>
           )}
         </label>
         <label>
-          기본 업무 유형
+          {tr('projects.defaultTaskType')}
           <select
             value={form.workflow}
             onChange={(e) => selectWorkflow(e.target.value as Workflow)}
@@ -195,18 +192,18 @@ function BoardEditor({
       </div>
       <IconPicker value={form.icon} change={(icon) => change({ ...form, icon })} />
       <label>
-        설명
+        {tr('projects.description')}
         <textarea
           rows={2}
           maxLength={500}
           value={form.description}
-          placeholder="이 채널에 등록할 업무를 적어 주세요."
+          placeholder={tr('projects.describeWhatBelongsInThisChannel')}
           onChange={(e) => change({ ...form, description: e.target.value })}
         />
       </label>
       <div>
         <label>
-          기본 협업 방식
+          {tr('projects.defaultWorkflow')}
           <textarea
             required
             rows={3}
@@ -221,7 +218,7 @@ function BoardEditor({
           disabled={form.collaboration === presets[form.workflow].collaboration}
           onClick={() => change({ ...form, collaboration: presets[form.workflow].collaboration })}
         >
-          업무 유형 기본값으로 되돌리기
+          {tr('projects.resetToTaskTypeDefault')}
         </button>
       </div>
       <div>
@@ -232,9 +229,9 @@ function BoardEditor({
             disabled={!!lock}
             onChange={(e) => change({ ...form, active: e.target.checked })}
           />
-          채널 사용
+          {tr('projects.enableChannel')}
         </label>
-        <small>{lock || '사용을 해제하면 이 채널에 새 업무를 등록할 수 없습니다.'}</small>
+        <small>{lock || tr('projects.disablingThisChannelPreventsNewTasks')}</small>
       </div>
     </Editor>
   );
@@ -290,21 +287,25 @@ export default function ManageBoards({
       <div className="mg-line mg-toolbar">
         <p className="mg-text">
           {project.archived
-            ? '프로젝트 설정에서 복원한 뒤 채널을 변경할 수 있습니다.'
-            : '도메인 ' + domains.length + '개 · 채널 ' + boards.length + '개'}
+            ? tr('projects.restoreTheProjectInSettingsBeforeEditingChannels')
+            : tr('projects.domains') +
+              domains.length +
+              tr('projects.channels') +
+              boards.length +
+              counter('items')}
         </p>
         <div className="dm-actions">
           <button className="plain" disabled={readonly} onClick={() => show('suggest-domains')}>
             <Sparkles size={16} />
-            AI로 도메인 구성하기
+            {tr('projects.planDomainsWithAi')}
           </button>
           <button className="outline" disabled={readonly} onClick={() => show('new-domain')}>
             <Plus size={16} />
-            도메인 추가
+            {tr('projects.addDomain')}
           </button>
           <button className="primary" disabled={readonly} onClick={() => show('new')}>
             <Plus size={16} />
-            채널 추가
+            {tr('desk.addChannel')}
           </button>
         </div>
       </div>
@@ -321,15 +322,15 @@ export default function ManageBoards({
                   <OfficeIcon icon={domain.icon} />
                 </span>
                 {name}
-                <small>{domain.archived ? '보관 중' : group.length}</small>
+                <small>{domain.archived ? tr('projects.archived2') : group.length}</small>
               </h2>
               <div className="dm-actions">
                 {[-1, 1].map((delta) => (
                   <button
                     key={delta}
                     className="icon"
-                    title={delta < 0 ? '위로' : '아래로'}
-                    aria-label={name + (delta < 0 ? ' 위로' : ' 아래로')}
+                    title={delta < 0 ? tr('delivery.up') : tr('projects.down')}
+                    aria-label={name + (delta < 0 ? tr('projects.up') : tr('projects.down2'))}
                     disabled={readonly || (delta < 0 ? i === 0 : i === domains.length - 1)}
                     onClick={() => move(ids, i, delta, true)}
                   >
@@ -344,7 +345,7 @@ export default function ManageBoards({
                       onClick={() => show('new:' + domain.id)}
                     >
                       <Plus size={15} />
-                      채널 추가
+                      {tr('desk.addChannel')}
                     </button>
                     <button
                       className="plain"
@@ -352,7 +353,7 @@ export default function ManageBoards({
                       onClick={() => show('domain:' + domain.id)}
                     >
                       <Settings2 size={15} />
-                      설정
+                      {tr('projects.settings')}
                     </button>
                   </>
                 )}
@@ -362,12 +363,12 @@ export default function ManageBoards({
                   onClick={() => show('archive-domain:' + domain.id)}
                 >
                   {domain.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
-                  {domain.archived ? '복원' : '보관'}
+                  {domain.archived ? tr('projects.restore') : tr('projects.archive')}
                 </button>
                 <button
                   className="icon"
-                  title="도메인 삭제"
-                  aria-label={name + ' 도메인 삭제'}
+                  title={tr('projects.deleteDomain')}
+                  aria-label={name + tr('projects.deleteDomain2')}
                   disabled={readonly}
                   onClick={() => show('remove-domain:' + domain.id)}
                 >
@@ -375,19 +376,20 @@ export default function ManageBoards({
                 </button>
               </div>
             </div>
-            <ol className="mg-boards" aria-label={name + ' 채널 표시 순서'}>
+            <ol className="mg-boards" aria-label={name + tr('projects.channelOrder')}>
               {group.map((board, index) => {
                 const { name, archived } = board;
                 const lock = cannotDisable(board, available);
                 const ArchiveIcon = archived ? ArchiveRestore : Archive;
-                const archiveLabel = name + (archived ? ' 복원' : ' 보관');
+                const archiveLabel =
+                  name + (archived ? tr('projects.restore2') : tr('projects.archive2'));
                 return (
                   <li key={board.id}>
                     <div className="mg-order">
                       <button
                         className="icon"
-                        title="위로"
-                        aria-label={name + ' 위로 이동'}
+                        title={tr('delivery.up')}
+                        aria-label={name + tr('projects.moveUp2')}
                         disabled={locked || index === 0}
                         onClick={() =>
                           move(
@@ -401,8 +403,8 @@ export default function ManageBoards({
                       </button>
                       <button
                         className="icon"
-                        title="아래로"
-                        aria-label={name + ' 아래로 이동'}
+                        title={tr('projects.down')}
+                        aria-label={name + tr('projects.moveDown2')}
                         disabled={locked || index === group.length - 1}
                         onClick={() =>
                           move(
@@ -420,7 +422,11 @@ export default function ManageBoards({
                         <OfficeIcon icon={board.icon} size={17} />
                         <strong>{name}</strong>
                         <small>
-                          {archived ? '보관 중' : board.active ? '사용 중' : '사용 안 함'}
+                          {archived
+                            ? tr('projects.archived2')
+                            : board.active
+                              ? tr('projects.enabled')
+                              : tr('projects.disabled')}
                         </small>
                       </div>
                       {board.description && <p className="mg-text">{board.description}</p>}
@@ -432,23 +438,23 @@ export default function ManageBoards({
                       {domains.some((d) => d.id !== domain.id && !d.archived) && (
                         <button
                           className="plain"
-                          aria-label={name + ' 이동'}
+                          aria-label={name + tr('projects.move')}
                           disabled={locked}
                           onClick={() => show('move:' + board.id)}
                         >
                           <FolderInput size={15} />
-                          이동
+                          {tr('delivery.move')}
                         </button>
                       )}
                       {!archived && (
                         <button
                           className="outline"
                           disabled={locked}
-                          aria-label={name + ' 수정'}
+                          aria-label={name + tr('projects.edit')}
                           onClick={() => show(board.id)}
                         >
                           <Pencil size={14} />
-                          수정
+                          {tr('delivery.edit')}
                         </button>
                       )}
                       <button
@@ -459,7 +465,7 @@ export default function ManageBoards({
                         onClick={() => confirm({ board, version: project.version })}
                       >
                         <ArchiveIcon size={15} />
-                        {archived ? '복원' : '보관'}
+                        {archived ? tr('projects.restore') : tr('projects.archive')}
                       </button>
                     </div>
                   </li>

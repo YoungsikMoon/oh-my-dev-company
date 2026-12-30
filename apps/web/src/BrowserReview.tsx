@@ -1,3 +1,4 @@
+import { t as tr } from './i18n.ts';
 import { useEffect, useId, useState } from 'react';
 import { ChevronDown, CircleCheck, Monitor, Smartphone, TriangleAlert } from 'lucide-react';
 import {
@@ -11,10 +12,18 @@ import { api, explain } from './api';
 import './browserReview.css';
 
 const labels: Record<BrowserMode, string> = {
-  'desktop-light': '데스크톱 · 라이트',
-  'desktop-dark': '데스크톱 · 다크',
-  'mobile-light': '모바일 · 라이트',
-  'mobile-dark': '모바일 · 다크',
+  get 'desktop-light'() {
+    return tr('delivery.desktopLight');
+  },
+  get 'desktop-dark'() {
+    return tr('delivery.desktopDark');
+  },
+  get 'mobile-light'() {
+    return tr('delivery.mobileLight');
+  },
+  get 'mobile-dark'() {
+    return tr('delivery.mobileDark');
+  },
 };
 type Attempt = BrowserEvidence['attempts'][number];
 
@@ -46,7 +55,7 @@ function Comparison({ data }: { data: BrowserEvidence }) {
   return (
     <>
       {attempts.length > 1 && (
-        <div className="bq-steps" role="group" aria-label="검사 시점">
+        <div className="bq-steps" role="group" aria-label={tr('delivery.checkHistory')}>
           {attempts.map((item, i) => (
             <button
               key={i}
@@ -57,12 +66,12 @@ function Comparison({ data }: { data: BrowserEvidence }) {
                 setSelected(firstView(item));
               }}
             >
-              {i === 0 ? '최초 검사' : '최근 검사'}
+              {i === 0 ? tr('delivery.firstCheck') : tr('delivery.latestCheck')}
             </button>
           ))}
         </div>
       )}
-      <div className="bq-modes" role="group" aria-label="화면 환경">
+      <div className="bq-modes" role="group" aria-label={tr('delivery.display')}>
         {attempt.candidate.map(({ mode, ok }, i) => {
           const Device = mode.startsWith('desktop') ? Monitor : Smartphone;
           return (
@@ -76,9 +85,9 @@ function Comparison({ data }: { data: BrowserEvidence }) {
               <Device size={15} aria-hidden="true" />
               {labels[mode]}
               {ok ? (
-                <CircleCheck size={14} className="bq-pass" aria-label="통과" />
+                <CircleCheck size={14} className="bq-pass" aria-label={tr('delivery.passed')} />
               ) : (
-                <TriangleAlert size={14} className="bq-fail" aria-label="실패" />
+                <TriangleAlert size={14} className="bq-fail" aria-label={tr('delivery.failed')} />
               )}
             </button>
           );
@@ -89,24 +98,27 @@ function Comparison({ data }: { data: BrowserEvidence }) {
         aria-live="polite"
       >
         {[attempt.baseline[selected], after].map((frame, i) => {
-          const label = i === 0 ? '변경 전' : '변경 후';
+          const label = i === 0 ? tr('delivery.before') : tr('delivery.after');
           return (
             <figure key={i}>
               <figcaption>
                 <strong>{label}</strong>
                 <span className={frame.ok ? 'bq-pass' : 'bq-fail'}>
-                  {frame.ok ? '통과' : '실패'}
+                  {frame.ok ? tr('delivery.passed') : tr('delivery.failed')}
                 </span>
-                <span>{frame.steps}단계</span>
+                <span>
+                  {frame.steps}
+                  {tr('delivery.step')}
+                </span>
               </figcaption>
               {frame.image ? (
                 <img
-                  alt={mode + ' ' + label + ' 레이아웃'}
+                  alt={mode + ' ' + label + tr('delivery.layout')}
                   src={'data:image/jpeg;base64,' + frame.image}
                   draggable={false}
                 />
               ) : (
-                <p className="wr-secondary">캡처할 수 없었습니다.</p>
+                <p className="wr-secondary">{tr('delivery.captureUnavailable')}</p>
               )}
               {frame.issue && <p className="bq-fail">{frame.issue}</p>}
             </figure>
@@ -115,8 +127,8 @@ function Comparison({ data }: { data: BrowserEvidence }) {
       </div>
       <p className="wr-secondary">
         {after.changed !== undefined &&
-          (after.changed ? '레이아웃 차이 감지 · ' : '레이아웃 차이 없음 · ')}
-        민감정보를 가린 레이아웃 캡처입니다. 이 기기에서만 확인할 수 있습니다.
+          (after.changed ? tr('delivery.layoutChangesDetected') : tr('delivery.noLayoutChanges'))}
+        {tr('delivery.sensitiveDataIsHiddenThisLayoutCaptureIs')}
       </p>
     </>
   );
@@ -132,7 +144,7 @@ function Opened({ run, path }: { run: Run; path: string }) {
       .then((result) => {
         if (request.signal.aborted) return;
         if (!matches(run, result) || !result.attempts.length)
-          throw Error('선택한 회차의 검사 기록을 확인할 수 없습니다.');
+          throw Error(tr('delivery.noCheckRecordForThisRun'));
         setData(result);
       })
       .catch((e) => {
@@ -147,7 +159,7 @@ function Opened({ run, path }: { run: Run; path: string }) {
   ) : data && matches(run, data) ? (
     <Comparison data={data} />
   ) : (
-    <p role="status">검사 화면을 불러오는 중입니다.</p>
+    <p role="status">{tr('delivery.loadingScreenshots')}</p>
   );
 }
 
@@ -177,11 +189,13 @@ export function BrowserReview({ run }: { run: Run }) {
   if (!meta?.available || !matches(run, meta)) return null;
   const passed = meta.passed ?? 0;
   return (
-    <section className="wr-section bq-review" aria-label="브라우저 QA">
+    <section className="wr-section bq-review" aria-label={tr('delivery.browserQa')}>
       <div className="rd-toolbar">
-        <h3>브라우저 QA</h3>
+        <h3>{tr('delivery.browserQa')}</h3>
         <span className={passed === browserModes.length ? 'bq-pass' : 'bq-fail'}>
-          최근 {browserModes.length}개 환경 중 {passed}개 통과
+          {tr('delivery.latest')} {browserModes.length}
+          {tr('delivery.environments')} {passed}
+          {tr('delivery.passed2')}
         </span>
         <button
           type="button"
@@ -190,7 +204,8 @@ export function BrowserReview({ run }: { run: Run }) {
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
-          {open ? '화면 접기' : '변경 전후 화면 보기'} <ChevronDown size={15} aria-hidden="true" />
+          {open ? tr('delivery.hideScreenshots') : tr('delivery.compareScreenshots')}{' '}
+          <ChevronDown size={15} aria-hidden="true" />
         </button>
       </div>
       <div id={id} hidden={!open}>

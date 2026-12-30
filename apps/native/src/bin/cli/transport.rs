@@ -1,6 +1,9 @@
 //! Deliberately narrow HTTP client for a fixed loopback endpoint. No proxy,
 //! redirects, cookies, arbitrary paths or user-selected hosts.
-use super::{API, Command, Error, Result};
+use super::{
+    API, Command, Error, Result,
+    language::{Preferences, text},
+};
 use serde_json::{Value, json};
 use std::{env, net::Ipv4Addr, time::Duration};
 use tokio::{
@@ -93,7 +96,10 @@ impl Endpoint {
         let invalid = || {
             Error::new(
                 "invalid_arguments",
-                "데모 연결에는 별도 포트와 임시 인증값을 함께 지정하세요.",
+                text(
+                    "데모 연결에는 별도 포트와 임시 인증값을 함께 지정하세요.",
+                    "For a demo connection, specify both a dedicated port and a temporary token.",
+                ),
             )
         };
         match (port, token) {
@@ -121,7 +127,10 @@ impl Endpoint {
         if (port.is_some() || token.is_some()) && env::var_os("OMDC_QA_DIR").is_none() {
             return Err(Error::new(
                 "invalid_arguments",
-                "임시 포트와 인증값은 격리된 데모에서만 사용하세요.",
+                text(
+                    "임시 포트와 인증값은 격리된 데모에서만 사용하세요.",
+                    "Use a temporary port and token only in an isolated demo.",
+                ),
             ));
         }
         let p = port.as_ref().map(|v| v.to_str().unwrap_or(""));
@@ -133,7 +142,10 @@ impl Endpoint {
         let offline = || {
             Error::new(
                 "offline",
-                "OMDC에 연결할 수 없습니다. 앱을 열거나 omdc-cli app start를 실행하세요.",
+                text(
+                    "OMDC에 연결할 수 없습니다. 앱을 열거나 omdc-cli app start를 실행하세요.",
+                    "Could not connect to OMDC. Open the app or run omdc-cli app start.",
+                ),
             )
         };
         let stream = timeout(
@@ -154,7 +166,10 @@ impl Endpoint {
             if !verified {
                 return Err(Error::new(
                     "wrong_instance",
-                    "같은 폴더의 OMDC 앱이 사용하는 연결인지 확인할 수 없습니다. 인증 정보는 보내지 않았습니다.",
+                    text(
+                        "같은 폴더의 OMDC 앱이 사용하는 연결인지 확인할 수 없습니다. 인증 정보는 보내지 않았습니다.",
+                        "Could not verify the OMDC app in this folder owns the connection. No credentials were sent.",
+                    ),
                 ));
             }
         }
@@ -174,7 +189,10 @@ impl Endpoint {
             Some(_) => {
                 return Err(Error::new(
                     "unauthorized",
-                    "외부 AI 연동을 다시 연결하세요.",
+                    text(
+                        "외부 AI 연동을 다시 연결하세요.",
+                        "Reconnect external AI access.",
+                    ),
                 ));
             }
             None => String::new(),
@@ -184,18 +202,25 @@ impl Endpoint {
         if body.len() > 65536 {
             return Err(Error::new(
                 "invalid_arguments",
-                "요청이 64 KiB를 넘습니다. 전달할 내용을 줄여 주세요.",
+                text(
+                    "요청이 64 KiB를 넘습니다. 전달할 내용을 줄여 주세요.",
+                    "The request exceeds 64 KiB. Send less content.",
+                ),
             ));
         }
+        let Preferences { display, response } = Preferences::read();
         let request = format!(
-            "POST /api/v1/agent HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-OMDC-API: {API}\r\nX-OMDC-Client: {client}\r\n{auth}\r\n{body}",
+            "POST /api/v1/agent HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-OMDC-API: {API}\r\nX-OMDC-Client: {client}\r\nX-OMDC-Language: {display}\r\nX-OMDC-AI-Language: {response}\r\n{auth}\r\n{body}",
             self.port,
             body.len()
         );
         let uncertain = || {
             Error::new(
                 "response_lost",
-                "응답이 끊겼습니다. 현재 상태를 조회하고, 변경 요청은 같은 요청 ID로 확인하세요.",
+                text(
+                    "응답이 끊겼습니다. 현재 상태를 조회하고, 변경 요청은 같은 요청 ID로 확인하세요.",
+                    "Response lost. Check the current status and verify changes with the same request ID.",
+                ),
             )
         };
         stream
@@ -230,7 +255,10 @@ impl Endpoint {
         {
             return Err(Error::new(
                 "incompatible",
-                "업무 검색을 지원하는 OMDC 데스크톱 앱이 필요합니다.",
+                text(
+                    "업무 검색을 지원하는 OMDC 데스크톱 앱이 필요합니다.",
+                    "Use a version of OMDC desktop that supports task search.",
+                ),
             ));
         }
         Ok(data)
@@ -244,7 +272,10 @@ pub(super) fn check_project_scope(cmd: &Command, data: &mut Value) -> Result<()>
         if !data["projectId"].is_string() {
             return Err(Error::new(
                 "incompatible",
-                "프로젝트별 조회를 지원하는 OMDC 데스크톱 앱이 필요합니다.",
+                text(
+                    "프로젝트별 조회를 지원하는 OMDC 데스크톱 앱이 필요합니다.",
+                    "Use a version of OMDC desktop that supports project-specific queries.",
+                ),
             ));
         }
         if system
@@ -271,7 +302,10 @@ pub(super) async fn start_app() -> Result<Value> {
     let failure = || {
         Error::new(
             "offline",
-            "같은 폴더의 omdc.exe를 실행하고 다시 연결을 확인하세요.",
+            text(
+                "같은 폴더의 omdc.exe를 실행하고 다시 연결을 확인하세요.",
+                "Run omdc.exe in this folder and check the connection again.",
+            ),
         )
     };
     let app = env::current_exe()

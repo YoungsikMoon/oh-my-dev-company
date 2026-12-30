@@ -17,6 +17,7 @@ import {
 } from '../../packages/contracts/index.ts';
 import { inspectFolder, assertDistinct } from './folders.ts';
 import { initializeWorkspace, roster } from './migration.ts';
+import { builtIn } from './localDefaults.ts';
 import { changeDomain, domains, requireDomain, positions } from './domains.ts';
 import { parseDomain } from './domainInput.ts';
 
@@ -467,7 +468,7 @@ export function snapshot(
     },
     workflow: flow,
     collaboration:
-      flow === board.workflow ? String(board.collaboration) : presets[flow].collaboration,
+      flow === board.workflow ? String(board.collaboration) : builtIn(presets[flow].collaboration),
     criteria: input.criteria ?? '',
     restrictions: input.restrictions ?? '',
     members: roster(db, projectId).filter((m) => m.active),

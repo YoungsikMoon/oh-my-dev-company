@@ -465,7 +465,9 @@ async fn run(
                 if blocked && !preview {
                     return Err(Error::new(409, warning));
                 }
-                meta["dailyWarning"] = warning.into();
+                meta["dailyWarning"] = Error::new(409, warning)
+                    .public_message(crate::locale::current().language)
+                    .into();
                 meta["dailyBlocked"] = blocked.into();
             }
             if t.auto && !o.demo && auth.grants[&t.project] == "work" {
@@ -563,7 +565,11 @@ async fn run(
         "task.chat" | "task.reply" | "task.followup" => {
             let draft = op == "task.followup";
             let msg = if draft && args.get("text").is_none() {
-                "후속 업무 지시문을 작성해 주세요."
+                if crate::locale::current().simulation_language("") == "en" {
+                    "Write a follow-up task prompt."
+                } else {
+                    "후속 업무 지시문을 작성해 주세요."
+                }
             } else {
                 args["text"].as_str().ok_or_else(invalid)?
             };
