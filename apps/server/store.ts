@@ -59,7 +59,7 @@ import {
 import {
   cancelDirector,
   stageChatImages,
-  commentImages,
+  commentAttachments,
   comment,
   read,
   completion,
@@ -289,7 +289,10 @@ export class Store {
     return stageChatImages(this.db, postId, body);
   }
   commentImages(postId: string, commentId: string): string[] {
-    return commentImages(this.db, postId, commentId);
+    return commentAttachments(this.db, postId, commentId).images;
+  }
+  commentFiles(postId: string, commentId: string) {
+    return commentAttachments(this.db, postId, commentId).files;
   }
   comment(key: string, postId: string, body: string, parentId?: string, chatImagesId?: string) {
     return comment(this.db, key, postId, body, parentId, chatImagesId);

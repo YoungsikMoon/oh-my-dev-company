@@ -1,3 +1,4 @@
+import type { ChatFile } from './chatFiles.ts';
 import type { Mode, Workflow } from './index.ts';
 
 export type DirectorRequest = {
@@ -6,6 +7,8 @@ export type DirectorRequest = {
   retryCommentId?: string;
   images?: string[];
   shareImages?: true;
+  files?: ChatFile[];
+  shareFiles?: true;
   purpose: 'chat' | 'draft';
   text: string;
   parentId?: string;

@@ -13,7 +13,8 @@
 
 ## 공개 소스에서 재현하기
 
-- 저장소의 전체 이력을 받은 뒤 `npm.cmd run qa -- scripts/upgrade-verify.mjs --public --native`로 이전 공개판 7종에서 생성한 가상 업무의 백업, 복원과 재시작을 확인합니다. Rust 도구와 잠금 파일의 의존성이 미리 준비되어야 합니다.
+- 저장소의 전체 이력을 받은 뒤 `npm.cmd run qa -- scripts/upgrade-verify.mjs --public --native`로 v1.0.0-rc.1을 포함한 이전 공개판 8종의 가상 업무를 백업하고 복원한 뒤 재시작을 확인합니다. Rust 도구와 잠금 파일의 의존성이 미리 준비되어야 합니다.
+- 웹 빌드 후 `npm.cmd run qa -- scripts/chat-verify.mjs --screens`로 가상 첨부 자료의 미리보기와 공유 동의를 확인하고, `npm.cmd run qa -- scripts/chat-verify.mjs --native`로 데모에서 이미지와 PDF를 함께 저장하고 다시 여는지 확인합니다. `scripts/workspace-ui-verify.mjs`는 화면 코드에 파일당 500,000바이트 제한을 적용합니다. PDF를 선택할 때만 불러오는 별도 작업기는 잠금 파일의 PDF.js 작업기 크기와 1,300,000바이트 중 작은 값을 한도로 둡니다.
 - 출시 후보의 두 모듈만 필요하면 `npm.cmd run qa -- scripts/field-connection.mjs`를 실행합니다. 뒤에 `--stop-after-qa`를 붙이면 첫 검토 후 강제로 호출을 중단했을 때 반려 근거가 보존되는지 검사합니다. 두 검사는 고정 응답을 사용합니다.
 - `npm.cmd run qa -- scripts/list-benchmark.mjs current --scale`은 현재 버전의 12,000건 조회를 측정합니다. 과거 성능 비교용 `--paired`, `scenario-benchmark.mjs`와 `--public`을 생략한 버전 이관은 개발 브랜치의 미공개 이력이 있어야 합니다. 공개 저장소만으로는 [로컬 측정](verification-0-15-0.md)의 과거 비교군을 재생할 수 없습니다.
 

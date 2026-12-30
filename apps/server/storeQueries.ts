@@ -253,7 +253,12 @@ export function detail(db: DatabaseSync, id: string, scope?: PostScope): PostDet
       const post = getPost(db, id);
       checkScope(db, id, post.projectId, scope);
       const comments = all<
-        Omit<Comment, 'read'> & { read: number; attachmentCount: number | null; local: number }
+        Omit<Comment, 'read' | 'imageCount' | 'fileCount'> & {
+          read: number;
+          imageCount: number | null;
+          fileCount: number | null;
+          local: number;
+        }
       >(
         db,
         `
@@ -262,16 +267,20 @@ export function detail(db: DatabaseSync, id: string, scope?: PostScope): PostDet
                CASE WHEN c.kind='report' AND r.mode='development' AND r.status='succeeded'
                          AND json_extract(r.settings,'$.live') IS NOT NULL AND json_valid(r.plan)
                     THEN json_extract(r.plan,'$.delivery.appliedAt') END appliedAt,
-               (SELECT imageCount FROM chat_images WHERE commentId=c.id) attachmentCount,
+               coalesce(json_array_length(i.images,'$.images'),i.imageCount) imageCount,
+               json_array_length(i.images,'$.files') fileCount,
                (c.kind IN ('note','reply') AND EXISTS(SELECT 1 FROM commands k
                   WHERE k.postId=c.postId AND k.commentId=c.id)) local,
                (c.kind!='report' OR c.readAt IS NOT NULL) AS read
-        FROM comments c JOIN runs r ON r.id=c.runId WHERE c.postId=? ORDER BY c.rowid`,
+        FROM comments c JOIN runs r ON r.id=c.runId
+        LEFT JOIN chat_images i ON i.commentId=c.id AND i.postId=c.postId
+        WHERE c.postId=? ORDER BY c.rowid`,
         id,
-      ).map(({ attachmentCount, local, ...row }) => ({
+      ).map(({ imageCount, fileCount, local, ...row }) => ({
         ...row,
         ...(local && { localOnly: true as const }),
-        ...(attachmentCount && { imageCount: attachmentCount }),
+        ...(imageCount && { imageCount }),
+        ...(fileCount && { fileCount }),
         read: !!row.read,
         ...(row.kind === 'reply' && row.id.startsWith('director-') && { director: true }),
       }));

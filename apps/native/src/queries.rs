@@ -429,7 +429,7 @@ fn check_scope(db: &Connection, query: &Value, project: &Value, post: &str) -> R
     Ok(())
 }
 
-pub fn comment_images(db: &Connection, ids: [String; 2]) -> Result<Value> {
+pub fn comment_attachments(db: &Connection, ids: [String; 2], files: bool) -> Result<Value> {
     let json: String = db
         .query_row(
             "SELECT images FROM chat_images WHERE postId=? AND commentId=?",
@@ -438,7 +438,19 @@ pub fn comment_images(db: &Connection, ids: [String; 2]) -> Result<Value> {
         )
         .optional()?
         .ok_or_else(missing)?;
-    Ok(serde_json::from_str(&json)?)
+    // Old image-only rows contain a bare array. Each endpoint returns only
+    // the requested kind, even when both were attached to one comment.
+    let mut data: Value = serde_json::from_str(&json)?;
+    if files {
+        if data.is_array() {
+            return Ok(json!({"files":[]}));
+        }
+        Ok(json!({"files":data["files"].take()}))
+    } else if data.is_array() {
+        Ok(data)
+    } else {
+        Ok(data["images"].take())
+    }
 }
 
 pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
@@ -458,17 +470,22 @@ pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
             CASE WHEN c.kind='reply' AND c.id GLOB 'director-*' THEN 1 ELSE 0 END director,
             (c.kind IN ('note','reply') AND EXISTS(SELECT 1 FROM commands k
               WHERE k.postId=c.postId AND k.commentId=c.id)) localOnly,
-            (SELECT imageCount FROM chat_images WHERE commentId=c.id) imageCount,
+            coalesce(json_array_length(i.images,'$.images'),i.imageCount) imageCount,
+            json_array_length(i.images,'$.files') fileCount,
             CASE WHEN c.kind='report' AND r.mode='development' AND r.status='succeeded'
                       AND json_extract(r.settings,'$.live') IS NOT NULL AND json_valid(r.plan)
                  THEN json_extract(r.plan,'$.delivery.appliedAt') END appliedAt,
             c.parentId,c.kind,c.body,c.createdAt,(c.kind!='report' OR c.readAt IS NOT NULL) AS read
-         FROM comments c JOIN runs r ON r.id=c.runId WHERE c.postId=? ORDER BY c.rowid",
+         FROM comments c JOIN runs r ON r.id=c.runId
+         LEFT JOIN chat_images i ON i.commentId=c.id AND i.postId=c.postId
+         WHERE c.postId=? ORDER BY c.rowid",
         )?
         .query_map([id], |row| {
             let mut comment = object(row)?;
-            if comment["imageCount"].is_null() {
-                comment.as_object_mut().unwrap().shift_remove("imageCount");
+            for count in ["imageCount", "fileCount"] {
+                if comment[count].as_u64().unwrap_or_default() == 0 {
+                    comment.as_object_mut().unwrap().shift_remove(count);
+                }
             }
             comment["read"] = row.get::<_, bool>("read")?.into();
             if row.get::<_, bool>("localOnly")? {

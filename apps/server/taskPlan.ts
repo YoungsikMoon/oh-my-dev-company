@@ -8,7 +8,7 @@ import {
 } from '../../packages/contracts/taskPlan.ts';
 import { aiSettings, globalAiSettings, projectInfo } from './aiSettings.ts';
 import { chooseModel } from './analysisPolicy.ts';
-import { chatImages } from './chatImages.ts';
+import { sharedInputs } from './chatSharing.ts';
 import { CodexError } from './codex-process.ts';
 import { excerpt } from './directorModel.ts';
 import { domainContext } from './domainContext.ts';
@@ -36,6 +36,8 @@ function parseRequest(raw: unknown): TaskPlanRequest {
     'messages',
     'images',
     'shareImages',
+    'files',
+    'shareFiles',
   ]);
   if (
     (b.purpose !== 'discuss' && b.purpose !== 'draft') ||
@@ -64,8 +66,6 @@ function parseRequest(raw: unknown): TaskPlanRequest {
   });
   if (messages[0].role !== 'user' || (b.purpose === 'discuss' && messages.at(-1)?.role !== 'user'))
     reject('의논할 내용을 입력해 주세요.');
-  if ((b.images !== undefined || b.shareImages !== undefined) && b.shareImages !== true)
-    reject('이번 요청의 이미지 전송을 확인하세요.');
   return {
     purpose: b.purpose,
     version: Number(b.version),
@@ -73,7 +73,7 @@ function parseRequest(raw: unknown): TaskPlanRequest {
     ...(b.boardId !== undefined && { boardId: domainId(b.boardId) }),
     ...(b.domainId !== undefined && { domainId: domainId(b.domainId) }),
     messages,
-    ...(b.shareImages === true && { images: chatImages(b.images), shareImages: true }),
+    ...sharedInputs(b),
   };
 }
 
@@ -152,7 +152,7 @@ export async function taskPlan(
     checkedRevision = revision;
   }
 
-  // Reserve only an idempotency key. The conversation, images and task
+  // Reserve only an idempotency key. The conversation, attachments and task
   // remain unsaved. There is no transaction or project lock during inference.
   check();
   status('프로젝트 설정과 사용할 수 있는 채널을 확인하고 있습니다.');

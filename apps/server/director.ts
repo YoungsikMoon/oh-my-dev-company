@@ -1,4 +1,4 @@
-import { chatImages } from './chatImages.ts';
+import { sharedInputs } from './chatSharing.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { PostDetail, Run } from '../../packages/contracts/index.ts';
 import type { DirectorRequest, DirectorResponse } from '../../packages/contracts/director.ts';
@@ -41,6 +41,8 @@ function parse(raw: unknown): DirectorRequest {
     'runId',
     'images',
     'shareImages',
+    'files',
+    'shareFiles',
     'durable',
     'shareCommentId',
     'retryCommentId',
@@ -60,10 +62,12 @@ function parse(raw: unknown): DirectorRequest {
           !id ||
           id.length > 128 ||
           b.parentId !== undefined ||
-          b.images !== undefined),
+          b.images !== undefined ||
+          b.files !== undefined),
     ) ||
     (b.retryCommentId !== undefined && (b.shareCommentId !== undefined || b.text !== '')) ||
-    (b.shareCommentId !== undefined && b.shareImages !== undefined) ||
+    (b.shareCommentId !== undefined &&
+      (b.shareImages !== undefined || b.shareFiles !== undefined)) ||
     !Number.isSafeInteger(b.version) ||
     (b.projectVersion !== undefined && !Number.isSafeInteger(b.projectVersion)) ||
     !Number.isSafeInteger(b.expectedVersion) ||
@@ -74,11 +78,7 @@ function parse(raw: unknown): DirectorRequest {
   ) {
     reject('업무와 메시지 내용을 확인해 주세요.');
   }
-  if (b.images !== undefined || b.shareImages !== undefined) {
-    if (b.shareImages !== true) reject('이번 요청의 이미지 전송을 확인하세요.');
-    if (!b.retryCommentId) b.images = chatImages(b.images);
-  }
-  return { ...b, text: b.text.trim() } as DirectorRequest;
+  return { ...b, ...sharedInputs(b, !!b.retryCommentId), text: b.text.trim() } as DirectorRequest;
 }
 
 type Transaction = <T>(work: () => T) => T;

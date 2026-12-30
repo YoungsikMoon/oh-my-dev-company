@@ -168,11 +168,8 @@ export default function FollowReview({
               {post.title} · {post.round + 1}차
             </strong>
             {draft.directorSent && review.original.length <= 2000 && <p>{localSave.hint}</p>}
-            {!!draft.images?.length && (
-              <p>
-                첨부 이미지 {draft.images.length}장은 대화에 보관합니다. 다음 작업에는 이미지 없이
-                아래 지시를 전달합니다.
-              </p>
+            {(!!draft.images?.length || !!draft.files?.length) && (
+              <p>첨부 자료는 대화에만 보관합니다. 다음 작업에는 아래 지시만 전달합니다.</p>
             )}
             <textarea
               aria-label="실행할 지시"

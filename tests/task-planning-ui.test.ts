@@ -50,6 +50,23 @@ const draft: TaskPlanResult = {
     restrictions: '원본 반영 금지',
   },
 };
+test('업무 의논에서 미리 본 자료는 해당 메시지에만 남고 이후 의논과 지시 본문에 섞이지 않는다', () => {
+  const form = newDiscussion([project], 'a', 'dev');
+  const attachments = {
+    images: ['sample-frame'],
+    files: [{ name: '회의.txt', text: '첨부 본문' }],
+  };
+  form.discussion!.attachments = attachments;
+  const messages = planMessages(form.discussion!, request);
+  const first = acceptPlan(form, project, messages, answer);
+  assert.equal(first.discussion?.attachments, undefined);
+  assert.deepEqual(first.discussion?.history, { 0: attachments });
+  const next = planMessages(first.discussion!, '초안으로 작성해 주세요.');
+  assert.doesNotMatch(JSON.stringify(next), /sample-frame|첨부 본문|회의/);
+  const review = acceptPlan(first, project, next, draft);
+  assert.doesNotMatch(promptText(review), /sample-frame|첨부 본문|회의/);
+  assert.deepEqual(resumeDiscussion(review).discussion?.history, { 0: attachments });
+});
 const frame = (r: unknown) => JSON.stringify(r) + '\n';
 const headers = { 'Content-Type': 'application/x-ndjson; charset=utf-8' };
 test('첫 실행 연습은 실제 프로젝트 없이 예시 도메인과 채널에서만 의논하고 초안을 검토한다', () => {

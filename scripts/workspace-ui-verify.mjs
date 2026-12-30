@@ -6,9 +6,15 @@ import { verifyNativeDemo } from './goal-ui-verify.mjs';
 import { root } from './native-tools.mjs';
 
 const assets = join(root, 'dist/assets');
-for (const file of readdirSync(assets)) {
-  if (file.endsWith('.js'))
-    assert.ok(statSync(join(assets, file)).size <= 500000, 'Large bundle: ' + file);
+const scripts = readdirSync(assets).filter((file) => file.endsWith('.js'));
+// The parser is a separate worker created on PDF selection. Bound its size
+// by the locked, minified PDF.js worker and keep the UI chunk limit intact.
+const workers = scripts.filter((file) => /^pdfReader-[\w-]+\.js$/.test(file));
+assert.equal(workers.length, 1, 'Expected a single PDF worker');
+const workerBytes = statSync(join(root, 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs')).size;
+for (const file of scripts) {
+  const limit = file === workers[0] ? Math.min(workerBytes, 1_300_000) : 500_000;
+  assert.ok(statSync(join(assets, file)).size <= limit, 'Large bundle: ' + file);
 }
 const { texts, packages } = JSON.parse(
   readFileSync(join(root, 'apps/web/src/thirdParty.json'), 'utf8'),
@@ -37,7 +43,9 @@ await verifyNativeDemo(async function workspace({
     );
   assert.ok(
     !(await modules()).some((path) =>
-      /\/(WorkResults|NewTask|Management|ThirdPartyNotices|AiCatalog|notice-)/.test(path),
+      /\/(WorkResults|NewTask|Management|ThirdPartyNotices|AiCatalog|notice-|readChatPdf-|pdfReader-)/.test(
+        path,
+      ),
     ),
     'Optional screens loaded on startup',
   );

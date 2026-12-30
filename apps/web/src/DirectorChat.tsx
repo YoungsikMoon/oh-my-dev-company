@@ -4,6 +4,7 @@ import { Copy, LoaderCircle, RefreshCw, Send } from 'lucide-react';
 import type { Comment, PostDetail } from '../../../packages/contracts/index.ts';
 import type { DirectorMessage } from '../../../packages/contracts/director.ts';
 import type { useDirector } from './useDirector';
+import { attachmentLabel } from './chatAttachments';
 import { Avatar } from './Avatar';
 import { Markdown } from './Markdown';
 
@@ -97,7 +98,8 @@ export function ForwardMessage({
   const sharedNote = retry?.sharedCommentId
     ? post.comments.find((c) => c.id === retry.sharedCommentId)
     : undefined;
-  const attached = retry && !retry.sharedCommentId ? comment.imageCount : 0;
+  const attached =
+    retry && !retry.sharedCommentId ? attachmentLabel(comment.imageCount, comment.fileCount) : '';
   const alreadyShared =
     !retry &&
     post.directorMessages?.some(
@@ -110,7 +112,12 @@ export function ForwardMessage({
     if (locked || !director.ready || mustAsk || (attached && !consent)) return;
     const key = director.sendChat(
       retry
-        ? { type: 'retry', commentId: comment.id, shareImages: !!attached && consent }
+        ? {
+            type: 'retry',
+            commentId: comment.id,
+            shareImages: !!attached && !!comment.imageCount && consent,
+            shareFiles: !!attached && !!comment.fileCount && consent,
+          }
         : { type: 'share', commentId: comment.id, text: question.trim() },
     );
     if (key) {
@@ -169,7 +176,7 @@ export function ForwardMessage({
                 ? '답변을 다시 요청하면 계정 사용량이 추가될 수 있습니다. '
                 : '선택한 댓글은 이번 요청에만 공유합니다. 새 질문과 답변에 인용된 내용은 이후 대화에도 포함될 수 있습니다. '}
               이 업무의 공유 가능한 대화·보고 일부와 함께 OpenAI에 전송합니다.
-              {(!retry || sharedNote) && ' 원래 댓글에 첨부한 이미지는 보내지 않습니다.'}
+              {(!retry || sharedNote) && ' 원래 댓글의 첨부 자료는 보내지 않습니다.'}
             </p>
             {!!attached && (
               <label className="om-retry-consent">
@@ -178,7 +185,8 @@ export function ForwardMessage({
                   checked={consent}
                   onChange={(e) => agree(e.target.checked)}
                 />{' '}
-                첨부 이미지 {attached}장도 다시 전송합니다.
+                {attached}
+                {comment.fileCount ? ' (파일명과 추출된 텍스트)' : ''} 다시 전송
               </label>
             )}
             {!director.ready && (

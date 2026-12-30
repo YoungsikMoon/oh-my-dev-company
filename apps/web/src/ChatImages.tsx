@@ -1,35 +1,21 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-  type DragEvent,
-  type ClipboardEvent,
-} from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog, DialogTitle, DialogContent } from '@mui/material';
-import { ImagePlus, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { FileText, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Comment } from '../../../packages/contracts/index.ts';
-import { prepareMedia, runLimits } from './skillRunFiles';
+import { type ChatFile, chatDocumentExtensions } from '../../../packages/contracts/chatFiles.ts';
+import type { ChatAttachments } from './chatAttachments';
 import { api } from './api';
 import './chatImages.css';
 
-const types = ['image/png', 'image/jpeg', 'image/webp'];
-
-export function ImageStrip({
-  images,
-  remove,
-}: {
-  images: string[];
-  remove?: (index: number) => void;
-}) {
+function ImageStrip({ images, remove }: { images: string[]; remove?: (index: number) => void }) {
   const [selected, select] = useState<number>();
   const current = selected !== undefined && images[selected] ? selected : undefined;
   function step(n: number) {
     if (current !== undefined) select((current + n + images.length) % images.length);
   }
   return (
-    <div className="om-images">
+    <>
       {images.map((url, i) => (
         <div className="om-thumb" key={i}>
           <button
@@ -102,11 +88,100 @@ export function ImageStrip({
           </DialogContent>
         </Dialog>
       )}
+    </>
+  );
+}
+
+function FileStrip({ files, remove }: { files: ChatFile[]; remove?: (index: number) => void }) {
+  const [selected, select] = useState<number>();
+  const current = selected !== undefined ? files[selected] : undefined;
+  return (
+    <>
+      {files.map(({ name, text }, i) => {
+        const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
+        return (
+          <div className="om-thumb om-file" key={i}>
+            <button
+              type="button"
+              aria-label={name + ' 미리보기'}
+              title={name}
+              onClick={() => select(i)}
+            >
+              <FileText size={19} aria-hidden="true" />
+              <span>
+                <strong dir="auto">{name}</strong>
+                <small>
+                  {ext.slice(1).toUpperCase()}
+                  {chatDocumentExtensions.includes(ext) ? ' 텍스트' : ''} ·{' '}
+                  {text.length.toLocaleString('ko-KR')}자
+                </small>
+              </span>
+            </button>
+            {remove && (
+              <button
+                type="button"
+                className="om-thumb-remove"
+                aria-label={name + ' 삭제'}
+                onClick={() => remove(i)}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        );
+      })}
+      {current && (
+        <Dialog
+          open
+          onClose={() => select(undefined)}
+          fullWidth
+          maxWidth="md"
+          aria-label="첨부 파일 미리보기"
+        >
+          <DialogTitle className="om-image-title">
+            <span dir="auto">{current.name}</span>
+            <button
+              type="button"
+              className="icon"
+              aria-label="미리보기 닫기"
+              onClick={() => select(undefined)}
+            >
+              <X size={19} />
+            </button>
+          </DialogTitle>
+          <DialogContent>
+            <p className="om-file-note">
+              텍스트 {current.text.length.toLocaleString('ko-KR')}자 · 원본 파일과 문서 속 이미지,
+              서식은 포함하지 않습니다.
+            </p>
+            <pre className="om-file-text" tabIndex={0}>
+              {current.text}
+            </pre>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export function AttachmentStrip({
+  images,
+  files,
+  remove,
+}: ChatAttachments & { remove?: (kind: 'images' | 'files', index: number) => void }) {
+  return (
+    <div className="om-attachments">
+      {!!images?.length && (
+        <ImageStrip images={images} remove={remove && ((i) => remove('images', i))} />
+      )}
+      {!!files?.length && (
+        <FileStrip files={files} remove={remove && ((i) => remove('files', i))} />
+      )}
     </div>
   );
 }
 
-export function CommentImages({ comment }: { comment: Comment }) {
+export function CommentAttachments({ comment }: { comment: Comment }) {
   const root = useRef<HTMLDivElement>(null);
   const [visible, show] = useState(false);
   useLayoutEffect(() => {
@@ -122,174 +197,46 @@ export function CommentImages({ comment }: { comment: Comment }) {
     if (root.current) observer.observe(root.current);
     return () => observer.disconnect();
   }, []);
+  const path =
+    '/posts/' + encodeURIComponent(comment.postId) + '/comments/' + encodeURIComponent(comment.id);
   const images = useQuery({
     queryKey: ['chat-images', comment.postId, comment.id],
-    queryFn: ({ signal }) =>
-      api<string[]>(
-        '/posts/' +
-          encodeURIComponent(comment.postId) +
-          '/comments/' +
-          encodeURIComponent(comment.id) +
-          '/images',
-        { signal },
-      ),
-    enabled: visible,
+    queryFn: ({ signal }) => api<string[]>(path + '/images', { signal }),
+    enabled: visible && !!comment.imageCount,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const files = useQuery({
+    queryKey: ['chat-files', comment.postId, comment.id],
+    queryFn: ({ signal }) => api<{ files: ChatFile[] }>(path + '/files', { signal }),
+    enabled: visible && !!comment.fileCount,
     staleTime: Infinity,
     gcTime: 0,
   });
   return (
-    <div className="om-saved-images" ref={root}>
-      {images.data ? (
-        <ImageStrip images={images.data} />
-      ) : images.isError ? (
-        <button type="button" className="link" onClick={() => void images.refetch()}>
-          이미지 다시 불러오기
-        </button>
-      ) : (
-        <span>이미지 {comment.imageCount}장</span>
-      )}
+    <div
+      className={comment.imageCount ? 'om-saved-files om-saved-images' : 'om-saved-files'}
+      ref={root}
+    >
+      <AttachmentStrip images={images.data} files={files.data?.files} />
+      {!!comment.imageCount &&
+        !images.data &&
+        (images.isError ? (
+          <button type="button" className="link" onClick={() => void images.refetch()}>
+            이미지 다시 불러오기
+          </button>
+        ) : (
+          <span>이미지 {comment.imageCount}장</span>
+        ))}
+      {!!comment.fileCount &&
+        !files.data &&
+        (files.isError ? (
+          <button type="button" className="link" onClick={() => void files.refetch()}>
+            파일 다시 불러오기
+          </button>
+        ) : (
+          <span>파일 {comment.fileCount}개</span>
+        ))}
     </div>
   );
-}
-
-export function useChatImages(
-  images: string[] | undefined,
-  change: (images: string[]) => void,
-  editor: RefObject<HTMLTextAreaElement | null>,
-  locked: boolean,
-) {
-  const input = useRef<HTMLInputElement>(null);
-  const controller = useRef<AbortController | null>(null);
-  const [reading, read] = useState(false);
-  const [dragging, drag] = useState(false);
-  const [issue, error] = useState('');
-  const [consent, allow] = useState<string[]>();
-  useLayoutEffect(
-    () => () => {
-      controller.current?.abort();
-    },
-    [],
-  );
-  async function add(files: File[]) {
-    if (locked || controller.current || !files.length) return;
-    error('');
-    if (files.some((file) => !types.includes(file.type)))
-      return error('JPG, PNG, WebP 이미지를 선택하세요.');
-    if (files.length + (images?.length ?? 0) > runLimits.frames)
-      return error('이미지는 한 번에 6장까지 첨부할 수 있습니다.');
-    const job = new AbortController();
-    controller.current = job;
-    read(true);
-    try {
-      const frames = await prepareMedia(
-        files,
-        (images ?? []).map((url) => ({ url })),
-        job.signal,
-      );
-      if (!job.signal.aborted) {
-        allow(undefined);
-        change(frames.map((frame) => frame.url));
-        editor.current?.focus({ preventScroll: true });
-      }
-    } catch (e) {
-      if (!job.signal.aborted) error(e instanceof Error ? e.message : '이미지를 읽지 못했습니다.');
-    } finally {
-      if (!job.signal.aborted) read(false);
-      controller.current = null;
-    }
-  }
-  const events = {
-    onPaste(e: ClipboardEvent) {
-      if (!e.clipboardData.files.length) return;
-      e.preventDefault();
-      void add(Array.from(e.clipboardData.files));
-    },
-    onDragOver(e: DragEvent) {
-      if (!e.dataTransfer.types.includes('Files')) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = locked ? 'none' : 'copy';
-      drag(!locked);
-    },
-    onDragLeave(e: DragEvent) {
-      if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)))
-        drag(false);
-    },
-    onDrop(e: DragEvent) {
-      if (!e.dataTransfer.types.includes('Files')) return;
-      e.preventDefault();
-      drag(false);
-      void add(Array.from(e.dataTransfer.files));
-    },
-  };
-  const agreed = !!images?.length && consent === images;
-  return {
-    reading,
-    dragging,
-    events,
-    agreed,
-    reset: () => allow(undefined),
-    picker: (
-      <>
-        <input
-          ref={input}
-          type="file"
-          hidden
-          multiple
-          accept={types.join(',')}
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            e.target.value = '';
-            void add(files);
-          }}
-        />
-        <button
-          type="button"
-          className="om-image-add"
-          disabled={locked || reading || (images?.length ?? 0) >= runLimits.frames}
-          aria-label="이미지 첨부"
-          title="이미지 첨부 · 붙여넣기 또는 끌어놓기 · 최대 6장, 한 장당 15MB"
-          onClick={() => input.current?.click()}
-        >
-          <ImagePlus size={17} />
-        </button>
-      </>
-    ),
-    preview: (
-      <>
-        {!!images?.length && (
-          <ImageStrip
-            images={images}
-            remove={
-              locked || reading
-                ? undefined
-                : (i) => {
-                    error('');
-                    allow(undefined);
-                    change(images.filter((_, k) => k !== i));
-                  }
-            }
-          />
-        )}
-        {issue && (
-          <div className="om-image-error" role="alert">
-            {issue}
-            <button type="button" aria-label="이미지 오류 닫기" onClick={() => error('')}>
-              <X size={14} />
-            </button>
-          </div>
-        )}
-      </>
-    ),
-    consent: (
-      <label className="om-image-consent">
-        <input
-          type="checkbox"
-          checked={agreed}
-          disabled={locked || reading}
-          onChange={(e) => allow(e.target.checked ? images : undefined)}
-        />
-        이번 요청에 이미지 {images?.length}장을 OpenAI로 전송
-      </label>
-    ),
-  };
 }

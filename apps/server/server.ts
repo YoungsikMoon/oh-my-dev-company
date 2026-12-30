@@ -563,6 +563,9 @@ export function createOffice(opts: Options) {
   app.get(api + '/posts/:id/comments/:comment/images', async (req) =>
     store.commentImages(id(req), string((req.params as Dict).comment)),
   );
+  app.get(api + '/posts/:id/comments/:comment/files', async (req) => ({
+    files: store.commentFiles(id(req), string((req.params as Dict).comment)),
+  }));
   app.post(api + '/posts/:id/comments', async (req, reply) => {
     const b = input(req.body, ['body', 'parentId', 'chatImagesId']);
     const result = store.comment(

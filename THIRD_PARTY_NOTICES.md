@@ -2,7 +2,7 @@
 
 Oh My Dev Company의 자체 소스 코드에는 [MIT 라이선스](LICENSE)가 적용됩니다. 데스크톱 아이콘은 [자체 제작한 도안](scripts/icon.mjs)입니다. 외부 구성 요소에는 각 저작권자의 라이선스가 적용됩니다.
 
-총 472개 항목의 [저작권 표시와 라이선스 원문](apps/web/src/thirdParty.json)은 **전역 설정 → 앱 정보 → 오픈소스 고지**에서 검색할 수 있습니다. 같은 생태계에서 이름과 버전이 같은 항목은 한 번만 표시합니다. JSON의 각 항목에 있는 `texts` 번호는 최상위 `texts` 배열의 0부터 시작하는 위치입니다.
+총 475개 항목의 [저작권 표시와 라이선스 원문](apps/web/src/thirdParty.json)은 **전역 설정 → 앱 정보 → 오픈소스 고지**에서 검색할 수 있습니다. 같은 생태계에서 이름과 버전이 같은 항목은 한 번만 표시합니다. JSON의 각 항목에 있는 `texts` 번호는 최상위 `texts` 배열의 0부터 시작하는 위치입니다.
 
 - Windows x64 앱의 직접·간접 의존성과 빌드·개발 도구를 포함합니다. 별도 검증 환경에만 설치하는 패키지는 저장소의 외부 구성 요소 문서에서 확인할 수 있습니다.
 - MPL 2.0 구성 요소는 각 항목의 고지문에서 해당 버전의 소스 다운로드 주소를 확인하세요.
@@ -23,7 +23,7 @@ Oh My Dev Company의 자체 소스 코드에는 [MIT 라이선스](LICENSE)가 �
 - [라이선스별 배포 조건, 검사 도구 및 바이너리 검토 절차](docs/dependency-review.md)를 확인하세요.
 - 기준은 [npm 잠금 파일](package-lock.json), [네이티브 서버](apps/native/Cargo.lock)와 [데스크톱](apps/desktop/Cargo.lock)의 Cargo 의존성 및 Rust 1.100.1의 표준 라이브러리입니다. 대상은 `x86_64-pc-windows-gnu`입니다.
 - `lucide-react`에는 Lucide의 ISC 고지와 Feather의 MIT 고지가 모두 포함됩니다. QuickJS는 `@jitl/quickjs-wasmfile-release-sync`에 들어 있습니다. TypeScript와 Vite 등은 배포 패키지에 포함된 추가 고지를 함께 수록했습니다.
-- 개별 라이선스 파일이 없는 항목의 고지는 동일 버전의 esbuild, [abstract-logging의 작성자 및 MIT 선언](https://www.npmjs.com/package/abstract-logging/v/2.0.1), [WebView2 Rust 바인딩](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE)과 [매크로](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE), selectors에 명시된 MPL 2.0을 기준으로 보완했습니다.
+- 개별 라이선스 파일이 없는 항목의 고지는 동일 버전의 @napi-rs/canvas와 esbuild, [abstract-logging의 작성자 및 MIT 선언](https://www.npmjs.com/package/abstract-logging/v/2.0.1), [WebView2 Rust 바인딩](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE)과 [매크로](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE), selectors에 명시된 MPL 2.0을 기준으로 보완했습니다.
 - [SQLite](https://www.sqlite.org/copyright.html)는 libsqlite3-sys가 포함하는 퍼블릭 도메인 라이브러리입니다. [Microsoft의 로더 고지](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47/License)는 함께 제공되는 WebView2Loader.dll에 해당합니다.
 
 ### MPL 2.0 소스 받기
@@ -40,7 +40,7 @@ Oh My Dev Company의 자체 소스 코드에는 [MIT 라이선스](LICENSE)가 �
 
 Windows x64에서 `npm.cmd ci`와 두 Rust 앱 빌드를 마친 후 `npm.cmd run notices`로 이 문서와 앱 고지를 다시 만듭니다. 동일한 빌드 환경에서 `npm.cmd run notices:check`로 결과를 대조합니다. 릴리스에 사용하는 Rust 버전이나 대상 플랫폼이 달라졌다면 그 환경에서 다시 생성하세요. 빌드 산출물에 별도로 추가한 자산과 런타임은 실제 배포 전에 확인하세요.
 
-## JavaScript와 TypeScript · 205개
+## JavaScript와 TypeScript · 208개
 
 | 구성 요소 및 출처 | 버전 | 라이선스 |
 | --- | --- | --- |
@@ -99,6 +99,8 @@ Windows x64에서 `npm.cmd ci`와 두 Rust 앱 빌드를 마친 후 `npm.cmd run
 | [@mui/system](https://www.npmjs.com/package/@mui/system/v/7.3.11) | 7.3.11 | MIT |
 | [@mui/types](https://www.npmjs.com/package/@mui/types/v/7.4.12) | 7.4.12 | MIT |
 | [@mui/utils](https://www.npmjs.com/package/@mui/utils/v/7.3.11) | 7.3.11 | MIT |
+| [@napi-rs/canvas-win32-x64-msvc](https://www.npmjs.com/package/@napi-rs/canvas-win32-x64-msvc/v/1.2.1) | 1.2.1 | MIT |
+| [@napi-rs/canvas](https://www.npmjs.com/package/@napi-rs/canvas/v/1.2.1) | 1.2.1 | MIT |
 | [@pinojs/redact](https://www.npmjs.com/package/@pinojs/redact/v/0.4.0) | 0.4.0 | MIT |
 | [@popperjs/core](https://www.npmjs.com/package/@popperjs/core/v/2.11.8) | 2.11.8 | MIT |
 | [@rolldown/pluginutils](https://www.npmjs.com/package/@rolldown/pluginutils/v/1.0.0-rc.3) | 1.0.0-rc.3 | MIT |
@@ -200,6 +202,7 @@ Windows x64에서 `npm.cmd ci`와 두 Rust 앱 빌드를 마친 후 `npm.cmd run
 | [parse-json](https://www.npmjs.com/package/parse-json/v/5.2.0) | 5.2.0 | MIT |
 | [path-parse](https://www.npmjs.com/package/path-parse/v/1.0.7) | 1.0.7 | MIT |
 | [path-type](https://www.npmjs.com/package/path-type/v/4.0.0) | 4.0.0 | MIT |
+| [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438) | 6.5.438 | Apache-2.0 |
 | [picocolors](https://www.npmjs.com/package/picocolors/v/1.1.1) | 1.1.1 | ISC |
 | [picomatch](https://www.npmjs.com/package/picomatch/v/4.0.7) | 4.0.7 | MIT |
 | [pino-abstract-transport](https://www.npmjs.com/package/pino-abstract-transport/v/3.0.0) | 3.0.0 | MIT |

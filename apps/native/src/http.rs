@@ -219,6 +219,8 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
                 "messages",
                 "images",
                 "shareImages",
+                "files",
+                "shareFiles",
             ],
         )?;
         if !matches!(data["purpose"].as_str(), Some("discuss" | "draft"))
@@ -400,11 +402,18 @@ async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> R
             let id = id.to_string();
             office.sql(move |db| queries::detail(db, &id, &q)).await?
         }
-        ["posts", id, "comments", comment, "images"] => {
+        [
+            "posts",
+            id,
+            "comments",
+            comment,
+            kind @ ("images" | "files"),
+        ] => {
             query(uri, &[])?;
             let ids = [id.to_string(), comment.to_string()];
+            let files = *kind == "files";
             office
-                .sql(move |db| queries::comment_images(db, ids))
+                .sql(move |db| queries::comment_attachments(db, ids, files))
                 .await?
         }
         ["projects", id, "github"] => {
@@ -613,7 +622,7 @@ pub(crate) async fn post(
             .map_err(|_| Error::internal())?
         }
         ["posts", _, "chat-images"] => {
-            fields(&b, &["images"])?;
+            fields(&b, &["images", "files"])?;
             bridge::request(office, "chat-images", &id, &key, &b).await
         }
         ["posts", _, "director-cancel"] => {
@@ -656,6 +665,8 @@ pub(crate) async fn post(
                     "lastCommentId",
                     "images",
                     "shareImages",
+                    "files",
+                    "shareFiles",
                 ],
             )?;
             if !matches!(b["purpose"].as_str(), Some("chat" | "draft")) || !b["text"].is_string() {
@@ -862,6 +873,9 @@ async fn task_plan_checks_session_scope_and_limits_before_starting() -> Result<(
     unkeyed.headers_mut().remove("idempotency-key");
     let mut image = data.clone();
     image["images"] = json!(["x".repeat(50000)]);
+    let mut document = data.clone();
+    document["files"] = json!([{"name":"자료.md","text":"의논할 내용"}]);
+    document["shareFiles"] = json!(true);
     for (request, code) in [
         (anonymous, 401),
         (cross, 403),
@@ -870,6 +884,7 @@ async fn task_plan_checks_session_scope_and_limits_before_starting() -> Result<(
         (post(&format!("{path}?other=1"), data.clone()), 422),
         (post(path, json!({"images":["x".repeat(3*1024*1024)]})), 413),
         (post(path, image), 403), // valid envelope, but demo mode forbids AI
+        (post(path, document), 403),
     ] {
         assert_eq!(
             dispatch(office.clone(), request).await.unwrap_err().status,

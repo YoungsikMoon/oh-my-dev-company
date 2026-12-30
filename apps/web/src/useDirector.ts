@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect } from 'react';
+import { type ChatAttachments, sharedAttachments } from './chatAttachments';
 import { useQuery } from '@tanstack/react-query';
 import type { PostDetail } from '../../../packages/contracts/index.ts';
 import type { AiSettingsData } from '../../../packages/contracts/ai.ts';
@@ -188,7 +189,7 @@ export function useDirector(
   }
   function draft(
     text: string,
-    images: string[] | undefined,
+    attachments: ChatAttachments,
     finish: (value: DirectorResponse, request: DirectorRequest) => void,
   ) {
     if (!data || !ready) return;
@@ -200,7 +201,7 @@ export function useDirector(
       const result = await api<DirectorResponse>(
         '/posts/' + encodeURIComponent(post.id) + '/director',
         {
-          body: images?.length ? { ...request, images, shareImages: true } : request,
+          body: { ...request, ...sharedAttachments(attachments) },
           key: crypto.randomUUID(),
           signal,
           timeoutMs: 170000,

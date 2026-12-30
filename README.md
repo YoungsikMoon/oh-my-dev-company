@@ -4,26 +4,38 @@
 
 **Oh My Dev Company (OMDC) lets you direct an AI development team from a single task thread.** Describe a problem, agree on a plan with the AI director and review the results before changing your repository.
 
-> When I cancel an order and go back to the list, my search disappears. Keep the status filter and page number, too.
-
 The team works in an isolated Git copy. Follow each handoff in **Project → Domain → Channel**, inspect the independent review and decide when the task is complete. You control whether to apply changes locally or push them to GitHub.
 
-**[Download v1.0.0-rc.1 for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.1/OMDC-1.0.0-rc.1-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.1/OMDC-1.0.0-rc.1-windows-x64.zip.sha256) · [Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.1) · [Stable v0.9.0](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.9.0)
+**[Download v1.0.0-rc.2 for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.2/OMDC-1.0.0-rc.2-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.2/OMDC-1.0.0-rc.2-windows-x64.zip.sha256) · [Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.2) · [Stable v0.9.0](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.9.0)
 
 This is a **release candidate**. The app’s update check skips prereleases. [Back up existing data](#run-on-windows) before opening this build in normal mode.
 
-[![OMDC workflow in a sample project with the replay position and the team’s recorded steps](docs/images/replay-rc1.jpg)](docs/images/replay-rc1.jpg)
+## New in RC2 · Ask about an image and a document together
+
+> Compare the shipment counts in the screenshot with the targets in the Word document. Which site needs help first?
+
+[![Sample order task with a shipment chart and a Word document attached to one message](docs/images/attachments-rc2.jpg)](docs/images/attachments-rc2.jpg)
+
+1. Use the paperclip or drop up to six items into task chat or a planning conversation. Mix images with PDFs, Word, Excel or PowerPoint files, code, logs and CSV files.
+2. Click the file name to [preview the text extracted on this PC](docs/images/attachment-preview-rc2.jpg). For scanned pages or embedded pictures, attach the relevant image separately.
+3. Check the file names and text for sensitive details. Confirm sharing for this request. OMDC sends the approved images, file names and extracted text to OpenAI. Later messages do not automatically include the attachments.
+
+You can ask a question on a completed task. It stays complete after the reply. Starting a follow-up requires your confirmation. [Example and limits](docs/tour.md#attachments)
+
+## Follow the team’s work
+
+[![OMDC workflow in a sample project with the replay position and the team’s recorded steps](docs/images/replay-rc2.jpg)](docs/images/replay-rc2.jpg)
 
 In this simulated task, the reviewer requested a revision, the developer fixed the issue and the reviewer checked it again. Replay the handoff in **업무 흐름** (workflow). Choose **현재로** to return to the latest step. In full screen, Esc closes the details panel first. Press it again to exit full screen.
 
 ## Run on Windows
 
 1. **Upgrading from a ZIP?** Close OMDC first. Back up the database, its companion files and any work copies you need under `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. Exclude the `codex-home` credential folder. The new ZIP uses the same data in normal mode. [Backup and recovery](README.ko.md#기록-보관과-이전-버전-이관)
-2. Verify the [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.1/OMDC-1.0.0-rc.1-windows-x64.zip) against its [SHA-256 file](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.1/OMDC-1.0.0-rc.1-windows-x64.zip.sha256). Extract the **entire archive** to a new local folder. The executable is unsigned and Windows may display a warning. Keep all files together. Node.js is included. The app requires [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+2. Verify the [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.2/OMDC-1.0.0-rc.2-windows-x64.zip) against its [SHA-256 file](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.2/OMDC-1.0.0-rc.2-windows-x64.zip.sha256). Extract the **entire archive** to a new local folder. The executable is unsigned and Windows may display a warning. Keep all files together. Node.js is included. The app requires [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
 3. **Try the demo** without an account by running `.\omdc.exe --demo` in the extracted folder. Explore a sample project from the original request to the final report. [Follow the sample task](#3-follow-a-sample-task).
 4. **For real work**, double-click **omdc.exe**. AI tasks require a supported Microsoft Store Codex app and sign-in. Instructions and authorized materials go to OpenAI and may count toward your account quota. Development tasks also require Git.
 
-[![First-run practice screen in an empty workspace with Windows startup instructions](docs/images/first-run-rc1.jpg)](docs/tour.md)
+[![First-run practice screen in an empty workspace with Windows startup instructions](docs/images/first-run-rc2.jpg)](docs/tour.md)
 
 If your workspace has no projects, choose **업무 지시 연습** (practice a request). You can review a draft and close it without creating a task.
 
@@ -33,7 +45,7 @@ Source builds use a separate data location. When upgrading from 0.5, OMDC verifi
 
 ## What changed since v0.9.0
 
-- **Find decisions faster.** The [owner dashboard](docs/images/owner-013.jpg) groups approvals, stalled runs and CI issues by project. Open a finished project to see its [completed tasks](docs/images/owner-rc1.jpg). [Recover unsent drafts](docs/owner.md) after a restart and decide whether to send them.
+- **Find decisions faster.** The [owner dashboard](docs/images/owner-013.jpg) groups approvals, stalled runs and CI issues by project. Open a finished project to see its [completed tasks](docs/images/owner-rc2.jpg). [Recover unsent drafts](docs/owner.md) after a restart and decide whether to send them.
 - **Keep useful project rules.** Review [AI suggestions](docs/images/memory-012.jpg) with their evidence. Decide which notes to save or share in [Project knowledge](docs/knowledge.md). OMDC flags older notes and some conflicting rules for review.
 - **Check the proposed changes.** Inspect [package settings](docs/images/environment-010.jpg). In trusted projects, enable local [Python and Rust checks](docs/development-checks.md) or [browser QA](docs/browser-qa.md) for selected static pages with simulated APIs. Compare [masked layouts](docs/images/browser-011.jpg) locally. Moving or removing source files requires separate permission.
 - **Limit team calls.** Set a [daily limit per project](docs/images/usage-014.jpg) and get a warning at 80%. OMDC reserves calls for independent QA. Director chat, planning and standalone skills fall outside this limit. [How calls are counted](docs/team-usage.md)
@@ -199,7 +211,7 @@ The native build prepares the Windows helper. The second check verifies the Code
 
 [![Editing the draft, acceptance criteria and restrictions before starting the order search task](docs/images/task-draft.jpg)](docs/tour.md)
 
-Describe the outcome in **새 업무 지시**. If the scope is clear, choose **초안 만들기** to go straight to a draft. Otherwise choose **의논하기** to discuss the request. The director can ask about important decisions and suggest answers. Watch progress and replies as they arrive. Press **프롬프트 만들기** or ask for a prompt in chat. Edit the proposed title and instructions, check the channel, scope and files, or choose **더 의논하기** to continue. Only the final start button creates a task. Copy any draft you need before restarting the app. A planning image is shared for one request and must be attached again if needed during execution.
+Describe the outcome in **새 업무 지시**. If the scope is clear, choose **초안 만들기** to go straight to a draft. Otherwise choose **의논하기** to discuss the request. The director can ask about important decisions and suggest answers. Watch progress and replies as they arrive. Press **프롬프트 만들기** or ask for a prompt in chat. Edit the proposed title and instructions, check the channel, scope and files, or choose **더 의논하기** to continue. Only the final start button creates a task. Copy any draft you need before restarting the app. Planning attachments stay in memory and are shared only for the request you confirm. Select work materials separately before starting a task.
 
 ### Conversation and follow-ups
 
@@ -209,7 +221,9 @@ Choose **기술이사 대화 켜기** to enable AI chat for a project. Enter sen
 - OMDC saves your question before waiting for the reply. Switching tasks keeps the request running. Check the saved status after a restart. **다시 시도** requests another answer and can incur additional usage.
 - Choose **작업 검토** to review a follow-up. For a separate goal, **새 업무로 의논** opens the proposal as a new planning draft without launching it.
 - Share results after the final report and choose **최종 보고 보완** on the proposed update. Review the evidence before saving. The original report and each accepted addition remain available under **최종 보고**. Chat and report updates preserve your decision to complete a task.
-- Paste, drop or pick up to six JPG, PNG or WebP images, 15 MB each. Confirm sharing separately for each AI request. Saved images stay with their message on this PC. Later requests and runs do not automatically receive them.
+- In chat or task planning, use **파일 첨부** (paperclip), drag and drop, or paste up to six files and images in total. A paste that exceeds the input limit becomes a text attachment. Click a file to review its text or **×** to remove it.
+- JPG, PNG and WebP images (15 MiB each) are converted to JPEG. Text, code, logs and CSV files (120 KiB each, UTF-8 or BOM-marked UTF-16) and PDF (up to 100 pages), DOCX, XLSX and PPTX documents (10 MiB each) share a 30,000-character limit. Document extraction uses text and cached cell values. Review the preview for missing formatting, images and scanned pages.
+- Confirm each AI request separately. Sending attachments alone in task chat asks for a summary. Saved chat attachments reopen with the message on this PC. Later requests and runs do not automatically include them. Unsent attachments do not survive a restart.
 - A follow-up starts only after you confirm the proposed instruction and scope. **Starting a new round makes the previous round's unapplied candidate ineligible for approval.** Apply it first if you want the next round to build on that work.
 
 ### Optional skills, plugins and MCP

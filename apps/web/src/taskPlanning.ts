@@ -5,6 +5,7 @@ import {
   type TaskPlanEvent,
   type TaskPlanResult,
 } from '../../../packages/contracts/taskPlan.ts';
+import type { ChatAttachments } from './chatAttachments.ts';
 import { activeBoards, domainOf } from './domainView.ts';
 import { startForm, type TaskForm } from './newTaskForm.ts';
 
@@ -12,6 +13,9 @@ export type Discussion = {
   // Explicitly enabled only on an ordinary user-created composer. The
   // location used for recovery is independent from the AI routing hint.
   recovery?: { boardId?: string };
+  // For the in-memory discussion only, never forwarded with message history.
+  attachments?: ChatAttachments;
+  history?: Record<number, ChatAttachments>;
   messages: TaskPlanRequest['messages'];
   input: string;
   options: string[];
@@ -125,6 +129,12 @@ export function acceptPlan(
     options: result.options,
     hasDraft: false,
   };
+  if (d.attachments) {
+    const { images, files } = d.attachments;
+    if (images?.length || files?.length)
+      next.history = { ...d.history, [next.messages.length - 2]: d.attachments };
+    delete next.attachments;
+  }
   if (result.kind !== 'draft') return { ...form, discussion: next };
   const draft = result.draft!;
   if (

@@ -13,7 +13,8 @@ import { type Execution, type FileExclusions } from './execution';
 import { canFollow, isClosed, revisionPrefix, sendWithEnter } from './chatTimeline';
 
 import type { useDirector } from './useDirector';
-import { useChatImages } from './ChatImages';
+import { useChatAttachments } from './useChatAttachments';
+import { attachmentIntent, type ChatAttachments } from './chatAttachments';
 import { localSaveChoice, sameConversation, type ConversationSnapshot } from './chatIntent';
 import type { DirectorResponse, DirectorRequest } from '../../../packages/contracts/director';
 import { FollowPrompt } from './FollowPrompt';
@@ -32,9 +33,8 @@ export type Composer = {
 };
 type Intent = 'follow' | 'revise';
 
-export type Draft = {
+export type Draft = ChatAttachments & {
   outgoingKey?: string;
-  images?: string[];
   directorSent?: boolean;
   intent?: Intent;
   snapshot?: ConversationSnapshot;
@@ -118,6 +118,7 @@ export function ChatComposer({
     updateDraft({
       text: '',
       images: undefined,
+      files: undefined,
       outgoingKey: undefined,
       directorSent: undefined,
       intent: undefined,
@@ -126,21 +127,22 @@ export function ChatComposer({
     });
     if (reply) choose();
   }, [draft.outgoingKey, received]);
-  const attachments = useChatImages(
-    draft.images,
-    (images) => {
+  const attachments = useChatAttachments(
+    draft,
+    ({ images, files }) => {
       director.dismiss();
       updateDraft({
         images,
+        files,
         outgoingKey: undefined,
-        ...(!images.length && !draft.text.trim() && { directorSent: undefined }),
+        ...(!images?.length && !files?.length && !draft.text.trim() && { directorSent: undefined }),
       });
     },
     editor,
     sending || !!director.pending || blocked || director.chat.uncertain || recovery.preparing,
   );
-  const hasImages = !!draft.images?.length;
-  const message = draft.text.trim() || (hasImages ? '이미지 ' + draft.images!.length + '장' : '');
+  const hasAttachments = !!draft.images?.length || !!draft.files?.length;
+  const message = draft.text.trim() || attachmentIntent(draft, 'chat');
   const busy = sending || !!director.pending || attachments.reading || recovery.preparing;
   const intent = reply
     ? undefined
@@ -188,7 +190,7 @@ export function ChatComposer({
   const localSave = localSaveChoice(reply, !!draft.directorSent);
   const latestComment = post.comments.at(-1)?.id ?? null;
   const canAsk = director.ready && !work && !privateReply;
-  const imageConsentNeeded = hasImages && !work && ai && !attachments.agreed;
+  const consentNeeded = hasAttachments && !work && ai && !attachments.agreed;
   const cannotSend =
     !work &&
     (director.chat.uncertain ||
@@ -197,10 +199,14 @@ export function ChatComposer({
     if (disabled || draft.text.length > 2000) return;
     setMore(null);
     check(undefined);
+    attachments.reset();
     void recovery.send((key) =>
       send(
         path + '/comments',
-        { body: message, ...(reply && { parentId: target.target.id }) },
+        {
+          body: draft.text.trim() || attachmentIntent(draft, 'local'),
+          ...(reply && { parentId: target.target.id }),
+        },
         key,
       ),
     );
@@ -213,18 +219,17 @@ export function ChatComposer({
       !visible ||
       blocked ||
       !online ||
-      imageConsentNeeded
+      consentNeeded
     )
       return;
     attachments.reset();
-    director.draft(message, draft.images, (result, request) => {
+    director.draft(message, draft, (result, request) => {
       updateDraft({ directorSent: true });
       offer({ result, request });
     });
   }
   function submit() {
-    if (disabled || review || proposal || settings || more || cannotSend || imageConsentNeeded)
-      return;
+    if (disabled || review || proposal || settings || more || cannotSend || consentNeeded) return;
     if (intent && latest)
       check({
         report: latest,
@@ -242,6 +247,7 @@ export function ChatComposer({
             text: message,
             parentId: reply ? target.target.id : undefined,
             images: draft.images,
+            files: draft.files,
           },
           requestKey,
         );
@@ -256,7 +262,7 @@ export function ChatComposer({
     }
   }
   function hint() {
-    if (attachments.reading) return '이미지를 준비하고 있습니다.';
+    if (attachments.reading) return '첨부 자료를 준비하고 있습니다.';
     if (director.pending === 'draft') return '기술이사가 후속 작업 초안을 작성하고 있습니다.';
     if (director.pending === 'setting') return '설정을 저장하고 있습니다.';
     if (director.pending === 'chat') {
@@ -353,17 +359,17 @@ export function ChatComposer({
             aria-label={reply ? '답글 내용' : work ? '작업 지시 내용' : '대화 내용'}
             aria-describedby="om-write-hint"
             placeholder={
-              reply
-                ? '답글을 작성하세요.'
-                : work
-                  ? '다음 작업을 적어 주세요.'
-                  : canAsk
-                    ? hasImages
-                      ? '이미지에서 확인할 내용을 적어 주세요.'
-                      : '무엇이든 물어보거나 다음 작업을 요청하세요.'
-                    : execution === 'codex'
-                      ? '기술이사에게 보낼 내용을 적어 주세요.'
-                      : '이 업무에 댓글을 남겨 주세요.'
+              canAsk && hasAttachments
+                ? attachmentIntent(draft, 'chat')
+                : reply
+                  ? '답글을 작성하세요.'
+                  : work
+                    ? '다음 작업을 적어 주세요.'
+                    : canAsk
+                      ? '무엇이든 물어보거나 다음 작업을 요청하세요.'
+                      : execution === 'codex'
+                        ? '기술이사에게 보낼 내용을 적어 주세요.'
+                        : '이 업무에 댓글을 남겨 주세요.'
             }
             onChange={(e) => {
               director.dismiss();
@@ -375,7 +381,7 @@ export function ChatComposer({
                   intent: undefined,
                   snapshot: undefined,
                   previous: undefined,
-                  ...(!hasImages && { directorSent: undefined }),
+                  ...(!hasAttachments && { directorSent: undefined }),
                 }),
               });
             }}
@@ -391,14 +397,14 @@ export function ChatComposer({
             }}
           />
         </div>
-        {hasImages &&
+        {hasAttachments &&
           (canAsk ? (
             attachments.consent
           ) : (
             <span className="om-image-local">
               {work
-                ? '이미지는 대화에만 보관합니다. 다음 작업에는 지시문만 전달됩니다.'
-                : '이미지는 이 PC에 저장됩니다.'}
+                ? '첨부 자료는 대화에만 남습니다. 다음 작업에는 지시문만 전달됩니다.'
+                : '첨부 자료는 이 PC에만 저장됩니다.'}
             </span>
           ))}
         <div className="om-compose-head">
@@ -431,12 +437,7 @@ export function ChatComposer({
               aria-haspopup="dialog"
               title="입력한 글과 업무 맥락을 OpenAI에 보내 후속 작업 초안 생성"
               disabled={
-                busy ||
-                recovery.locked ||
-                blocked ||
-                !director.ready ||
-                !online ||
-                imageConsentNeeded
+                busy || recovery.locked || blocked || !director.ready || !online || consentNeeded
               }
               onClick={askDraft}
             >
@@ -514,7 +515,7 @@ export function ChatComposer({
               type="button"
               aria-label={action}
               title={action + ' (Enter)'}
-              disabled={disabled || imageConsentNeeded || cannotSend}
+              disabled={disabled || consentNeeded || cannotSend}
               onClick={submit}
             >
               <ArrowUp size={18} />
@@ -577,9 +578,10 @@ export function ChatComposer({
               업무 지식도 함께 OpenAI에 보냅니다. 계정 사용량이 발생합니다.
             </p>
             <p>
-              ‘전송 옵션’에서 댓글로만 남긴 글은 직접 선택한 경우에만 공유합니다. 이미지는 매번
-              동의를 받으며 이전 첨부 파일을 자동 전송하지 않습니다. 답변을 중단해도 이미 보낸
-              내용은 회수할 수 없습니다. 원본 파일 전송과 개발 권한은 그대로 유지됩니다.
+              ‘전송 옵션’에서 댓글로만 남긴 글은 직접 선택한 경우에만 공유합니다. 이미지와
+              파일명·추출한 텍스트는 요청마다 동의를 받으며 이전 첨부 자료를 자동 전송하지 않습니다.
+              답변을 중단해도 이미 보낸 내용은 회수할 수 없습니다. 원본 파일 전송과 개발 권한은
+              그대로 유지됩니다.
             </p>
             {director.error && <p role="alert">{director.error}</p>}
           </DialogContent>
@@ -654,6 +656,7 @@ export function ChatComposer({
             close={() => check(undefined)}
             start={(request) => {
               check(undefined);
+              attachments.reset();
               send(path + '/follow-ups', request);
             }}
           />

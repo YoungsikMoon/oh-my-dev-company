@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { chatImages, saveImages, claimImages } from './chatImages.ts';
-import { activeBoard, fields } from './projects.ts';
+import { chatFiles, chatImages, saveImages, claimImages, decodeAttachments } from './chatImages.ts';
+import { activeBoard, fields, reject } from './projects.ts';
 import { command, execute, fail, now, one, required, transaction } from './storeDb.ts';
 import { completionCandidate, getPost, type CompletionInput } from './storeQueries.ts';
 
@@ -33,16 +33,19 @@ export function cancelDirector(
 }
 
 export function stageChatImages(db: DatabaseSync, postId: string, body: unknown) {
-  const images = chatImages(fields(body, ['images']).images);
+  const data = fields(body, ['images', 'files']);
+  const images = data.images === undefined ? [] : chatImages(data.images);
+  const files = data.files === undefined ? [] : chatFiles(data.files, images.length);
+  if (!images.length && !files.length) reject('첨부할 이미지나 파일을 선택하세요.');
   return transaction(db, () => {
     const post = getPost(db, postId);
     activeBoard(db, post.projectId, post.boardId);
     execute(db, 'DELETE FROM chat_images WHERE expiresAt<=?', Date.now());
-    return saveImages(db, postId, images);
+    return saveImages(db, postId, images, undefined, files);
   });
 }
 
-export function commentImages(db: DatabaseSync, postId: string, commentId: string): string[] {
+export function commentAttachments(db: DatabaseSync, postId: string, commentId: string) {
   const row = required(
     one<{ images: string }>(
       db,
@@ -51,7 +54,7 @@ export function commentImages(db: DatabaseSync, postId: string, commentId: strin
       commentId,
     ),
   );
-  return JSON.parse(row.images);
+  return decodeAttachments(row.images);
 }
 
 export function comment(

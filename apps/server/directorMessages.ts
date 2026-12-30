@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { DirectorRequest, DirectorResponse } from '../../packages/contracts/director.ts';
 import type { PostDetail } from '../../packages/contracts/index.ts';
-import { chatImages, saveImages } from './chatImages.ts';
+import { chatFiles, chatImages, decodeAttachments, saveImages } from './chatImages.ts';
 import { reject } from './projects.ts';
 import { excerpt, type ConversationFacts } from './directorModel.ts';
 
@@ -47,9 +47,10 @@ export function conversationFacts(db: DatabaseSync, post: PostDetail): Conversat
 }
 
 export function requestHash(postId: string, request: DirectorRequest) {
-  // The payload contains scalars and an optional ordered JPEG array.
+  // The replacer whitelist also applies to nested objects. Include both file
+  // fields so changing a name or its contents cannot replay an earlier answer.
   return createHash('sha256')
-    .update(JSON.stringify([postId, request], Object.keys(request).sort()))
+    .update(JSON.stringify([postId, request], [...Object.keys(request), 'name', 'text'].sort()))
     .digest('hex');
 }
 
@@ -117,10 +118,13 @@ export function prepareTurn(db: DatabaseSync, post: PostDetail, input: DirectorR
       request.text = String(original.body);
       if (original.parentId) request.parentId = String(original.parentId);
     }
-    if (original.images) {
-      if (!request.shareImages) reject('이 메시지의 첨부 이미지를 다시 보낼지 확인해 주세요.');
-      request.images = chatImages(JSON.parse(String(original.images)));
-    } else if (request.shareImages) reject('다시 보낼 이미지가 없습니다.');
+    const { images, files } = original.images
+      ? decodeAttachments(String(original.images))
+      : { images: [], files: [] };
+    if (!!images.length !== !!request.shareImages || !!files.length !== !!request.shareFiles)
+      reject('이 메시지의 첨부 자료를 다시 보낼지 확인해 주세요.');
+    if (images.length) request.images = chatImages(images);
+    if (files.length) request.files = chatFiles(files, images.length);
   }
   let existingId = request.retryCommentId;
   if (request.shareCommentId) {
@@ -145,7 +149,7 @@ export function prepareTurn(db: DatabaseSync, post: PostDetail, input: DirectorR
     );
   const comments = post.comments.flatMap((c) => {
     if (c.id === request.shareCommentId && c.id === request.parentId)
-      return [{ ...c, imageCount: undefined }];
+      return [{ ...c, imageCount: undefined, fileCount: undefined }];
     return privateNotes.has(c.id) || incomplete.has(c.id) ? [] : [c];
   });
   return { request, existingId, shared: { ...post, comments } };
@@ -173,7 +177,7 @@ export function appendOwner(db: DatabaseSync, post: PostDetail, req: DirectorReq
     req.text,
     new Date().toISOString(),
   );
-  if (req.images) saveImages(db, post.id, req.images, commentId);
+  if (req.images || req.files) saveImages(db, post.id, req.images ?? [], commentId, req.files);
   return commentId;
 }
 

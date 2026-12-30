@@ -85,6 +85,15 @@ for (const [path, spec] of Object.entries(npmLock)) {
   assert.equal(name, spec.name ?? path.split('node_modules/').at(-1), path);
   assert.equal(license, spec.license, path);
   const texts = notices(dir);
+  if (name === '@napi-rs/canvas-win32-x64-msvc' && !texts.length) {
+    // PDF.js optional Node companion. Only browser code enters the web build.
+    const base = npmDir('@napi-rs/canvas');
+    const parent = parse(base, 'package.json');
+    assert.equal(parent.version, version);
+    assert.equal(parent.license, license);
+    assert.equal(parent.repository.url, parse(dir, 'package.json').repository.url);
+    texts.push(...notices(base));
+  }
   if (name === '@esbuild/win32-x64' && !texts.length) {
     assert.equal(parse(npmDir('esbuild'), 'package.json').version, version);
     texts.push(...notices(npmDir('esbuild')));
@@ -361,7 +370,7 @@ const markdown = [
     target +
     '`입니다.',
   '- `lucide-react`에는 Lucide의 ISC 고지와 Feather의 MIT 고지가 모두 포함됩니다. QuickJS는 `@jitl/quickjs-wasmfile-release-sync`에 들어 있습니다. TypeScript와 Vite 등은 배포 패키지에 포함된 추가 고지를 함께 수록했습니다.',
-  '- 개별 라이선스 파일이 없는 항목의 고지는 동일 버전의 esbuild, [abstract-logging의 작성자 및 MIT 선언](https://www.npmjs.com/package/abstract-logging/v/2.0.1), [WebView2 Rust 바인딩](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE)과 [매크로](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE), selectors에 명시된 MPL 2.0을 기준으로 보완했습니다.',
+  '- 개별 라이선스 파일이 없는 항목의 고지는 동일 버전의 @napi-rs/canvas와 esbuild, [abstract-logging의 작성자 및 MIT 선언](https://www.npmjs.com/package/abstract-logging/v/2.0.1), [WebView2 Rust 바인딩](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE)과 [매크로](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE), selectors에 명시된 MPL 2.0을 기준으로 보완했습니다.',
   '- [SQLite](https://www.sqlite.org/copyright.html)는 libsqlite3-sys가 포함하는 퍼블릭 도메인 라이브러리입니다. [Microsoft의 로더 고지](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47/License)는 함께 제공되는 WebView2Loader.dll에 해당합니다.',
   '',
   '### MPL 2.0 소스 받기',

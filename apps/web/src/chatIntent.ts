@@ -1,3 +1,4 @@
+import { type ChatAttachments, sharedAttachments } from './chatAttachments.ts';
 import type { PostDetail } from '../../../packages/contracts/index.ts';
 import type {
   DirectorMessage,
@@ -41,9 +42,9 @@ export function directorRequest(
 }
 
 export type ChatInput =
-  | { type: 'message'; text: string; parentId?: string; images?: string[] }
+  | ({ type: 'message'; text: string; parentId?: string } & ChatAttachments)
   | { type: 'share'; commentId: string; text: string }
-  | { type: 'retry'; commentId: string; shareImages: boolean };
+  | { type: 'retry'; commentId: string; shareImages: boolean; shareFiles?: boolean };
 
 // A retry and a one-time disclosure are references, never a copy of the
 // conversation, the original message or attachments from another draft.
@@ -70,8 +71,9 @@ export function durableRequest(
       ...base,
       retryCommentId: input.commentId,
       ...(input.shareImages && { shareImages: true }),
+      ...(input.shareFiles && { shareFiles: true }),
     };
-  return input.images?.length ? { ...base, images: input.images, shareImages: true } : base;
+  return { ...base, ...sharedAttachments(input) };
 }
 
 export function activeMessage(post: PostDetail) {

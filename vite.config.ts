@@ -5,6 +5,7 @@ import { noticeModules } from './scripts/notices/web.ts';
 export default defineConfig({
   root: 'apps/web',
   plugins: [react(), noticeModules()],
+  worker: { format: 'es' },
   build: {
     outDir: '../../dist',
     emptyOutDir: true,

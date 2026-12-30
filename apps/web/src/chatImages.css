@@ -1,5 +1,6 @@
-.om-images {
+.om-attachments {
   display: flex;
+  align-items: center;
   gap: 8px;
   max-width: 100%;
   padding: 5px 4px;
@@ -58,15 +59,29 @@
 .om-image-title button:first-of-type {
   margin-inline-start: auto;
 }
-.om-saved-images {
+.om-image-title > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.om-image-title button {
+  flex: none;
+}
+.om-saved-files {
   max-width: 100%;
-  min-height: 98px;
+  min-height: 70px;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
   color: var(--muted);
   font-size: 12px;
 }
-.om-saved-images .om-images {
+.om-saved-images {
+  min-height: 98px;
+}
+.om-saved-files .om-attachments,
+.plan-user .om-attachments {
+  justify-content: flex-end;
   flex-wrap: wrap;
   overflow: visible;
   padding-inline: 0;
@@ -75,12 +90,69 @@
   width: clamp(72px, 15cqi, 132px);
   height: 88px;
 }
+.om-thumb.om-file {
+  max-width: min(100%, 210px);
+}
+.om-thumb.om-file > button:first-child {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  text-align: left;
+  padding: 8px 13px 8px 10px;
+  min-height: 60px;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.om-file > button:first-child:hover {
+  background: var(--hover);
+}
+.om-file > button:first-child svg {
+  color: var(--accent);
+  flex: none;
+}
+.om-file > button span {
+  min-width: 0;
+}
+.om-file strong,
+.om-file small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.om-file small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.om-file-note {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 12px;
+}
+.om-file-text {
+  margin: 0;
+  padding: 14px;
+  color: var(--ink);
+  background: var(--soft);
+  line-height: 1.6;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+  tab-size: 4;
+  user-select: text;
+}
 .om-chat .om-image-add {
   height: 30px;
   width: 30px;
   border-radius: 7px;
   color: var(--muted);
 }
+.plan-write[data-dragging='true'],
 .om-write[data-dragging='true'] {
   background: var(--tint);
   border-color: var(--accent);
@@ -97,6 +169,18 @@
   margin: 5px 4px;
   color: var(--muted);
 }
+.om-image-local {
+  flex-wrap: wrap;
+}
+.om-file-total {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.plan-write > .om-image-consent {
+  display: flex;
+  font-size: 12px;
+  font-weight: 500;
+}
 .om-image-consent {
   cursor: pointer;
   color: var(--ink);
@@ -108,6 +192,18 @@
 }
 .om-image-error {
   color: var(--danger);
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.om-image-error > div {
+  max-height: 5em;
+  overflow-y: auto;
+}
+.om-image-error button {
+  flex: none;
+  margin-inline-start: auto;
+  min-width: 22px;
+  min-height: 22px;
 }
 @container (max-width:380px) {
   .om-compose-head .om-image-add {

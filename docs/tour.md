@@ -1,28 +1,52 @@
 # 설치 전 둘러보기 · Product tour
 
-[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 출시 후보](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.1) · [최신 정식판](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
+[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 출시 후보](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.2) · [최신 정식판](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
 
-## v1.0.0-rc.1 · 첫 업무부터 완료까지
+## v1.0.0-rc.2 · 첫 업무부터 완료까지
 
 로그인 없이 체험하려면 ZIP을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. 아래는 가상 프로젝트를 사용한 출시 후보 화면입니다. 이미지를 누르면 크게 볼 수 있습니다.
+
+<a id="attachments"></a>
+
+### 이미지와 문서 함께 읽기 · Compare a screenshot with a document
+
+**주문 관리 → 기본 → 일반 업무**에서 가상의 출고 현황을 검토하는 예시입니다. 출고 건수는 이미지에 있고 센터별 목표는 Word 문서에 있습니다. 두 자료를 입력창으로 끌어 놓고 질문을 적었습니다.
+
+> 이미지 속 출고 건수와 문서의 목표를 비교해 주세요. 어느 센터부터 지원하면 좋을까요?
+
+[![출고 현황 이미지와 검수 기준 문서를 첨부하고 전송 전에 확인하는 화면 · Two attachments before sending](images/attachments-rc2.jpg)](images/attachments-rc2.jpg)
+
+**출고 검수 기준.docx**를 누르면 OMDC가 읽은 본문을 확인할 수 있습니다. 필요한 항목이 빠졌거나 민감한 정보가 보이면 첨부를 빼고 자료를 수정하세요. 기술이사에게 전달할 때는 매번 전송 여부를 확인합니다.
+
+[![Word에서 추출한 센터별 목표와 집계 기준 · Preview the extracted text before sharing](images/attachment-preview-rc2.jpg)](images/attachment-preview-rc2.jpg)
+
+| 자료 | 한도 | 확인할 점 |
+| --- | --- | --- |
+| JPG, PNG, WebP | 장당 15 MiB | 화면에 표시할 이미지를 JPEG로 변환합니다. |
+| 코드, 로그, CSV, 텍스트 | 파일당 120 KiB | UTF-8 또는 BOM이 있는 UTF-16을 사용하세요. |
+| PDF, DOCX, XLSX, PPTX | 파일당 10 MiB, PDF 최대 100쪽 | 본문과 저장된 셀 값을 읽습니다. 스캔한 페이지와 그림은 별도 이미지로 첨부하세요. |
+
+이미지와 파일을 합쳐 **6개**, 파일에서 읽은 텍스트는 합계 **30,000자**까지입니다. 데모에서는 기존 예시 업무의 **대화**에서 미리보기를 체험할 수 있습니다. 위 두 장은 전송 전 화면입니다. 실제 AI 답변을 받으려면 일반 모드에서 기술이사 대화를 켜고 로그인해야 합니다.
+
+In a sample task, drop a shipment chart and a Word document into the composer. Click the document to check what OMDC extracted. These screenshots show the review step before sending. The demo uses simulated responses. Live chat shares approved images, file names and extracted text with OpenAI for the current request.
 
 ### 첫 지시 연습 · First task
 
 프로젝트가 없는 화면에서 **업무 지시 연습**을 눌러 초안을 확인해 보세요. 연습을 닫으면 업무가 등록되지 않습니다. 이미 예시 프로젝트가 있다면 바로 **업무 흐름**을 열어보세요.
 
-[![첫 업무 연습과 데모 실행 안내 · Practice without signing in](images/first-run-rc1.jpg)](images/first-run-rc1.jpg)
+[![첫 업무 연습과 데모 실행 안내 · Practice without signing in](images/first-run-rc2.jpg)](images/first-run-rc2.jpg)
 
 ### 검토와 보완 · Review and rework
 
 예시 업무에서 두 직원이 나눠 작업한 뒤 QA가 보완을 요청했습니다. 수정과 재검증을 거쳐 보고를 준비하는 시점입니다. 상단은 현재 업무 상태, **기록 보기**는 선택한 과거 시점을 표시합니다. **현재로**를 누르면 최신 기록으로 돌아옵니다.
 
-[![두 직원의 작업이 독립 검증에서 합쳐지고 보완과 재검증으로 이어지는 화면 · Replay the QA handoff](images/replay-rc1.jpg)](images/replay-rc1.jpg)
+[![두 직원의 작업이 독립 검증에서 합쳐지고 보완과 재검증으로 이어지는 화면 · Replay the QA handoff](images/replay-rc2.jpg)](images/replay-rc2.jpg)
 
 ### 완료한 업무 다시 열기 · Completed tasks
 
 **업무 현황 → 프로젝트**에서 완료한 업무만 있는 프로젝트를 선택하면 **업무 완료** 목록이 열립니다. 업무 제목을 눌러 대표가 검토한 최종 보고를 다시 확인하세요.
 
-[![주문 관리 프로젝트의 완료 목록 · Reopen a finished task](images/owner-rc1.jpg)](images/owner-rc1.jpg)
+[![주문 관리 프로젝트의 완료 목록 · Reopen a finished task](images/owner-rc2.jpg)](images/owner-rc2.jpg)
 
 Try the sample workflow with `.\omdc.exe --demo` from the extracted ZIP folder. Review the parallel assignments, QA feedback and second review. Return to the latest step, or open a completed project to read its report. The following sections show earlier versions.
 
@@ -138,7 +162,7 @@ Try the sample workflow with `.\omdc.exe --demo` from the extracted ZIP folder. 
 
 [![대표가 공유한 설문 복사 결과와 기술이사의 보완 답변 · A conversation about the owner's test results](images/director-chat.jpg)](images/director-chat.jpg)
 
-나만 볼 메모는 **전송 옵션 → 댓글로만 남기기**로 저장하세요. 이전 메모를 공유하고 싶을 때는 그 글에서 **기술이사에게 전달**을 선택합니다. 기존 첨부 이미지는 함께 전송되지 않습니다.
+나만 볼 메모는 **전송 옵션 → 댓글로만 남기기**로 저장하세요. 이전 메모를 공유하고 싶을 때는 그 글에서 **기술이사에게 전달**을 선택합니다. 이전에 첨부한 이미지와 파일은 함께 전송되지 않습니다.
 
 ### 6. 보고서를 보완하고 완료를 결정합니다
 

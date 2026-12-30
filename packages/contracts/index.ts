@@ -234,6 +234,7 @@ export interface Post extends Omit<PostInput, 'goal'> {
 export interface Comment {
   localOnly?: true;
   imageCount?: number;
+  fileCount?: number;
   director?: boolean;
   actual?: number;
   leadName?: string;

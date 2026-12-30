@@ -13,7 +13,9 @@ export function verifyNativeUpgrades(project, versions) {
   assert.equal(dirname(qa), join(root, '.runtime'));
   assert.equal(realpathSync.native(process.cwd()), join(qa, 'project'));
   assert.equal(project, process.cwd());
-  assert(versions.length && versions.every((v) => /^\d+\.\d+\.\d+(?:-alpha\.\d+)?$/.test(v)));
+  assert(
+    versions.length && versions.every((v) => /^\d+\.\d+\.\d+(?:-(?:alpha|rc)\.\d+)?$/.test(v)),
+  );
   const source = join(qa, 'native-upgrade');
   mkdirSync(source);
   const archive = execFileSync(

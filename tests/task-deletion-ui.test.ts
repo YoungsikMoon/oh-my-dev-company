@@ -44,12 +44,15 @@ test('delete confirmation identifies the exact task and its latest conversation'
   }
 });
 
-test('deletion clears all rounds and images from cached views, preserving other tasks on replay', () => {
+test('deletion clears all rounds and attachments from cached views, preserving other tasks on replay', () => {
   const client = new QueryClient();
   const other = { id: 'task2', runId: 'kept' };
   client.setQueryData(['post', post.id, '', ''], post);
   client.setQueryData(['post', post.id, 'project', 'board'], post);
   client.setQueryData(['chat-images', post.id, 'report2'], ['image']);
+  client.setQueryData(['chat-files', post.id, 'report2'], {
+    files: [{ name: 'draft.md', text: 'private' }],
+  });
   client.setQueryData(['run', 'first'], { postId: post.id });
   client.setQueryData(['delivery', 'latest', 'project'], { postId: post.id });
   client.setQueryData(['run', 'earlier'], { postId: post.id });

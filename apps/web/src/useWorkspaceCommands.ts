@@ -12,6 +12,7 @@ import {
   type useConnection,
   type Pending,
 } from './api';
+import { attachmentBody } from './chatAttachments';
 import { acceptsCommand } from './execution';
 import { forgetTask, type TaskDeleted } from './taskDeletion';
 import { forgetChatPosition } from './useChatScroll';
@@ -167,11 +168,11 @@ export function useWorkspaceCommands(
       }
       if (!pending && (path.endsWith('/comments') || path.endsWith('/follow-ups'))) {
         // The replay queue in sessionStorage holds only an opaque, post-scoped reference.
-        if (draft.images?.length) {
+        if (draft.images?.length || draft.files?.length) {
           const upload = await api<{ id: string }>(
             '/posts/' + encodeURIComponent(open) + '/chat-images',
             {
-              body: { images: draft.images },
+              body: attachmentBody(draft),
               key: crypto.randomUUID(),
               timeoutMs: 30000,
             },

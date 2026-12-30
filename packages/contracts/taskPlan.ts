@@ -1,3 +1,4 @@
+import type { ChatFile } from './chatFiles.ts';
 import type { Mode, Workflow } from './index.ts';
 
 export const taskPlanLimits = {
@@ -23,6 +24,8 @@ export interface TaskPlanRequest {
   messages: { role: 'user' | 'director'; text: string }[];
   images?: string[];
   shareImages?: true;
+  files?: ChatFile[];
+  shareFiles?: true;
 }
 
 export interface TaskPlanDraft {

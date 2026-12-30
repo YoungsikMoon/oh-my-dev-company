@@ -112,6 +112,38 @@ test('기본 채팅은 원문과 지정한 답글만 보내며 선택한 로컬 
     }),
     { ...base, text: '이 결과로 무엇을 알 수 있나요?', shareCommentId: 'note-1' },
   );
+  const files = [{ name: '자료.md', text: '파일 본문' }];
+  assert.deepEqual(
+    durableRequest(post, 7, 6, { type: 'message', text: '검토', files, images: [] }),
+    { ...base, text: '검토', files, shareFiles: true },
+  );
+  assert.deepEqual(
+    durableRequest(post, 7, 6, {
+      type: 'message',
+      text: '검토',
+      files,
+      images: ['sample'],
+      parentId: 'previous',
+    }),
+    {
+      ...base,
+      text: '검토',
+      files,
+      shareFiles: true,
+      images: ['sample'],
+      shareImages: true,
+      parentId: 'previous',
+    },
+  );
+  assert.deepEqual(
+    durableRequest(post, 7, 6, {
+      type: 'retry',
+      commentId: 'failed',
+      shareFiles: true,
+      shareImages: true,
+    }),
+    { ...base, text: '', retryCommentId: 'failed', shareFiles: true, shareImages: true },
+  );
   for (const shareImages of [true, false]) {
     assert.deepEqual(
       durableRequest(post, 7, 6, { type: 'retry', commentId: 'failed', shareImages }),

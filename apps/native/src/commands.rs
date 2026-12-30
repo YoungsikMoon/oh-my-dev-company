@@ -203,7 +203,7 @@ fn claim_images(db: &Connection, post: &str, comment: &str, body: &Value) -> Res
         if changed != 1 {
             return Err(Error::new(
                 409,
-                "첨부 이미지가 만료되었거나 다른 대화에 속합니다. 이미지를 다시 첨부하세요.",
+                "첨부 자료가 만료되었거나 다른 대화에 속합니다. 다시 첨부하세요.",
             ));
         }
     }

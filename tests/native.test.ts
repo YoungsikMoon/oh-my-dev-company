@@ -278,6 +278,9 @@ test(
     const photoPath = '/comments/' + withImage.commentId + '/images';
     await request(path + photoPath, undefined, 404);
     assert.deepEqual(await request('/posts/b26' + photoPath), [image]);
+    assert.deepEqual(await request('/posts/b26/comments/' + withImage.commentId + '/files'), {
+      files: [],
+    });
     const photoPost = await request<PostDetail>('/posts/b26');
     assert.equal(photoPost.comments.at(-1)?.imageCount, 1);
     assert.ok(!JSON.stringify(photoPost).includes('base64'));
@@ -306,6 +309,47 @@ test(
     ]);
     assert.deepEqual(await follow(padded.trim()), next);
     assert.equal((await request<PostDetail>('/posts/b26')).round, sample.round + 1);
+  },
+);
+
+test(
+  '네이티브 채팅은 파일과 이미지를 묶어 한 번만 저장하고 종류별로 조회한다',
+  { skip: !executable && 'OFFICE_NATIVE_EXE 미지정', timeout: 30000 },
+  async (t) => {
+    assert(executable);
+    const { request } = await session(await launch(t, executable));
+    const path = '/posts/b26';
+    const image = 'data:image/jpeg;base64,/9j/2Q==';
+    const files = [
+      { name: '요청서.md', text: '자료원문검증' },
+      { name: '화면.tsx', text: '<p>보기</p>' },
+    ];
+    await request(path + '/chat-images', { files, images: Array(5).fill(image) }, 422);
+    await request(path + '/chat-images', { files: [{ ...files[0], name: '../a.md' }] }, 422);
+    await request(
+      path + '/director',
+      { purpose: 'chat', text: '검토', files, shareFiles: true },
+      403,
+    );
+    for (const images of [[image], []]) {
+      const upload = await request<{ id: string }>(path + '/chat-images', {
+        files,
+        ...(images.length && { images }),
+      });
+      const body = { body: '자료 첨부', chatImagesId: upload.id };
+      const key = randomUUID();
+      const note = await request<Result>(path + '/comments', body, 201, key);
+      assert.deepEqual(await request(path + '/comments', body, 201, key), note);
+      await request(path + '/comments', body, 409);
+      const detail = await request<PostDetail>(path);
+      assert.equal(detail.comments.at(-1)?.imageCount, images.length || undefined);
+      assert.equal(detail.comments.at(-1)?.fileCount, files.length);
+      assert.doesNotMatch(JSON.stringify(detail), /요청서\.md|자료원문검증|base64/);
+      const comment = '/comments/' + note.commentId;
+      assert.deepEqual(await request(path + comment + '/images'), images);
+      assert.deepEqual(await request(path + comment + '/files'), { files });
+      await request('/posts/other' + comment + '/files', undefined, 404);
+    }
   },
 );
 

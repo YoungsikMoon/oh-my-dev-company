@@ -334,6 +334,24 @@ test('선택한 도메인과 채널을 유지하고 비공개 채널은 전송 �
   assert.equal(calls.length, 4);
 });
 
+test('새 업무 의논은 이번에 동의한 파일의 본문만 사용하고 보관하지 않는다', async (t) => {
+  const { ask, calls, db } = fixture(t);
+  const files = [{ name: '기획.docx', text: '한시쿠폰 지급 절차' }];
+  for (const body of [
+    { files },
+    { shareFiles: true },
+    { files: [], shareFiles: true },
+    { files: [{ name: '파일.log', text: 'password=notshared' }], shareFiles: true },
+  ])
+    await assert.rejects(ask(body), { statusCode: 422 });
+  assert.equal(calls.length, 0);
+  await ask({ files, shareFiles: true });
+  assert.deepEqual(JSON.parse(calls[0].prompt.split('\n').at(-1)!).files, files);
+  assert.equal(db.prepare('SELECT count(*) n FROM chat_images').get()!.n, 0);
+  await ask();
+  assert.doesNotMatch(calls[1].prompt, /한시쿠폰|기획\.docx/);
+});
+
 test('대화 권한과 이미지 동의, 요청 중복과 전송 내용 검사는 AI 호출 전에 적용된다', async (t) => {
   const { ask, toggle, calls } = fixture(t);
   const bytes = Buffer.alloc(16);

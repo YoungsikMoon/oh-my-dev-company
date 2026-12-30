@@ -8,7 +8,11 @@ import {
   realpathSync,
 } from 'node:fs';
 import { isAbsolute, join, parse, sep } from 'node:path';
-import { sourceExtension as source, reserved } from '../../packages/contracts/sourceNames.ts';
+import {
+  sourceExtension as source,
+  reserved,
+  sensitive,
+} from '../../packages/contracts/sourceNames.ts';
 
 const windows = process.platform === 'win32';
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -97,16 +101,6 @@ export function textFile(root: string, path: string, limit: number) {
   }
 }
 
-export function sensitive(text: string) {
-  const credential =
-    /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|Bearer\s+[a-z0-9._~-]{8,})|:\/\/[^\s/:]+:[^\s/]+@/i;
-  const assignment =
-    /(?:api[_-]?key|access[_-]?key|secret|password|passwd|authorization|token)["']?\s*[:=]\s*["'][^"'\r\n]+/i;
-  const plain =
-    /^\s*[\w.-]*(?:api[_-]?key|secret|password|passwd|token)\s*[:=]\s*[\w+./-]{6,}\s*$/im;
-  return credential.test(text) || assignment.test(text) || plain.test(text);
-}
-
 function usable(text: string | null) {
   if (!text?.trim() || sensitive(text)) invalidFile();
   return text.replace(/^\uFEFF/, '');
@@ -125,7 +119,7 @@ export function readGuides(root: string): { path: string; text: string }[] {
   }
 }
 
-export { reserved };
+export { reserved, sensitive };
 
 export function normalizeSourcePath(path: string) {
   return path.replaceAll('\\', '/');

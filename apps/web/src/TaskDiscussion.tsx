@@ -9,7 +9,9 @@ import {
   type TaskPlanEvent,
 } from '../../../packages/contracts/taskPlan.ts';
 import { api, client, explain } from './api';
-import { useChatImages } from './ChatImages';
+import { AttachmentStrip } from './ChatImages';
+import { useChatAttachments } from './useChatAttachments';
+import { attachmentIntent, sharedAttachments } from './chatAttachments';
 import { channelGroups, channelLabel, byDomain } from './domainView';
 import { taskTargets, startForm } from './newTaskForm';
 import {
@@ -84,21 +86,27 @@ export function TaskDiscussion({
   const [error, fail] = useState('');
   const [stage, showStage] = useState('');
   const [partial, stream] = useState('');
-  const [images, attach] = useState<string[]>([]);
+  const attachments = demo ? {} : (d.attachments ?? {});
   const editor = useRef<HTMLTextAreaElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const active = useRef<AbortController | null>(null);
   const locked = !!pending || blocked;
-  const media = useChatImages(images, attach, editor, locked || !project);
+  const media = useChatAttachments(
+    attachments,
+    (next) => edit({ ...form, discussion: { ...d, attachments: next } }),
+    editor,
+    locked || !project || demo || resetting,
+  );
   const disabled = locked || media.reading;
-  const hasImages = !!images.length;
-  const input = d.input.trim();
-  const capacity = planCapacity(d);
+  const fallback = attachmentIntent(attachments, 'plan');
+  const hasAttachments = !!fallback;
+  const input = d.input.trim() || fallback;
+  const capacity = planCapacity({ ...d, input });
   const canPick =
     !disabled &&
     !hasChat &&
-    !hasImages &&
+    !hasAttachments &&
     !(
       form.projectId &&
       d.input &&
@@ -130,8 +138,9 @@ export function TaskDiscussion({
     !notReady &&
     !capacity.full &&
     (demo || !query.isFetching) &&
-    (!hasImages || media.agreed);
-  const openDraft = d.hasDraft && !hasImages && (!input || !!notReady || blocked || capacity.full);
+    (!hasAttachments || media.agreed);
+  const openDraft =
+    d.hasDraft && !hasAttachments && (!input || !!notReady || blocked || capacity.full);
   useLayoutEffect(
     () => () => {
       active.current?.abort();
@@ -239,21 +248,20 @@ export function TaskDiscussion({
         version: settings?.version ?? 0,
         messages,
         ...(d.boardId ? { boardId: d.boardId } : d.domainId ? { domainId: d.domainId } : {}),
-        ...(hasImages ? { images, shareImages: true } : {}),
+        ...sharedAttachments(attachments),
       };
       function progress(event: TaskPlanEvent) {
         if (active.current !== job || job.signal.aborted) return;
         if (event.type === 'delta') stream((text) => text + event.text);
         else showStage(event.text);
       }
+      media.reset();
       const result = demo
         ? demoPlan(request, candidates)
         : await askPlanner(project.id, request, job.signal, progress, key);
       if (job.signal.aborted || active.current !== job) return;
       const next = acceptPlan(form, project, messages, result);
-      if (input) recovery.consume();
-      attach([]);
-      media.reset();
+      if (d.input.trim()) recovery.consume();
       edit(next);
     });
   }
@@ -284,6 +292,7 @@ export function TaskDiscussion({
   const message = (m: (typeof d.messages)[number], i: number) => (
     <div className={'plan-' + m.role} key={i}>
       {m.role === 'director' && <strong>{lead ? lead + ' · ' : ''}기술이사</strong>}
+      {d.history?.[i] && <AttachmentStrip {...d.history[i]} />}
       {d.draftTurns?.includes(i) ? (
         <details className="plan-old-draft">
           <summary>검토한 프롬프트 보기</summary>
@@ -396,7 +405,6 @@ export function TaskDiscussion({
               edit(next);
               reset(false);
               fail('');
-              attach([]);
               media.reset();
             }}
           >
@@ -446,9 +454,9 @@ export function TaskDiscussion({
                 <button
                   key={i}
                   type="button"
-                  disabled={disabled || input.length + o.length + 1 > taskPlanLimits.user}
+                  disabled={disabled || d.input.length + o.length + 1 > taskPlanLimits.user}
                   onClick={() => {
-                    setInput([input, o].filter(Boolean).join('\n'));
+                    setInput([d.input.trim(), o].filter(Boolean).join('\n'));
                     editor.current?.focus();
                   }}
                 >
@@ -547,9 +555,10 @@ export function TaskDiscussion({
           rows={hasChat ? 2 : 4}
           maxLength={taskPlanLimits.user}
           placeholder={
-            hasChat
+            fallback ||
+            (hasChat
               ? '답변을 적거나 “프롬프트 주세요”라고 입력하세요.'
-              : '예를 들어, 설문 결과를 엑셀로 받고 싶어요.'
+              : '예를 들어, 설문 결과를 엑셀로 받고 싶어요.')
           }
           onBlur={recovery.flush}
           onChange={(e) => {
@@ -569,14 +578,14 @@ export function TaskDiscussion({
           }}
         />
         {!demo && media.preview}
-        {hasImages && media.consent}
+        {hasAttachments && media.consent}
         <div className="plan-tools">
           {!demo && media.picker}
           {!hasChat && !pending && (
             <button
               className="plan-small"
               type="button"
-              disabled={disabled || !project || hasImages}
+              disabled={disabled || !project || hasAttachments}
               onClick={manual}
             >
               직접 작성
@@ -630,8 +639,8 @@ export function TaskDiscussion({
             <details>
               <summary>OpenAI 전송 안내</summary>
               대화할 때마다 선택한 대화 범위와 프로젝트 이름·규칙, 허용한 채널 및 도메인 정보를
-              보냅니다. 계정 사용량이 발생합니다. 프로젝트 파일은 보내지 않습니다. 이미지는 동의한
-              이번 대화에만 사용합니다.
+              보냅니다. 계정 사용량이 발생합니다. 프로젝트 파일은 자동으로 보내지 않습니다. 직접
+              첨부하고 동의한 이미지와 파일명·추출한 텍스트는 해당 요청에만 보냅니다.
             </details>
           </>
         )}

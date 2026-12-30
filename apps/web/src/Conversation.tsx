@@ -36,7 +36,7 @@ import { executionLabel } from './execution';
 import { Avatar } from './Avatar';
 import { Markdown } from './Markdown';
 import { ChatReport } from './ChatChanges';
-import { CommentImages } from './ChatImages';
+import { CommentAttachments } from './ChatImages';
 import { person, taskLabel } from './FlowIdentity';
 import { projectFlow } from './graphLayout';
 import {
@@ -347,7 +347,7 @@ export function Conversation(props: Props) {
               </span>
             </button>
           )}
-          {!!c?.imageCount && <CommentImages comment={c} />}
+          {(!!c?.imageCount || !!c?.fileCount) && <CommentAttachments comment={c} />}
           <div className="om-text">
             {report && matchedRun ? (
               <ChatReport
@@ -601,6 +601,7 @@ export function Conversation(props: Props) {
             !target &&
             !draft.intent &&
             !draft.images?.length &&
+            !draft.files?.length &&
             isClosed(post.status) &&
             !!post.comments.find((c) => c.runId === post.runId && c.kind === 'report') &&
             sameConversation(post, proposal.snapshot)
