@@ -1,3 +1,4 @@
+import { dailyLimit, teamUsage } from './teamUsage.ts';
 import { productName } from '../../packages/contracts/product.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -111,7 +112,11 @@ function validate(
     'discoveryFolders',
     'createFiles',
     'localChecks',
+    'languageChecks',
+    'browserChecks',
+    'fileOperations',
     'turnBudget',
+    'dailyTeamCalls',
     'defaultParallel',
     'useGuides',
     'autoSkills',
@@ -125,6 +130,9 @@ function validate(
     p.directorEnabled === undefined ? prior.directorEnabled : p.directorEnabled;
   if (directorEnabled !== undefined && typeof directorEnabled !== 'boolean')
     reject('AI 기술이사와 대화할지 선택해 주세요.');
+  const dailyTeamCalls = dailyLimit(
+    p.dailyTeamCalls === undefined ? prior.dailyTeamCalls : p.dailyTeamCalls,
+  );
   const turnBudget =
     p.turnBudget === undefined ? (prior.turnBudget ?? defaultTurnBudget) : p.turnBudget;
   if (!isTurnBudget(turnBudget, true))
@@ -145,13 +153,28 @@ function validate(
     reject('파일 추가 허용 여부를 확인해 주세요.');
   if (p.localChecks !== undefined && typeof p.localChecks !== 'boolean')
     reject('자동 검사 허용 여부를 선택해 주세요.');
-  if (p.localChecks && !root) reject('자동 검사에는 연결된 프로젝트 폴더가 필요합니다.');
+  if (p.languageChecks !== undefined && typeof p.languageChecks !== 'boolean')
+    reject('언어별 테스트 허용 여부를 선택해 주세요.');
+  if (p.fileOperations !== undefined && typeof p.fileOperations !== 'boolean')
+    reject('파일 이동과 삭제 허용 여부를 선택해 주세요.');
+  if (p.browserChecks !== undefined && typeof p.browserChecks !== 'boolean')
+    reject('브라우저 QA 허용 여부를 선택해 주세요.');
+  if ((p.localChecks || p.languageChecks || p.browserChecks) && !root)
+    reject('자동 검사에는 연결된 프로젝트 폴더가 필요합니다.');
   const requested = p.discoveryFolders === undefined ? [] : list(p.discoveryFolders, 8);
   const discoveryFolders = requested.length
     ? validateDiscoveryFolders(root ?? reject('프로젝트 폴더를 연결해 주세요.'), requested)
     : [];
   if (p.createFiles && !discoveryFolders.length)
     reject('새 파일을 만들 수 있는 탐색 폴더를 지정하세요.');
+  if (
+    p.browserChecks &&
+    !sources.some((p) => /^[^/]+\.html$/i.test(p)) &&
+    !discoveryFolders.includes('.')
+  )
+    reject('브라우저 QA에는 루트 HTML 파일을 직접 지정하거나 루트 탐색을 허용해야 합니다.');
+  if (p.fileOperations && !p.createFiles)
+    reject('파일 이동과 삭제에는 탐색 폴더 지정과 파일 추가 허용이 필요합니다.');
   const skillAutomation = automationPolicy(p.skillAutomation);
   const noFiles = !sources.length && !discoveryFolders.length;
   if (p.enabled && (noFiles ? !(p.autoSkills && skillAutomation) : !root))
@@ -163,8 +186,12 @@ function validate(
     useGuides: p.useGuides,
     ...(discoveryFolders.length && { discoveryFolders }),
     ...(p.createFiles && { createFiles: true }),
+    ...(p.fileOperations && { fileOperations: true }),
+    ...(p.languageChecks && { languageChecks: true }),
+    ...(p.browserChecks && { browserChecks: true }),
     ...(p.localChecks !== undefined && { localChecks: p.localChecks }),
     turnBudget,
+    ...(dailyTeamCalls && { dailyTeamCalls }),
     sources,
     ...(p.autoSkills !== undefined && { autoSkills: p.autoSkills }),
     ...(skillAutomation && { skillAutomation }),
@@ -248,7 +275,13 @@ export function aiSettings(db: DatabaseSync, id: string, withHistory = true): Ai
         for (const name of activity.names)
           recent.push({ name, state: activity.state, at: String(e.createdAt) });
     }
-  return { ...g, ...p, inventory, recent: recent.slice(0, 16) };
+  return {
+    ...g,
+    ...p,
+    inventory,
+    recent: recent.slice(0, 16),
+    ...(withHistory && { teamUsage: teamUsage(db, id) }),
+  };
 }
 function existing(db: DatabaseSync, key: string, hash: string) {
   const prior = db.prepare('SELECT hash FROM project_commands WHERE key=?').get(key);
@@ -272,7 +305,14 @@ function persistSettings(
   if (current) {
     const scope = (p: Local['project']) =>
       JSON.stringify([p.enabled, p.sources, p.discoveryFolders ?? []]);
-    if (scope(localSettings(db, id).project) !== scope(current.project)) {
+    const previous = localSettings(db, id).project;
+    // Changing a ceiling and restoring the old value must not revive a queued grant.
+    if ((previous.dailyTeamCalls ?? 0) !== (current.project.dailyTeamCalls ?? 0))
+      db.prepare('UPDATE projects SET version=version+1 WHERE id=?').run(id);
+    if (scope(previous) !== scope(current.project)) {
+      db.prepare(
+        'DELETE FROM memory_proposals WHERE runId IN (SELECT r.id FROM runs r JOIN posts p ON p.id=r.postId WHERE p.projectId=?)',
+      ).run(id);
       db.prepare(
         'UPDATE project_knowledge SET snapshot=NULL,revision=revision+1 WHERE projectId=?',
       ).run(id);

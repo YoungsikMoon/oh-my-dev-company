@@ -1,18 +1,28 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import license from '../../../LICENSE?raw';
-import data from './thirdParty.json?raw';
+import { useQuery } from '@tanstack/react-query';
+import { packages, scope, locations, loaders, type Dependency } from 'virtual:omdc-notices';
 
-type Dependency = {
-  kind: string;
-  name: string;
-  version: string;
-  license: string;
-  url: string;
-  texts: number[];
-};
-const { packages, scope, texts }: { packages: Dependency[]; scope: string[]; texts: string[] } =
-  JSON.parse(data);
+function NoticeText({ index }: { index: number }) {
+  const [group, slot] = locations[index];
+  const query = useQuery({
+    queryKey: ['notice-texts', group],
+    queryFn: async () => (await loaders[group]()).default,
+    staleTime: Infinity,
+  });
+  if (query.isPending) return <p role="status">고지문을 불러오고 있습니다.</p>;
+  if (query.isError)
+    return (
+      <p role="alert">
+        고지문을 불러오지 못했습니다.{' '}
+        <button type="button" className="link" onClick={() => void query.refetch()}>
+          다시 시도
+        </button>
+      </p>
+    );
+  return <pre tabIndex={0}>{query.data[slot]}</pre>;
+}
 
 function DependencyNotice({ item }: { item: Dependency }) {
   const [expanded, setExpanded] = useState(false);
@@ -34,9 +44,7 @@ function DependencyNotice({ item }: { item: Dependency }) {
             </p>
           )}
           {item.texts.map((index) => (
-            <pre key={index} tabIndex={0}>
-              {texts[index]}
-            </pre>
+            <NoticeText key={index} index={index} />
           ))}
           {!item.texts.length && <p>별도 고지문이 없습니다. 라이선스와 출처를 확인하세요.</p>}
         </div>

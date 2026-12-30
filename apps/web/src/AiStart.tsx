@@ -24,6 +24,8 @@ import { activeBoards } from './domainView';
 import { reviewState, stateLabel } from './inboxModel';
 import { NewTask } from './NewTask';
 import { newDiscussion, practiceProject, type TaskEditor } from './taskPlanning';
+import './aiSettings.css';
+import './aiWorkspace.css';
 
 export function useCommonAi(active: boolean) {
   return useAiSettings<AiGlobalSettings>('/ai', null, active, false, ({ version, system }) => ({
@@ -144,13 +146,16 @@ export function Welcome({
             <Play size={16} /> 업무 지시 연습
           </button>
           <details>
-            <summary>개발자용 데모에서 전체 흐름 보기</summary>
-            <p>이 앱의 소스 폴더에서 아래 데모를 실행한 뒤 표시되는 주소를 브라우저로 여세요.</p>
-            <code>npm.cmd run demo</code>
+            <summary>예시 프로젝트로 전체 흐름 보기</summary>
             <p>
-              ‘주문 목록 검색 조건 유지’에서 업무 흐름과 최종 보고를 확인하세요. 마치면 데모를
-              실행한 터미널에서 Ctrl+C를 눌러 임시 데이터를 정리하세요.
+              <strong>Windows ZIP</strong>을 푼 폴더에서 터미널을 열고{' '}
+              <code>.\omdc.exe --demo</code>를 실행하세요.
             </p>
+            <p>
+              <strong>직접 빌드했다면</strong> OMDC 소스 폴더에서 <code>npm.cmd run demo</code>를
+              실행한 뒤 표시된 주소를 여세요. 마치면 터미널에서 Ctrl+C를 눌러 종료하세요.
+            </p>
+            <p>‘주문 목록 검색 조건 유지’에서 업무 흐름과 최종 보고를 확인하세요.</p>
           </details>
         </div>
       </div>

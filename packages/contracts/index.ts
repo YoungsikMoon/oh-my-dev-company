@@ -62,6 +62,7 @@ export interface Member {
   active: boolean;
 }
 export interface FolderInfo {
+  markers?: string[];
   path: string;
   gitRoot: string | null;
   gitCommon: string | null;
@@ -298,6 +299,9 @@ export interface ExecutionDetail extends CallUsage {
     excludedSourceBytes?: number;
     memoryCount: number;
     memorySources?: { owner: number; verified: number; inferred: number; domain: number };
+    memoryReasons?: string[];
+    excludedMemoryCount?: number;
+    excludedMemoryBytes?: number;
     handoffCount: number;
     savedBytes: number;
   };
@@ -314,7 +318,7 @@ export interface FlowEvent {
   deliveryRoute?: FlowRoute;
   ciRoute?: FlowRoute;
   execution?: ExecutionDetail;
-  activity?: { node: string; names: string[]; state: string; tokens?: number };
+  activity?: { node: string; names: string[]; state: string; tokens?: number; callRef?: string };
   seq: number;
   kind: string;
   status: string;
@@ -341,6 +345,10 @@ export interface FlowEvent {
   commit?: string;
 }
 export interface Delivery {
+  approvalScope: string;
+  added?: string[];
+  removed?: string[];
+  moved?: { from: string; to: string }[];
   runId: string;
   projectId: string;
   postId: string;

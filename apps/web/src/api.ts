@@ -86,6 +86,18 @@ export function useConnection(onPostDeleted: RefObject<(id: string) => void>) {
       events: EventSource | undefined,
       timer: number | undefined;
     const controller = new AbortController();
+    let ownerRefresh: number | undefined;
+    function updateOwner() {
+      if (
+        ownerRefresh !== undefined ||
+        !client.getQueryCache().find({ queryKey: ['owner'], exact: false })
+      )
+        return;
+      ownerRefresh = window.setTimeout(() => {
+        ownerRefresh = undefined;
+        void client.invalidateQueries({ queryKey: ['owner'] });
+      }, 700);
+    }
     function later() {
       if (disposed) return;
       events?.close();
@@ -110,6 +122,7 @@ export function useConnection(onPostDeleted: RefObject<(id: string) => void>) {
         };
         events.onmessage = (ev) => {
           const c: Change = JSON.parse(ev.data);
+          updateOwner();
           if (
             [
               'project.changed',
@@ -162,11 +175,15 @@ export function useConnection(onPostDeleted: RefObject<(id: string) => void>) {
           void client.invalidateQueries({ queryKey: ['delivery'] });
         });
         events.addEventListener('project.deleted', (event) => {
-          if (!disposed) forgetProject(JSON.parse(event.data));
+          if (!disposed) {
+            updateOwner();
+            forgetProject(JSON.parse(event.data));
+          }
         });
         events.addEventListener('post.deleted', (event) => {
           if (!disposed) {
             void client.invalidateQueries({ queryKey: ['knowledge'] });
+            updateOwner();
             onPostDeleted.current(JSON.parse(event.data));
           }
         });
@@ -195,6 +212,7 @@ export function useConnection(onPostDeleted: RefObject<(id: string) => void>) {
       controller.abort();
       events?.close();
       clearTimeout(timer);
+      clearTimeout(ownerRefresh);
     };
   }, [retry, onPostDeleted]);
   return { ready, execution, updates, state, retry: () => restart((n) => n + 1) };

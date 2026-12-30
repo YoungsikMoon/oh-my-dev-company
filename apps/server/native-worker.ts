@@ -8,6 +8,7 @@ import { scanSettingsInventory } from './inventory.ts';
 import { readAccountCommand } from './native-account.ts';
 import { providerAvailability } from './providerAvailability.ts';
 import { configure, reject } from './projects.ts';
+import { browserEvidence } from './browserEvidence.ts';
 import { runSource } from './runSource.ts';
 import { Store } from './store.ts';
 
@@ -40,6 +41,7 @@ type Command = { database: string; id: string; key: string } & (
         | 'ci-repair'
         | 'delivery'
         | 'apply'
+        | 'github-apply'
         | 'choose-source'
         | 'source-preview';
       body: unknown;
@@ -50,6 +52,7 @@ type Command = { database: string; id: string; key: string } & (
 type Request =
   | Command
   | { op: 'inspect'; body: { path: string } }
+  | { op: 'browser-evidence'; database: string; id: string; body: { summary?: string } }
   | { op: 'run-source'; database: string; id: string; body: unknown }
   | { op: 'choose' }
   | { op: 'codex-diagnostics' };
@@ -67,11 +70,16 @@ async function dispatch(request: Request, signal?: AbortSignal) {
   if (request.op === 'codex-diagnostics') return diagnoseCodex();
   if (request.op === 'choose') return { path: await chooseFolder() };
   if (request.op === 'inspect') return inspectFolder(request.body.path);
-  if (request.op === 'run-source') {
+  if (request.op === 'run-source' || request.op === 'browser-evidence') {
     // Reading a chat link must not run Store initialization, cleanup or migrations.
     const db = new DatabaseSync(request.database, { readOnly: true });
     try {
       db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=2000; BEGIN');
+      if (request.op === 'browser-evidence') {
+        if (request.body.summary !== undefined && request.body.summary !== '1')
+          reject('검사 기록 요청 형식을 확인하세요.');
+        return browserEvidence(db, request.id, request.body.summary === '1');
+      }
       return runSource(db, request.id, request.body);
     } finally {
       db.close();
@@ -110,6 +118,7 @@ async function dispatch(request: Request, signal?: AbortSignal) {
       'source-preview',
       'delivery',
       'apply',
+      'github-apply',
     ].includes(op)
   )
     reject('요청 항목을 확인해 주세요.');
@@ -215,6 +224,8 @@ async function dispatch(request: Request, signal?: AbortSignal) {
         return store.delivery(id);
       case 'apply':
         return store.apply(key, id, body);
+      case 'github-apply':
+        return store.applyGitHub(key, id);
       case 'cancel':
         return store.cancel(key, id);
     }

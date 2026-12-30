@@ -1,5 +1,18 @@
 import { postStatuses, type Post, type PostStatus } from '../../../packages/contracts/index.ts';
 
+export function time(s: string) {
+  const d = new Date(s);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return (
+    (d.toDateString() === new Date().toDateString()
+      ? ''
+      : two(d.getMonth() + 1) + '.' + two(d.getDate()) + ' ') +
+    two(d.getHours()) +
+    ':' +
+    two(d.getMinutes())
+  );
+}
+
 // "done" is the legacy server query for any closed run, including failures.
 export const visibleStatuses = postStatuses.filter((status) => status !== 'done');
 

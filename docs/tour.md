@@ -1,6 +1,30 @@
 # 설치 전 둘러보기 · Product tour
 
-[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
+[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 출시 후보](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.1) · [최신 정식판](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
+
+## v1.0.0-rc.1 · 첫 업무부터 완료까지
+
+로그인 없이 체험하려면 ZIP을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. 아래는 가상 프로젝트를 사용한 출시 후보 화면입니다. 이미지를 누르면 크게 볼 수 있습니다.
+
+### 첫 지시 연습 · First task
+
+프로젝트가 없는 화면에서 **업무 지시 연습**을 눌러 초안을 확인해 보세요. 연습을 닫으면 업무가 등록되지 않습니다. 이미 예시 프로젝트가 있다면 바로 **업무 흐름**을 열어보세요.
+
+[![첫 업무 연습과 데모 실행 안내 · Practice without signing in](images/first-run-rc1.jpg)](images/first-run-rc1.jpg)
+
+### 검토와 보완 · Review and rework
+
+예시 업무에서 두 직원이 나눠 작업한 뒤 QA가 보완을 요청했습니다. 수정과 재검증을 거쳐 보고를 준비하는 시점입니다. 상단은 현재 업무 상태, **기록 보기**는 선택한 과거 시점을 표시합니다. **현재로**를 누르면 최신 기록으로 돌아옵니다.
+
+[![두 직원의 작업이 독립 검증에서 합쳐지고 보완과 재검증으로 이어지는 화면 · Replay the QA handoff](images/replay-rc1.jpg)](images/replay-rc1.jpg)
+
+### 완료한 업무 다시 열기 · Completed tasks
+
+**업무 현황 → 프로젝트**에서 완료한 업무만 있는 프로젝트를 선택하면 **업무 완료** 목록이 열립니다. 업무 제목을 눌러 대표가 검토한 최종 보고를 다시 확인하세요.
+
+[![주문 관리 프로젝트의 완료 목록 · Reopen a finished task](images/owner-rc1.jpg)](images/owner-rc1.jpg)
+
+Try the sample workflow with `.\omdc.exe --demo` from the extracted ZIP folder. Review the parallel assignments, QA feedback and second review. Return to the latest step, or open a completed project to read its report. The following sections show earlier versions.
 
 ## v0.9.0 · 업무에서 배운 규칙을 다음 업무에 쓰기
 
@@ -32,11 +56,9 @@
 
 [프로젝트 지식 사용법](knowledge.md) · [외부 AI 연동](agent-tools.md) · [Windows에서 실행하기](../README.ko.md#windows에서-실행하기)
 
-## v0.8.0 · 첫 업무에 목표 설정하기
+## 첫 업무에 목표 설정하기 · Goals
 
-아래는 가상의 주문 검색 업무입니다. 대표실에서 **프로젝트 → 도메인 → 채널**을 열어 한 업무의 진행 상황과 필요한 결정을 확인하세요.
-
-[![v0.8.0 업무 화면 · Project, domain, channel and task](images/domain-workspace-080.jpg)](images/domain-workspace-080.jpg)
+아래는 v0.8.0에서 촬영한 목표 설정과 자동 보완 예시입니다.
 
 **첫 회차부터 목표 추적**을 선택하면 초안의 제목과 완료 기준을 바로 다듬을 수 있습니다.
 
@@ -54,25 +76,13 @@
 
 [![보완 사유와 독립 QA 재검증 후 원본 승인 대기 · Replayed repair and review](images/goal-replay.jpg)](images/goal-replay.jpg)
 
-상단의 **v0.8.0**을 누르면 변경 이력과 업데이트 확인, 다운로드, 오픈소스 고지를 찾을 수 있습니다.
-
-[![앱 버전과 한국어 변경 이력 · Version and changelog](images/version-080.jpg)](images/version-080.jpg)
-
 [실제 검증 범위](verification-0-8-0.md) · [목표와 보완 한도](goal-mode.md)
 
-## v0.7.1 · 주문 목록의 검색 조건을 지키는 방법
+## 지시문 검토와 후속 업무 · Drafts and follow-ups
 
-주문을 취소한 뒤 목록으로 돌아왔더니 검색어와 페이지 번호가 사라집니다. 이 문제를 AI 팀에 맡길 때 어떤 화면을 거치는지 살펴보세요. 사진을 누르면 원래 크기로 열립니다.
+다음은 v0.7.1에서 가상 주문 업무로 초안을 검토하고 후속 조건을 정하는 예시입니다.
 
-These are screenshots of the Korean interface using fictional projects in the v0.7.1 demo. Follow an order search issue from the initial brief to the review queue and a follow-up goal. The demo does not call a live model.
-
-### 1. 프로젝트에서 업무를 찾습니다
-
-화면의 예시 상점에서 **주문 관리 → 일반 업무**를 엽니다. **프로젝트 → 도메인 → 채널**을 선택하면 가운데 목록이 좁혀집니다. 오른쪽의 대화, 업무 흐름, 결과물, 코드 변경, 최종 보고는 모두 같은 업무에 속합니다.
-
-[![프로젝트와 도메인, 채널에서 한 업무의 진행 과정 확인 · Project workspace](images/domain-workspace.jpg)](images/domain-workspace.jpg)
-
-### 2. 지시문을 먼저 검토합니다
+### 1. 지시문을 먼저 검토합니다
 
 **새 업무 지시**에서 원하는 결과를 적습니다. **의논하기**로 필요한 조건을 확인하거나 **초안 만들기**로 바로 초안을 요청하세요. 기본 데모의 별도 프로젝트인 **주문 관리 → 기본 → 일반 업무**에서 같은 문제를 의논해 봅니다. 아래 예시에서는 주문 상태, 검색어, 페이지 번호를 유지할지 확인하고, 원본에는 반영하지 말라고 제한했습니다. 시작하기 전에는 지시문을 직접 고치거나 **더 의논하기**를 선택할 수 있습니다.
 
@@ -80,25 +90,19 @@ These are screenshots of the Korean interface using fictional projects in the v0
 
 처음 쓰는 사람은 [로그인 없이 업무 지시 연습](images/first-task.jpg)에서 예시 상점의 매출 문제를 의논할 수 있습니다. 연습을 닫으면 내용이 사라집니다.
 
-### 3. 대표가 결정할 일을 모아 봅니다
+### 2. 대표가 결정할 일을 모아 봅니다
 
 **대표 확인**에서 원격 반영 결과가 불분명한 업무, 승인이 필요한 변경, 최종 보고를 모아 봅니다. 이 화면에서는 세 프로젝트의 보고 가운데 **주문 목록 검색 조건 유지**를 열었습니다. 재검수가 끝났지만 원본에는 반영하지 않았습니다. 보고를 열어도 업무는 **검토 대기**로 남습니다.
 
 [![세 프로젝트의 대표 확인 목록과 주문 업무의 1차 최종 보고 · Review queue and report](images/owner-review.jpg)](images/owner-review.jpg)
 
-### 4. 놓치기 쉬운 조건을 다음 검토로 넘깁니다
+### 3. 놓치기 쉬운 조건을 다음 검토로 넘깁니다
 
 첫 보고를 검토한 뒤 상단 **목표**를 엽니다. 아래에서는 새로고침할 때는 같은 페이지가 열려야 하고 계정을 바꾸면 검색 조건이 초기화돼야 합니다. **다음 지시 준비**에서 이 조건을 확인한 뒤 실행합니다.
 
 [![검색 조건, 계정 전환 등 기준 네 가지와 후속 회차 한도 · Goal and remaining rounds](images/goal-tracking.jpg)](images/goal-tracking.jpg)
 
 모의 실행에서는 실제 QA 판정이 생기지 않습니다. 실제로는 목표와 기준을 포함한 후속 지시가 독립 QA까지 진행되면 확인 근거와 미확인 사항이 표시됩니다. [목표와 한도](goal-mode.md) · [CLI·스킬·MCP 연결](agent-tools.md)
-
-### 5. 설치한 버전과 변경 이력을 확인합니다
-
-앱 상단의 버전 번호를 누르면 **앱 정보**가 열립니다. **변경 이력**과 **오픈소스 고지**를 확인하고 업데이트가 있으면 다운로드 페이지로 이동할 수 있습니다.
-
-[![0.7.1 앱 정보와 한국어 변경 이력 · Version and changelog](images/version.jpg)](images/version.jpg)
 
 ## 이전 화면으로 보는 도메인 간 협업 · Earlier collaboration examples
 

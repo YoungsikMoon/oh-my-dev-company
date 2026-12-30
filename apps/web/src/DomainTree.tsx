@@ -29,6 +29,7 @@ import {
   domainOf,
   projectDomains,
   treeMove,
+  moveDraftNotice,
   type Moving,
   type Destination,
 } from './domainView';
@@ -149,6 +150,8 @@ export function useDomainTree({ projects, view, go, open, expand, notify, save, 
   async function move(p: Project, item: Moving, target: Destination) {
     const action = treeMove(p, item, target);
     if (!action || blocked) return;
+    const notice = moveDraftNotice(p, action);
+    if (notice && !window.confirm(notice)) return;
     const ok = await save(projectPath(p) + '/domains', action);
     if (ok && action.op === 'move' && action.targetId) expand(domainKey(action.targetId));
   }

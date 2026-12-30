@@ -27,6 +27,8 @@ import { LegacyCatalogChanges } from './CatalogChanges';
 import { AiChecks, ToolDiscovery } from './AiChecks';
 import { AiModelSettings } from './AiModelSettings';
 import { useAiSettings, WorkRules } from './useAiSettings';
+import './aiSettings.css';
+import './aiWorkspace.css';
 import './globalSettings.css';
 
 const About = lazy(() => import('./About'));

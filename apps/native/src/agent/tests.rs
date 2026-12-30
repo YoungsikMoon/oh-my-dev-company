@@ -135,6 +135,91 @@ async fn isolated_grants_cannot_be_escalated_and_pending_requests_are_not_replay
 }
 
 #[tokio::test]
+async fn lost_submit_reply_recovers_only_a_matching_receipt_after_restart() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("receipt.sqlite");
+    let db = db::open(&path, true)?;
+    db.execute("UPDATE agent_settings SET keyHash='fixture'", [])?;
+    db.execute("INSERT INTO agent_grants VALUES('p-demo','work',0)", [])?;
+    let auth = Access::get(&db, "fixture".into())?;
+    let (_stop, done) = tokio::sync::watch::channel(false);
+    let office = test_office(workspace().into(), path.clone(), db, true, done.clone());
+    let args = json!({"project":"p-demo","text":"원격 대조","mode":"analysis","requestId":uuid(),"confirm":true});
+    let accepted = dispatch(&office, &auth, "task.submit", &args).await?;
+    drop(office);
+
+    // Simulate the worker committing the command but losing its response before
+    // the native server can store the post ID and result in the outer ledger.
+    let db = db::open(&path, true)?;
+    db.execute(
+        "UPDATE agent_requests SET status=500,postId=NULL,result=NULL WHERE op='task.submit'",
+        [],
+    )?;
+    let office = test_office(workspace().into(), path, db, true, done);
+    let recovered = dispatch(&office, &auth, "task.submit", &args).await?;
+    assert_eq!(recovered["recovered"], true);
+    assert_eq!(recovered["postId"], accepted["postId"]);
+    assert_eq!(recovered["runId"], accepted["runId"]);
+    assert!(recovered.get("title").is_none());
+    let mut changed = args.clone();
+    changed["text"] = "다른 지시".into();
+    assert_eq!(
+        dispatch(&office, &auth, "task.submit", &changed)
+            .await
+            .unwrap_err()
+            .status,
+        409
+    );
+    // A definitive rejection must not become a success on retry, even when
+    // the command table contains a receipt under the same request key.
+    office
+        .sql(|db| {
+            db.execute(
+                "UPDATE agent_requests SET status=403 WHERE op='task.submit'",
+                [],
+            )?;
+            Ok(())
+        })
+        .await?;
+    assert_eq!(
+        dispatch(&office, &auth, "task.submit", &args)
+            .await
+            .unwrap_err()
+            .status,
+        403
+    );
+    // A lost reply without a receipt is still unknown. Keep the reservation.
+    office
+        .sql(|db| {
+            db.execute(
+                "UPDATE agent_requests SET status=504 WHERE op='task.submit'",
+                [],
+            )?;
+            assert_eq!(
+                db.execute(
+                    "DELETE FROM commands WHERE key IN (SELECT id FROM agent_requests)",
+                    []
+                )?,
+                1
+            );
+            Ok(())
+        })
+        .await?;
+    assert_eq!(
+        dispatch(&office, &auth, "task.submit", &args)
+            .await
+            .unwrap_err()
+            .status,
+        504
+    );
+    assert_eq!(
+        dispatch(&office, &auth, "task.list", &json!({})).await?["total"],
+        2
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn replay_keeps_expired_draft_reservation_but_removes_body() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("replay.sqlite");
@@ -438,7 +523,11 @@ async fn preview_matches_project_budget_and_scopes_domain() -> Result<()> {
     db.execute("INSERT INTO agent_grants VALUES('p-demo','work',0)", [])?;
     db.execute(
         "INSERT INTO ai_profiles(projectId,data) VALUES('p-demo',?)",
-        [json!({"project":{"turnBudget":5}}).to_string()],
+        [json!({"project":{"turnBudget":5,"dailyTeamCalls":20}}).to_string()],
+    )?;
+    db.execute(
+        "INSERT INTO project_team_usage(projectId,day,calls) VALUES('p-demo',date('now','+9 hours'),18)",
+        [],
     )?;
     let auth = Access::get(&db, hash)?;
     let (_stop, done) = tokio::sync::watch::channel(false);
@@ -446,6 +535,13 @@ async fn preview_matches_project_budget_and_scopes_domain() -> Result<()> {
     let mut preview = json!({"project":"p-demo","text":"작성할 일"});
     let data = dispatch(&office, &auth, "task.preview", &preview).await?;
     assert_eq!(data["callLimit"], 5);
+    assert_eq!(data["dailyBlocked"], true);
+    assert!(
+        data["dailyWarning"]
+            .as_str()
+            .is_some_and(|s| s.contains("QA"))
+    );
+    assert!(data.get("teamUsage").is_none());
     preview["domain"] = data["domainId"].clone();
     preview["dryRun"] = true.into();
     let plan = dispatch(&office, &auth, "task.draft", &preview).await?;

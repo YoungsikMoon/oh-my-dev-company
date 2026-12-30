@@ -2,7 +2,9 @@ import { useId, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
 import { ChevronDown, Files, X } from 'lucide-react';
 import type { Comment } from '../../../packages/contracts/index.ts';
-import { FileKind, FileReview, useDelivery } from './DeliveryReview';
+import { FileKind, FileReview, useDelivery, type DeliveryState } from './DeliveryReview';
+import { ReportBrief } from './ReportBriefPanel';
+import { Markdown } from './Markdown';
 import { isCurrent, matchesRound, type WorkScope } from './resultData';
 import type { ReviewFile } from './reviewDiff';
 import './chatChanges.css';
@@ -48,10 +50,25 @@ function Preview({ file, close }: { file: ReviewFile; close: () => void }) {
 }
 
 const limit = 3;
-export function ChatChanges(props: Props) {
-  const { run, report, post, showChanges } = props;
+export function ChatReport(props: Props) {
+  const { run, report, post } = props;
   // Use the same permission and commit checks as the review tab. The chat has no apply action.
-  const { review, parsed, notice } = useDelivery({ ...props, blocked: true, send: () => {} });
+  const delivery = useDelivery({ ...props, blocked: true, send: () => {} });
+  return (
+    <ReportBrief scope={props} delivery={delivery}>
+      <Markdown
+        text={report.body}
+        runId={run.id}
+        report={{ title: post.title, lead: report.leadName, run }}
+        collapsible={false}
+      />
+      <ChatChanges {...props} delivery={delivery} />
+    </ReportBrief>
+  );
+}
+function ChatChanges(props: Props & { delivery: DeliveryState }) {
+  const { run, report, post, showChanges } = props;
+  const { review, parsed, notice } = props.delivery;
   const [all, setAll] = useState(false);
   const [selected, setSelected] = useState<number>();
   const listId = useId();

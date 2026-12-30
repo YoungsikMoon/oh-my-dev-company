@@ -1,17 +1,21 @@
-# Source release checks
+# OMDC 공개 릴리스 점검
 
-[한국어 및 영문 릴리스 노트](preview-notes.md) · [외부 구성 요소 검토](dependency-review.md)
+[기여 안내](../CONTRIBUTING.md) · [인수 기준](04-delivery.md) · [의존성 검토와 ZIP 만들기](dependency-review.md) · [릴리스 노트](preview-notes.md) · [0.15.0 미공개 후보 점검](pre-release-0-15-0.md) · [이전 후보](pre-release-0-14-0.md)
 
-## 최초 공개 직전 점검표
+## 공개할 변경 확인
 
-- [ ] 공개용 저장소에서 `git rev-list --all --count`가 0이고 `git remote`가 비어 있는지 확인한다. 개발용 Git 이력과 기존 프로젝트의 실제 데이터는 연결하지 않는다.
-- [ ] 이 저장소의 작성자와 커미터가 모두 의도한 공개 이름과 [GitHub 비공개 이메일](https://docs.github.com/en/account-and-profile/concepts/email-addresses)을 사용하는지 확인한다. 전역 Git 설정은 유지한다.
-- [ ] `git diff --cached --stat`, `git diff --cached --check`와 `git status --short`로 첫 커밋의 파일을 확인한다. 최신 데모 이미지와 MIT 원문, 의존성 고지, SQL, 테스트, 잠금 파일, 워크플로를 포함한다.
-- [ ] `npm.cmd run public:check`로 공개 대상 경로, 개인 정보 패턴, 이미지 메타데이터와 로컬 이력을 점검한다. 이 검사는 무시되지 않은 신규 파일도 검사한다. 새 경로가 필요하면 `scripts/public-files.ts`의 대상 목록과 테스트도 검토한다.
-- [ ] `npm.cmd run qa -- scripts/scan-secrets.mjs`로 실제 Git 인덱스와 모든 로컬 참조를 검사한다. 최초 공개 전에는 커밋이 없으므로 인덱스만 검사한다. 검사 도구는 고정된 버전을 내려받아 체크섬을 검증한 뒤 로컬에서 실행한다.
-- [ ] [기여 안내](../CONTRIBUTING.md)에 따라 새 복사본에서 빌드, 데모, 새 프로젝트 등록, 모의 보고, 전체 Windows 테스트, 데스크톱 테스트와 정리를 확인한다. 의존성 감사와 고지는 [검토 안내](dependency-review.md)를 따른다.
-- [ ] 소스와 이미지의 공개 권한, 알려진 제약, 실제 태그 버전, 양쪽 언어의 노트와 날짜를 확인한다. GitHub Releases 본문에 붙여 넣을 때 상대 링크는 실제 공개된 해당 버전의 문서 링크로 바꾼다.
-- [ ] 공개 승인을 받은 후에만 변경 기록의 공개 상태와 날짜를 갱신하고 점검을 다시 실행한다. 최초 공개에는 소스만 포함한다.
+- [ ] 이전 공개 태그와 대상 브랜치, 저장소, 작성자와 커미터의 [공개 이메일 설정](https://docs.github.com/en/account-and-profile/concepts/email-addresses)을 확인한다. 개발용 브랜치와 공개용 브랜치를 구분한다면 공개 브랜치에 포함될 커밋과 파일을 각각 검토한다.
+- [ ] `git status --short`, `git diff --cached --stat`, `git diff --cached --check`로 검토한 파일만 스테이징했는지 확인한다. 데이터베이스·인증 정보·작업본·로컬 도구는 제외한다. 잠금 파일, SQL, 테스트, 빌드 스크립트, 라이선스와 고지는 유지한다.
+- [ ] 공개 화면은 가상 프로젝트로 촬영한다. 사용자 이름, 경로, 업무 내용이나 인증 정보가 보이지 않는지 직접 확인한다. 캡처는 `docs/images/`에 저장하고 README나 해당 가이드에서 상대 링크로 연결한다.
+- [ ] 공개할 소스에서 `npm.cmd run public:check`로 파일 경로, 개인 정보 패턴, 이미지 참조·메타데이터와 로컬 이력을 검사한다. 무시되지 않은 신규 파일도 대상이다. [검사 코드](../scripts/public-files.ts)에서 거부한 파일은 필요성과 공개 범위를 먼저 검토한다.
+- [ ] `npm.cmd run qa -- scripts/scan-secrets.mjs`로 Git 인덱스와 모든 로컬 참조를 검사한다. 별도 공개용 작업 트리를 검사할 때는 마지막 인수로 해당 저장소의 절대 경로를 지정한다. 공유된 Git 이력에 속한 다른 브랜치도 검사할 수 있다.
+- [ ] [보안 안내](../SECURITY.md)의 신고 경로와 저장소의 비밀정보 검사, 푸시 보호, Dependabot 알림 및 Actions 권한을 확인한다.
+
+## 공개 소스에서 재현하기
+
+- 저장소의 전체 이력을 받은 뒤 `npm.cmd run qa -- scripts/upgrade-verify.mjs --public --native`로 이전 공개판 7종에서 생성한 가상 업무의 백업, 복원과 재시작을 확인합니다. Rust 도구와 잠금 파일의 의존성이 미리 준비되어야 합니다.
+- 출시 후보의 두 모듈만 필요하면 `npm.cmd run qa -- scripts/field-connection.mjs`를 실행합니다. 뒤에 `--stop-after-qa`를 붙이면 첫 검토 후 강제로 호출을 중단했을 때 반려 근거가 보존되는지 검사합니다. 두 검사는 고정 응답을 사용합니다.
+- `npm.cmd run qa -- scripts/list-benchmark.mjs current --scale`은 현재 버전의 12,000건 조회를 측정합니다. 과거 성능 비교용 `--paired`, `scenario-benchmark.mjs`와 `--public`을 생략한 버전 이관은 개발 브랜치의 미공개 이력이 있어야 합니다. 공개 저장소만으로는 [로컬 측정](verification-0-15-0.md)의 과거 비교군을 재생할 수 없습니다.
 
 ## 버전과 한국어 변경 이력 관리
 
@@ -20,14 +24,6 @@
 3. `npm.cmd run version:sync`를 실행한다. 첫 항목의 버전이 npm, Rust, Tauri, 잠금 파일, 앱과 AI 클라이언트에 반영된다. 이 명령은 태그를 만들거나 업로드하지 않는다. `npm.cmd run version:check`로 확인한다. 웹 빌드에도 이 검사가 포함된다.
 4. 의존성, Rust 도구 모음 또는 빌드 대상이 바뀌었다면 해당 환경에서 `npm.cmd run notices`로 고지문을 다시 만들고 `npm.cmd run notices:check`로 확인한다. 웹과 네이티브 앱을 다시 빌드하고 **전역 설정 → 앱 정보**에서 현재 버전, 한국어 변경 이력, 오픈소스 고지를 확인한다.
 
-## Local review
-
-- Confirm the version in the npm and Cargo manifests and locks, the Tauri configuration, the client version and the [changelog](../CHANGELOG.md). Keep the changelog marked unreleased until publication.
-- Inspect the exact Git tree, author and committer email addresses, and **all history** that would be shared. Run a local secret scanner with redacted output. Check screenshots visually. Only use the simulated demo for images.
-- Exclude the sibling data directory, credentials, review copies, local toolchains, build outputs and test fixtures with real data. Never archive a development workspace for release.
-- Confirm rights to distribute the source and assets under the [license](../LICENSE). Review [third-party notices](../THIRD_PARTY_NOTICES.md). Binary distribution requires its own review of the components actually shipped.
-- In a fresh Windows x64 checkout with its own parent, follow the [demo instructions](../README.md#try-the-demo) and [test instructions](../CONTRIBUTING.md). Verify that stopping the demo removes its temporary workspace. Record any skipped tests.
-
 ## Codex compatibility
 
 1. Verify the installed Windows x64 Store package, executable path, publisher signature, CLI version and SHA-256. Use an empty temporary home for compatibility work. Never copy authentication files into a test.
@@ -35,12 +31,15 @@
 3. With the application's restricted startup flags, check initialization and configuration in an empty home. Expect the client to stop at the missing login. Check the mock protocol tests, including rejected capabilities and missing isolation evidence. Treat authenticated live service testing as a separate decision requiring an account and usage budget.
 4. Update the [reviewed build list](../apps/server/codexBuilds.ts) with the digest and exact CLI version together. Confirm unknown builds still fail closed. After building the native helper, run `npm.cmd run doctor` and `npm.cmd run qa -- --test tests/codex.test.ts tests/codex-diagnostics.test.ts`.
 
-## When a GitHub repository exists
+## 검증과 배포
 
-- [ ] 대상 계정과 저장소 이름, 공개 범위, 기본 브랜치를 확인한다. 공개 전 검토가 끝난 커밋만 전송한다.
-- [ ] [비공개 취약점 신고](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)를 활성화하고 신고 경로와 알림 수신을 확인한다.
-- [ ] [비밀정보 검사](https://docs.github.com/en/code-security/secret-scanning/introduction/about-secret-scanning)와 푸시 보호, Dependabot 알림 및 보안 업데이트를 켠다. 새 알림을 확인한다.
-- [ ] Actions 기본 권한을 읽기로 제한한다. Windows CI의 `audit`, `verify`를 실제 실행하고 성공한 검사만 기본 브랜치의 필수 검사로 지정한다.
-- [ ] 태그를 만들기 전에 해당 버전의 소스 파일과 릴리스 노트를 다시 대조한다. 설치 프로그램과 실행 파일은 배포 구성 요소 검토를 마친 경우에만 별도 배포한다.
+1. [기여 안내](../CONTRIBUTING.md)에 따라 의존성 설치, 서식·타입·Rust 검사와 Windows 전체 테스트를 실행한다. [의존성 검토](dependency-review.md)에 따라 두 npm 의존성 목록과 두 Cargo 잠금 파일을 검사한다. 선택 실행을 생략한 경우 범위를 기록한다.
+2. 공개가 승인되면 버전과 날짜, 변경 이력의 공개 표시, 한·영 README와 릴리스 노트의 태그 링크를 맞춘다. `npm.cmd run portable:build`와 `npm.cmd run portable:package`로 공개용 ZIP과 SHA-256 파일을 새로 만든다. 로컬 전용 빌드와 구분하고 이전 패키지를 덮어쓰지 않는다.
+3. Windows x64에서 방금 직접 만든 ZIP에 한해 `npm.cmd run qa -- scripts/portable-smoke.mjs`를 실행한다. 체크섬은 출처를 보증하지 않는다. 검사기는 빌드와 대조한 뒤 빈 임시 폴더에 풀고 `omdc.exe --demo`로 새 프로필 두 개에서 창 응답, 버전과 예시 업무 표시, 변경 이력, 오픈소스 검색과 정상 종료를 확인한다. 같은 명령에 `--check-isolation`을 붙이면 포함된 런타임으로 빈 사용자 경로와 잘못된 상위 설정을 검사한다. 계정에 로그인하지 않으며 이 검사만으로 인증 성공을 확정할 수 없다. 화면 접근성 자동화가 불가능하면 미검증으로 남긴다. 예시 업무의 보고 화면과 고지문 본문은 `npm.cmd run qa -- scripts/workspace-ui-verify.mjs`로 별도 확인한다. `npm.cmd run qa -- scripts/first-run-verify.mjs`로 빈 데모에서 연습 지시의 초안 생성과 취소, 포커스 복귀와 기록이 남지 않는지 확인한다. 기존 버전에서 이관할 때에는 합성 업무로 보고·댓글·실행 이력과 재시작을 점검한다. 실제 대표실 데이터와 키를 사용하지 않는다.
+4. 공개할 커밋을 확정하고 배포용 소스와 검증한 파일이 같은지 확인한다. 별도 작업 트리라면 각 트리가 깨끗한 상태에서 `git rev-parse 'HEAD^{tree}'` 결과를 비교한다. 게시 승인을 받은 커밋만 대상 브랜치에 반영한다.
+5. [Windows CI](../.github/workflows/windows.yml)에서 해당 SHA의 `audit`과 `verify`가 모두 성공했는지 확인한다. 릴리스 초안의 대상 커밋, 태그, 한·영 안내, ZIP과 체크섬을 대조한다. 실행 파일의 서명 여부와 업데이트 전 백업 방법을 명시한다.
+6. 게시 후 태그가 검증한 커밋을 가리키는지 확인한다. 공개 ZIP과 체크섬을 다시 내려받아 로컬 SHA-256과 대조한다. 정식판은 앱의 최신 버전 확인 대상인지도 점검한다.
 
-See [Security](../SECURITY.md) for the private reporting channel and [Windows CI](../.github/workflows/windows.yml) for required checks. Confirm the owner, visibility, release date and limits before tagging a source preview.
+## Release checklist for maintainers
+
+Review the exact commits and staged files, run the [Windows checks](../CONTRIBUTING.md) and verify the packaged demo in isolation. After approval, check both CI jobs on the intended commit. Match the draft tag, release notes, ZIP and checksum before publishing. Download the published assets and compare their hashes with the verified build.

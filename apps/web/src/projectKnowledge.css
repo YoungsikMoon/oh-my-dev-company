@@ -132,12 +132,18 @@
 .know-files {
   margin-top: 20px;
 }
+.know-environment,
 .know-more {
   margin-top: 10px;
 }
+.know-environment > summary,
 .know-more > summary {
   color: var(--ink);
   font-weight: 600;
+}
+.know-environment p {
+  overflow-wrap: anywhere;
+  margin: 6px 0 6px 16px;
 }
 .know-file {
   border-bottom: 1px solid var(--line);
@@ -205,4 +211,75 @@
   .know summary {
     padding-block: 10px;
   }
+}
+
+.know-suggestions {
+  margin-top: 18px;
+  background: var(--soft);
+  padding: 12px 16px;
+  border-radius: 8px;
+}
+.know-suggestions h2 {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--ink);
+  margin: 0;
+}
+.know-suggestions h2 svg {
+  color: var(--accent);
+}
+.know-suggestions article {
+  padding-top: 6px;
+}
+.know-suggestions article + article {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+}
+.know-suggestions p,
+.know-comparison p {
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+.know-suggestions .know-controls {
+  margin-left: auto;
+}
+.know-evidence,
+.know-comparison,
+.know-changes {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.know-evidence,
+.know-preview {
+  color: var(--muted);
+  font-size: 13px;
+}
+.know-evidence summary {
+  cursor: pointer;
+}
+.know-evidence ul {
+  padding-left: 18px;
+  margin: 0;
+}
+.know-comparison > div {
+  border-left: 2px solid var(--line);
+  padding-left: 12px;
+}
+.know-changes {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.know-preview {
+  overflow: hidden;
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mg-fields .know-stale {
+  color: var(--warning);
 }

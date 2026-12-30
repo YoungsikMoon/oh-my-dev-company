@@ -197,7 +197,22 @@ export function inspectFolder(raw: string): FolderInfo {
     const guides = ['AGENTS.override.md', 'AGENTS.md'].filter((file) =>
       entry(join(path, file))?.isFile(),
     );
-    return { path, ...git, guides, skills: discoverSkills(path) };
+    // Only fixed marker names at registration. Deeper analysis requires an explicit scope.
+    const markers = [
+      'package.json',
+      'tsconfig.json',
+      'pnpm-workspace.yaml',
+      'pyproject.toml',
+      'requirements.txt',
+      'Cargo.toml',
+    ].filter((file) => entry(join(path, file))?.isFile());
+    return {
+      path,
+      ...git,
+      guides,
+      skills: discoverSkills(path),
+      ...(markers.length && { markers }),
+    };
   } catch (error) {
     if (error instanceof Error && 'statusCode' in error && error.statusCode === 422) throw error;
     reject(invalid);

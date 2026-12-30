@@ -267,7 +267,7 @@ export function goalGuidance(count: number) {
   return (
     '대표의 완료 기준 ' +
     count +
-    '개를 순서대로 각각 checks에 평가하세요. 직접 입증한 기준만 verified(citation은 해당 citations의 1부터 시작하는 번호), 미달은 missing, 근거 부족·외부 확인 필요는 unknown(둘 다 citation=0). 소스로 외부 실행을 입증하지 마세요. reason은 근거·부족한 점 140자 이내입니다. missing은 needs_changes로 반려하고 summary에 보완점을 쓰세요. next는 최우선 조치 하나(240자 이내), 모두 확인하면 빈 문자열입니다.\n'
+    '개 순서대로 각각 checks에 평가. 직접 입증만 verified(citation은 citations 번호, 1부터). 미달 missing, 근거 부족·외부 확인 필요 unknown(둘 다 citation=0). 소스로 외부 실행 입증 금지. reason 근거·부족한 점 140자 이내. missing은 needs_changes, summary에 보완점. next 최우선 조치 하나 240자 이내, 모두 확인 시 "".\n'
   );
 }
 

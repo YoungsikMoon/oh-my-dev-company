@@ -70,6 +70,15 @@
   font-weight: 600;
   color: var(--muted);
 }
+.flow-history {
+  display: inline-block;
+  padding: 2px 7px;
+  margin-right: 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  color: var(--accent);
+  background: var(--tint);
+}
 .flow-heading h1 {
   margin: 1px 0 0;
   font-size: 17px;

@@ -1,70 +1,26 @@
-import { useEffect, useId, useLayoutEffect, useState } from 'react';
+import type { ReviewData } from './FollowReview';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useState } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle, Menu, MenuItem } from '@mui/material';
+import { ArrowUp, Ellipsis, MessageCircle, Sparkles, Square, X, LoaderCircle } from 'lucide-react';
 import {
-  ArrowUp,
-  Check,
-  Ellipsis,
-  MessageCircle,
-  Sparkles,
-  Square,
-  X,
-  LoaderCircle,
-} from 'lucide-react';
-import {
-  workflows,
   type Workflow,
   type PostDetail,
   type Mode,
   type Project,
   type Comment,
 } from '../../../packages/contracts/index.ts';
-import { defaultMode, type Execution, type FileExclusions } from './execution';
-import { useAiChoice } from './AiChoice';
+import { type Execution, type FileExclusions } from './execution';
 import { canFollow, isClosed, revisionPrefix, sendWithEnter } from './chatTimeline';
-import { followDecision } from './followDecision';
-import { goalFollow } from './goalView';
-import { GoalConsent, useGoalConsent } from './GoalFields';
+
 import type { useDirector } from './useDirector';
 import { useChatImages } from './ChatImages';
 import { localSaveChoice, sameConversation, type ConversationSnapshot } from './chatIntent';
 import type { DirectorResponse, DirectorRequest } from '../../../packages/contracts/director';
 import { FollowPrompt } from './FollowPrompt';
 import { reportFiles } from './chatFileLinks';
+import { DraftNotice, useOwnerDraft } from './DraftRecovery';
 
-const modes = { analysis: '분석·설계', development: '개발·검증' };
-export function WorkflowSelect({
-  value,
-  change,
-}: {
-  value: Workflow;
-  change: (workflow: Workflow) => void;
-}) {
-  return (
-    <label>
-      업무 유형
-      <select value={value} onChange={(e) => change(e.target.value as Workflow)}>
-        {Object.entries(workflows).map(([id, label]) => (
-          <option key={id} value={id}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-export function ModeSelect({ value, onChange }: { value: Mode; onChange: (next: Mode) => void }) {
-  return (
-    <fieldset className="mode">
-      <legend>실행 범위</legend>
-      {(['analysis', 'development'] as const).map((m) => (
-        <button type="button" key={m} aria-pressed={value === m} onClick={() => onChange(m)}>
-          {value === m && <Check size={15} />}
-          {modes[m]}
-        </button>
-      ))}
-    </fieldset>
-  );
-}
+const Review = lazy(() => import('./FollowReview'));
 
 export type Composer = {
   seed?: string;
@@ -75,7 +31,7 @@ export type Composer = {
   mode: Mode;
 };
 type Intent = 'follow' | 'revise';
-const labels = { follow: '추가 지시', revise: '보완 요청' };
+
 export type Draft = {
   outgoingKey?: string;
   images?: string[];
@@ -102,7 +58,7 @@ export type ChatComposerProps = {
   setStop: (id: string) => void;
   onChoose: (next?: Composer) => void;
   updateDraft: (change: Partial<Draft>) => void;
-  send: (path: string, body: Record<string, unknown>) => void;
+  send: (path: string, body: Record<string, unknown>, key?: string) => void;
   showChanges: (id: string) => void;
   openSettings: () => void;
 };
@@ -132,6 +88,24 @@ export function ChatComposer({
   const report = post.comments.find((c) => c.runId === post.runId && c.kind === 'report');
   const reply = target?.type === 'reply' && !draft.intent;
   const fixed = target?.type === 'follow' ? target : undefined;
+  const received =
+    !!draft.outgoingKey && post.directorMessages?.some((m) => m.requestKey === draft.outgoingKey);
+  const recovery = useOwnerDraft(
+    post.projectId,
+    received ||
+      fixed ||
+      draft.intent ||
+      target?.seed ||
+      execution === 'unsupported' ||
+      project?.archived
+      ? undefined
+      : { kind: 'comment', postId: post.id, ...(reply && { parentId: target.target.id }) },
+    draft.text,
+    (text) => updateDraft({ text, outgoingKey: undefined, directorSent: undefined }),
+  );
+  const pendingReplies = (recovery.status.replyIds ?? []).flatMap(
+    (id) => post.comments.find((c) => c.id === id) ?? [],
+  );
   const latest = report && canFollow(post, report, post.version) ? report : undefined;
   const running = !isClosed(post.status);
   const privateReply = reply && target.target.localOnly === true;
@@ -140,11 +114,7 @@ export function ChatComposer({
   // Clear a submitted text (including a reply) only once its exact receipt is
   // visible. A settings or network failure must not consume an unrelated draft.
   useEffect(() => {
-    if (
-      !draft.outgoingKey ||
-      !post.directorMessages?.some((m) => m.requestKey === draft.outgoingKey)
-    )
-      return;
+    if (!received) return;
     updateDraft({
       text: '',
       images: undefined,
@@ -155,7 +125,7 @@ export function ChatComposer({
       snapshot: undefined,
     });
     if (reply) choose();
-  }, [draft.outgoingKey, post.directorMessages]);
+  }, [draft.outgoingKey, received]);
   const attachments = useChatImages(
     draft.images,
     (images) => {
@@ -167,11 +137,11 @@ export function ChatComposer({
       });
     },
     editor,
-    sending || !!director.pending || blocked || director.chat.uncertain,
+    sending || !!director.pending || blocked || director.chat.uncertain || recovery.preparing,
   );
   const hasImages = !!draft.images?.length;
   const message = draft.text.trim() || (hasImages ? '이미지 ' + draft.images!.length + '장' : '');
-  const busy = sending || !!director.pending || attachments.reading;
+  const busy = sending || !!director.pending || attachments.reading || recovery.preparing;
   const intent = reply
     ? undefined
     : (draft.intent ?? (fixed ? (fixed.intent ?? 'follow') : undefined));
@@ -200,7 +170,7 @@ export function ChatComposer({
                   : work && !latest
                     ? '현재 업무가 끝나면 새 작업을 시작할 수 있습니다.'
                     : '';
-  const disabled = !visible || !!reason || !(work ? draft.text.trim() : message);
+  const disabled = !visible || !!reason || recovery.locked || !(work ? draft.text.trim() : message);
   const [proposal, offer] = useState<{ result: DirectorResponse; request: DirectorRequest }>();
   const [settings, configure] = useState(false);
   const [review, check] = useState<ReviewData>();
@@ -227,10 +197,25 @@ export function ChatComposer({
     if (disabled || draft.text.length > 2000) return;
     setMore(null);
     check(undefined);
-    send(path + '/comments', { body: message, ...(reply && { parentId: target.target.id }) });
+    void recovery.send((key) =>
+      send(
+        path + '/comments',
+        { body: message, ...(reply && { parentId: target.target.id }) },
+        key,
+      ),
+    );
   }
   function askDraft() {
-    if (busy || !director.ready || !visible || blocked || !online || imageConsentNeeded) return;
+    if (
+      busy ||
+      recovery.locked ||
+      !director.ready ||
+      !visible ||
+      blocked ||
+      !online ||
+      imageConsentNeeded
+    )
+      return;
     attachments.reset();
     director.draft(message, draft.images, (result, request) => {
       updateDraft({ directorSent: true });
@@ -250,16 +235,21 @@ export function ChatComposer({
         lastCommentId: latestComment,
       });
     else if (!work && ai) {
-      const key = director.sendChat({
-        type: 'message',
-        text: message,
-        parentId: reply ? target.target.id : undefined,
-        images: draft.images,
+      void recovery.send((requestKey) => {
+        const key = director.sendChat(
+          {
+            type: 'message',
+            text: message,
+            parentId: reply ? target.target.id : undefined,
+            images: draft.images,
+          },
+          requestKey,
+        );
+        if (key) {
+          attachments.reset();
+          updateDraft({ outgoingKey: key });
+        }
       });
-      if (key) {
-        attachments.reset();
-        updateDraft({ outgoingKey: key });
-      }
     } else if (!work && !director.loading) {
       if (execution === 'codex' && !privateReply) configure(true);
       else comment();
@@ -310,6 +300,29 @@ export function ChatComposer({
   }, [draft.text, target, editor]);
   return (
     <div className="om-compose">
+      <DraftNotice draft={recovery} disabled={busy || director.chat.uncertain} />
+      {!!pendingReplies.length && !target && !work && (
+        <div className="owner-draft">
+          <details>
+            <summary>작성 중인 답글 {pendingReplies.length}개</summary>
+            <nav aria-label="작성 중인 답글">
+              {pendingReplies.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="link"
+                  disabled={busy}
+                  onClick={() =>
+                    choose({ type: 'reply', target: c, version: post.version, mode: c.mode })
+                  }
+                >
+                  {c.round}차 · {c.body.slice(0, 48)}
+                </button>
+              ))}
+            </nav>
+          </details>
+        </div>
+      )}
       <div className="om-write" {...attachments.events} data-dragging={attachments.dragging}>
         {target && (
           <div className="om-target">
@@ -354,6 +367,7 @@ export function ChatComposer({
             }
             onChange={(e) => {
               director.dismiss();
+              recovery.edit(e.target.value);
               updateDraft({
                 text: e.target.value,
                 outgoingKey: undefined,
@@ -365,6 +379,7 @@ export function ChatComposer({
                 }),
               });
             }}
+            onBlur={recovery.flush}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && e.repeat) {
                 e.preventDefault();
@@ -415,7 +430,14 @@ export function ChatComposer({
               className="om-prompt"
               aria-haspopup="dialog"
               title="입력한 글과 업무 맥락을 OpenAI에 보내 후속 작업 초안 생성"
-              disabled={busy || blocked || !director.ready || !online || imageConsentNeeded}
+              disabled={
+                busy ||
+                recovery.locked ||
+                blocked ||
+                !director.ready ||
+                !online ||
+                imageConsentNeeded
+              }
               onClick={askDraft}
             >
               <Sparkles size={14} />
@@ -601,264 +623,42 @@ export function ChatComposer({
         />
       )}
       {review && (
-        <Review
-          {...{
-            post,
-            project,
-            execution,
-            draft,
-            updateDraft,
-            showChanges,
-            review,
-            localSave,
-            comment,
-            openSettings,
-          }}
-          disabled={
-            disabled || review.original !== draft.text || review.lastCommentId !== latestComment
+        <Suspense
+          fallback={
+            <Dialog
+              open
+              transitionDuration={0}
+              aria-label="작업 검토"
+              onClose={() => check(undefined)}
+            >
+              <DialogContent role="status">검토 화면을 준비하고 있습니다.</DialogContent>
+            </Dialog>
           }
-          close={() => check(undefined)}
-          start={(request) => {
-            check(undefined);
-            send(path + '/follow-ups', request);
-          }}
-        />
+        >
+          <Review
+            {...{
+              post,
+              project,
+              execution,
+              draft,
+              updateDraft,
+              showChanges,
+              review,
+              localSave,
+              comment,
+              openSettings,
+            }}
+            disabled={
+              disabled || review.original !== draft.text || review.lastCommentId !== latestComment
+            }
+            close={() => check(undefined)}
+            start={(request) => {
+              check(undefined);
+              send(path + '/follow-ups', request);
+            }}
+          />
+        </Suspense>
       )}
     </div>
-  );
-}
-
-type ReviewData = {
-  report: Comment;
-  version: number;
-  original: string;
-  text: string;
-  intent: Intent;
-  lastCommentId: string | null;
-};
-type ReviewProps = Pick<
-  ChatComposerProps,
-  'post' | 'project' | 'execution' | 'draft' | 'updateDraft' | 'showChanges' | 'openSettings'
-> & {
-  review: ReviewData;
-  localSave: ReturnType<typeof localSaveChoice>;
-  disabled: boolean;
-  close: () => void;
-  comment: () => void;
-  start: (request: Record<string, unknown>) => void;
-};
-
-function Review({
-  post,
-  project,
-  execution,
-  draft,
-  updateDraft,
-  showChanges,
-  review,
-  localSave,
-  disabled,
-  close,
-  comment,
-  start,
-  openSettings,
-}: ReviewProps) {
-  const id = useId();
-  const [confirmation, setConfirmation] = useState<string | null>();
-  const [text, setText] = useState(review.text);
-  const prefix = review.intent === 'revise' ? revisionPrefix : '';
-  const instruction = prefix + text;
-  const choice = useAiChoice(
-    execution,
-    project,
-    draft.mode,
-    post.title,
-    instruction,
-    {
-      omitted: draft.omitted,
-      change: (omitted) => updateDraft({ omitted }),
-    },
-    post.boardId,
-  );
-  const workflow = draft.workflow ?? review.report.workflow ?? post.workflow;
-  const goal = post.goal;
-  const {
-    remaining,
-    blocked: goalBlocked,
-    checksGoal,
-    allowAuto,
-  } = goalFollow(goal, post.round, instruction, !!choice.live?.auto);
-  const base = {
-    ...(choice.live && { live: choice.live }),
-    reportId: review.report.id,
-    expectedVersion: review.version,
-    ...(review.lastCommentId && { expectedLastCommentId: review.lastCommentId }),
-    expectedRound: review.report.round,
-    instruction,
-    mode: draft.mode,
-    workflow,
-  };
-  const consent = useGoalConsent(
-    allowAuto && goal ? JSON.stringify([base, goal.id, remaining]) : undefined,
-  );
-  const request = consent.checked && goal ? { ...base, goalConsent: goal.id } : base;
-  const decision = followDecision(post, request, project?.version, confirmation);
-  const stale = disabled || decision === 'stale' || project?.id !== post.projectId;
-  const valid =
-    !stale && !goalBlocked && !choice.invalid && !!text.trim() && instruction.length <= 3000;
-  const confirming = confirmation !== undefined;
-  useLayoutEffect(() => {
-    if (confirmation && !valid) setConfirmation(null);
-  }, [confirmation, valid]);
-  function proceed() {
-    if (!valid) return;
-    if (typeof decision === 'object') setConfirmation(decision.confirm);
-    else if (decision === 'send') start(request);
-  }
-  return (
-    <Dialog
-      open
-      fullWidth
-      maxWidth="sm"
-      onClose={close}
-      aria-labelledby={id}
-      className="om-follow-dialog"
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && e.repeat) e.preventDefault();
-      }}
-    >
-      <DialogTitle id={id}>
-        {stale
-          ? '전송 조건이 바뀌었습니다'
-          : confirming
-            ? '원본에 반영할 변경이 남아 있습니다'
-            : labels[review.intent] + ' 확인'}
-      </DialogTitle>
-      <DialogContent className="om-follow-summary">
-        {goal && !stale && (
-          <p role={goalBlocked ? 'alert' : 'status'}>
-            {goalBlocked
-              ? '목표가 일시정지 상태이거나 한도에 도달했습니다. 업무 상단에서 목표를 확인하세요.'
-              : '목표 한도에서 1회를 사용합니다. 이후 ' +
-                (remaining - 1) +
-                '회 남음 · ' +
-                (checksGoal && choice.live ? '기준별 QA 점검 포함' : '별도 목표 점검 없음') +
-                (consent.checked ? ' · 자동 보완 최대 ' + (remaining - 1) + '회' : '')}
-          </p>
-        )}
-        {stale ? (
-          <p role="alert">
-            새 작업을 시작하지 않았습니다. 업무 상태와 작성 내용을 다시 확인해 주세요.
-          </p>
-        ) : confirming ? (
-          <>
-            <strong>
-              {post.title} · {post.round + 1}차 {labels[review.intent]}
-            </strong>
-            <p>
-              다음 회차를 시작하면 {post.round}차 변경을 더 이상 승인할 수 없습니다. 이어서
-              사용하려면 먼저 검토하고 원본에 반영하세요.
-            </p>
-            <p>취소하거나 이전 변경을 검토해도 작성한 내용은 남습니다.</p>
-          </>
-        ) : (
-          <>
-            <strong>
-              {post.title} · {post.round + 1}차
-            </strong>
-            {draft.directorSent && review.original.length <= 2000 && <p>{localSave.hint}</p>}
-            {!!draft.images?.length && (
-              <p>
-                첨부 이미지 {draft.images.length}장은 대화에 보관합니다. 다음 작업에는 이미지 없이
-                아래 지시를 전달합니다.
-              </p>
-            )}
-            <textarea
-              aria-label="실행할 지시"
-              rows={5}
-              maxLength={3000 - prefix.length}
-              className="om-prompt-text"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-            <div className="om-options">
-              <div className="form-pair">
-                <WorkflowSelect
-                  value={workflow}
-                  change={(workflow) => updateDraft({ workflow, mode: defaultMode(workflow) })}
-                />
-                <ModeSelect value={draft.mode} onChange={(mode) => updateDraft({ mode })} />
-              </div>
-              {choice.control}
-              {allowAuto && choice.live && (
-                <GoalConsent {...consent} repairs={remaining - 1} turns={choice.live.turns} />
-              )}
-              {execution === 'codex' && choice.invalid && (
-                <button
-                  className="link"
-                  type="button"
-                  onClick={() => {
-                    updateDraft({
-                      text,
-                      intent: review.intent,
-                      previous: draft.previous ?? draft.text,
-                      snapshot: {
-                        runId: review.report.runId,
-                        expectedVersion: review.version,
-                        lastCommentId: review.lastCommentId,
-                      },
-                    });
-                    close();
-                    openSettings();
-                  }}
-                >
-                  지시를 입력창에 남기고 AI 작업 환경 열기
-                </button>
-              )}
-            </div>
-          </>
-        )}
-      </DialogContent>
-      <DialogActions className="om-follow-actions">
-        <button type="button" className="plain" autoFocus onClick={close}>
-          {stale ? '닫기' : '취소'}
-        </button>
-        {!stale &&
-          (confirming ? (
-            <button
-              type="button"
-              className="primary"
-              onClick={() => {
-                close();
-                showChanges(post.runId);
-              }}
-            >
-              이전 변경 검토
-            </button>
-          ) : (
-            review.original.length <= 2000 && (
-              <button type="button" className="plain" title={localSave.hint} onClick={comment}>
-                {localSave.label}
-              </button>
-            )
-          ))}
-        {!stale && (
-          <button
-            type="button"
-            className={confirming ? 'outline' : 'primary'}
-            disabled={!valid}
-            onClick={proceed}
-          >
-            {confirming
-              ? '반영하지 않고 다음 회차 시작'
-              : typeof decision === 'object'
-                ? '미반영 변경 확인'
-                : consent.checked
-                  ? '자동 보완 포함해 시작'
-                  : choice.action}
-          </button>
-        )}
-      </DialogActions>
-    </Dialog>
   );
 }

@@ -128,10 +128,33 @@ pub(super) fn resume(db: &mut Connection, id: &str, b: &Value) -> Result<()> {
     tx.commit()?;
     Ok(())
 }
+// A delivery advances its own revision. Every other part of the approved
+// context, including the project policy and report, still has to match.
+fn check_approval(db: &Connection, approved: &Value) -> Result<()> {
+    let mut current = context(db, string(approved, "run")?)?;
+    current["revision"] = approved["revision"].clone();
+    if current != *approved {
+        return Err(bad(
+            "승인 후 프로젝트 설정이나 업무가 변경되었습니다. 최신 보고를 다시 검토하세요.",
+        ));
+    }
+    Ok(())
+}
+
+async fn recheck(o: &Arc<Office>, approved: &Value) -> Result<()> {
+    let approved = approved.clone();
+    o.sql(move |db| check_approval(db, &approved)).await
+}
+
 fn persist(db: &mut Connection, d: &Value, state: &str) -> Result<()> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let rev = d["revision"].as_u64().ok_or_else(Error::internal)?;
     let id = string(&d["scope"]["context"], "run")?;
+    if state == "pushing" {
+        // Final check and reservation share the same lock. No remote call
+        // is made under it or after a failed compare-and-set.
+        check_approval(&tx, &d["scope"]["context"])?;
+    }
     if tx.execute(
         "UPDATE github_runs SET revision=?,state=?,data=? WHERE runId=? AND revision=?",
         params![rev, state, d.to_string(), id, rev - 1],
@@ -198,22 +221,8 @@ fn finish(d: &mut Value, status: &str, message: &str) {
         &summary,
     );
 }
-async fn verify(o: &Arc<Office>, s: &Value, i: usize) -> Result<()> {
+async fn verify(o: &Arc<Office>, s: &Value, i: usize, approval: &str) -> Result<()> {
     let x = &s["context"];
-    let run = string(x, "run")?.to_owned();
-    let current = o.sql(move |db| context(db, &run)).await?;
-    for key in [
-        "projectId",
-        "project",
-        "config",
-        "postId",
-        "route",
-        "ciRoute",
-    ] {
-        if x[key] != current[key] {
-            return Err(bad("프로젝트 또는 연결 설정이 변경되었습니다."));
-        }
-    }
     let path = string(&x["project"], "path")?;
     for previous in 0..i {
         if transport::tip(&s["targets"][previous]).await? != s["delivery"]["commit"] {
@@ -251,8 +260,15 @@ async fn verify(o: &Arc<Office>, s: &Value, i: usize) -> Result<()> {
         if i != 0 || s["delivery"]["applied"] != false {
             return Err(bad("원본 승인을 확인하세요."));
         }
-        let body = json!({"base":approved["base"],"commit":approved["commit"],"tree":approved["tree"],"reportId":approved["reportId"]});
-        bridge::request(o, "apply", string(x, "run")?, &crate::uuid(), &body).await?;
+        recheck(o, x).await?;
+        bridge::request(
+            o,
+            "github-apply",
+            string(x, "run")?,
+            &format!("github-apply-{approval}"),
+            &json!({}),
+        )
+        .await?;
         let mut after = transport::snapshot(path, &x["config"]["targets"][i]).await?;
         after["already"] = (after["head"] == approved["commit"]).into();
         if &after != t {
@@ -281,6 +297,28 @@ fn remote_state(t: &Value, sha: &str, head: &str) -> &'static str {
         "changed"
     }
 }
+// Persist a failed approval check before leaving the worker. A concurrent
+// winner also moves the revision, so the second save cannot overwrite it.
+async fn reserve_push(o: &Arc<Office>, d: &mut Value, target: &str, detail: &str) -> Result<bool> {
+    let mut sending = d.clone();
+    let i = d["index"].as_u64().ok_or_else(Error::internal)? as usize;
+    sending["results"][i]["status"] = "running".into();
+    sending["results"][i]["detail"] = detail.into();
+    stage(&mut sending, "push", "running", target, detail);
+    match save_step(o, &mut sending, "pushing", 150).await {
+        Ok(()) => {
+            *d = sending;
+            Ok(true)
+        }
+        Err(e) if e.status == 409 => {
+            finish(d, "failed", &e.message);
+            save_step(o, d, "failed", 0).await?;
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
     let i = d["index"].as_u64().ok_or_else(Error::internal)? as usize;
     let scope = d["scope"].clone();
@@ -290,6 +328,12 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
     let target = format!("{repo} · {}", string(t, "branch")?);
     let mut attempts = d["attempts"].as_u64().unwrap_or(0) + 1;
     if state == "applying" {
+        // A restart or a refused reservation must stop here, before contacting
+        // the remote again. A recovered push still follows observation only.
+        if let Err(e) = recheck(o, &scope["context"]).await {
+            finish(&mut d, "failed", &e.message);
+            return save_step(o, &mut d, "failed", 0).await;
+        }
         if t["already"] != true {
             match ci::watermark(t, sha).await {
                 Ok(id) => d["priorRunId"] = id.into(),
@@ -301,21 +345,20 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
         } else {
             d["priorRunId"] = 0.into();
         }
-        if let Err(e) = verify(o, &scope, i).await {
+        if let Err(e) = verify(o, &scope, i, string(&d, "approval")?).await {
             finish(&mut d, "failed", &e.message);
             return save_step(o, &mut d, "failed", 0).await;
         }
         let skip = t["already"] == true;
-        d["results"][i]["status"] = "running".into();
         let detail = if skip {
             "이미 반영된 커밋의 원격 상태 재확인"
         } else {
             "승인한 커밋 1개 전송"
         };
-        d["results"][i]["detail"] = detail.into();
-        stage(&mut d, "push", "running", &target, detail);
         // The durable boundary precedes the only possible write to GitHub.
-        save_step(o, &mut d, "pushing", 150).await?;
+        if !reserve_push(o, &mut d, &target, detail).await? {
+            return Ok(());
+        }
         if !skip {
             let path = string(&scope["context"]["project"], "path")?;
             let sent = transport::push(path, t, sha).await;
@@ -529,6 +572,9 @@ pub(crate) async fn monitor(o: Arc<Office>) {
     }
 }
 #[cfg(test)]
+pub(super) mod local_test;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     fn repair_fixture(db: &Connection) -> Result<()> {
@@ -623,6 +669,53 @@ mod tests {
         assert!(office.sql(pending).await?.is_none());
         Ok(())
     }
+    #[tokio::test]
+    async fn push_boundary_rechecks_scope_after_remote_validation() -> Result<()> {
+        for change in [
+            "UPDATE projects SET version=version+1 WHERE id='p-demo'",
+            "UPDATE ai_profiles SET data=json_set(data,'$.project.enabled',json('false')) WHERE projectId='p-demo'",
+            "UPDATE posts SET version=version+1 WHERE id='test'",
+            "UPDATE task_goals SET state='paused' WHERE id='g'",
+            "UPDATE github_settings SET data=json_set(data,'$.version',2) WHERE projectId='p-demo'",
+            "INSERT INTO report_addenda VALUES ('add','test','original','report',2,'reply','reply','보완','3')",
+        ] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("office.sqlite");
+            let mut db = crate::db::open(&path, false)?;
+            repair_fixture(&db)?;
+            db.execute_batch(
+                r#"INSERT INTO task_goals VALUES('g','test','목표','["검사"]',1,2,'active','1');
+                   INSERT INTO comments VALUES ('report','test','original',NULL,'report','검사 완료','2',NULL);
+                   INSERT INTO comments VALUES ('reply','test','original','report','reply','보완','3',NULL);
+                   INSERT INTO ai_profiles VALUES('p-demo','{"project":{"enabled":true}}');"#,
+            )?;
+            let scope = json!({"context":context(&db,"original")?,"allowRepair":true,
+                "delivery":{"commit":"c","applied":true},"targets":[{"head":"b"}]});
+            reserve(&mut db, scope, "once".into(), "approved".into())?;
+            let (_, mut d) = pending(&mut db)?.unwrap();
+            let other = crate::db::open(&path, false)?;
+            assert_eq!(other.execute(change, [])?, 1);
+            let (_tx, done) = tokio::sync::watch::channel(false);
+            let office = crate::runtime::test_office(dir.path().to_owned(), path, db, false, done);
+            assert!(
+                !reserve_push(&office, &mut d, "테스트", "전송").await?,
+                "{change}"
+            );
+            assert!(office.sql(pending).await?.is_none());
+            let record = get(&office, "original").await?;
+            assert_eq!(record["status"], "failed");
+            assert!(
+                !record["stages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|s| s["kind"] == "push")
+            );
+            assert!(record.get("scope").is_none());
+        }
+        Ok(())
+    }
+
     #[test]
     fn stale_approval_and_second_writer_cannot_repeat_side_effects() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -664,6 +757,20 @@ mod tests {
         assert_eq!(phase, "unknown");
         assert_eq!(data["probes"], 0);
         data["revision"] = 5.into();
+        data["priorRunId"] = 321.into();
+        data["attempts"] = 7.into();
+        data["results"][0]["commitUrl"] = "verified-commit".into();
+        persist(&mut other, &data, "checking")?;
+        drop(other);
+        let mut other = crate::db::open(&path, false)?;
+        let (phase, mut data) = pending(&mut other)?.unwrap();
+        assert_eq!(phase, "checking");
+        assert_eq!(data["attempts"], 7);
+        assert_eq!(data["priorRunId"], 321);
+        assert_eq!(data["results"][0]["commitUrl"], "verified-commit");
+        assert_eq!(data["scope"]["delivery"]["commit"], "c");
+        assert!(reserve_review(&mut other).is_err());
+        data["revision"] = 6.into();
         data["results"][0]["category"] = "테스트 실패".into();
         finish(&mut data, "failed", "CI 실패");
         persist(&mut other, &data, "failed")?;

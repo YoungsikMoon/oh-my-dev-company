@@ -5,6 +5,7 @@ import {
   recordStep,
   reserveAttempt,
 } from './goalDispatch.ts';
+import { dailyTurns, debitTeam, recordTeamReply, reserveTeam } from './teamUsage.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
@@ -104,6 +105,7 @@ export function liveSettings(
     !settings.members.some((m) => m.role === 'lead')
   )
     reject('기술이사와 독립 검토자를 활성화해 주세요.', 409);
+  dailyTurns(db, projectId, choice, data.project.dailyTeamCalls);
   settings.live = { ...choice, stamp };
 }
 type Work = { abort: AbortController; done: Promise<void> };
@@ -129,7 +131,23 @@ export class LiveQueue {
       .get(id) as (Ref & { plan: string; status: string }) | undefined;
   }
   private append(ref: Ref, step: Tick, status = 'running', evidence: Record<string, string> = {}) {
-    const { wire, ...safe } = step;
+    const { wire, memoryProposal, ...safe } = step;
+    if (step.kind === 'attempt.finished' && memoryProposal?.text && memoryProposal.files.length) {
+      this.db
+        .prepare(
+          `INSERT OR REPLACE INTO memory_proposals(runId,seq,text,files,domainId)
+           SELECT ?,?,?,?,b.domainId FROM posts p JOIN boards b ON b.id=p.boardId AND b.projectId=p.projectId
+           JOIN domains d ON d.id=b.domainId AND d.projectId=p.projectId
+           WHERE p.id=? AND b.active=1 AND b.archived=0 AND d.archived=0 AND json_extract(d.settings,'$.share')=1`,
+        )
+        .run(
+          ref.id,
+          ref.seq + 1,
+          memoryProposal.text,
+          JSON.stringify(memoryProposal.files),
+          ref.postId,
+        );
+    }
     if (wire)
       this.db
         .prepare('UPDATE runs SET plan=json_set(plan,?,?) WHERE id=?')
@@ -278,7 +296,21 @@ export class LiveQueue {
       notify();
     };
     try {
-      const config = check();
+      const { config, total } = this.tx(() => {
+        const config = check();
+        const total = reserveTeam(
+          this.db,
+          ticket.projectId,
+          id,
+          ticket.settings.live,
+          config.data.project.dailyTeamCalls,
+        );
+        return { config, total };
+      });
+      // Narrow only the in-memory planning allowance. The signed owner choice
+      // stays intact in the run record and no policy is raised.
+      ticket.settings.live = { ...ticket.settings.live, turns: total };
+      let ordinal = 0;
       if (guarded) {
         timer = setTimeout(
           () => {
@@ -331,15 +363,24 @@ export class LiveQueue {
         ...(ticket.settings.live.auto && {
           withSlot: this.slots.forRound(id, owner, abort.signal),
         }),
-        runner: !guarded
-          ? runner
-          : async (input) => {
-              this.tx(() => {
-                check();
-                chargeCall(this.db, ticket);
-              });
-              return runner(input);
-            },
+        runner: async (input) => {
+          const next = ordinal + 1;
+          const day = this.tx(() => {
+            const current = check();
+            if (guarded) chargeCall(this.db, ticket);
+            return debitTeam(
+              this.db,
+              ticket.projectId,
+              id,
+              next,
+              current.data.project.dailyTeamCalls,
+            );
+          });
+          ordinal = next;
+          const result = await runner(input);
+          this.tx(() => recordTeamReply(this.db, ticket.projectId, day, result.tokens));
+          return result;
+        },
         ...(guarded && {
           goalLoop: {
             reserve: (attempt: number) => {

@@ -187,6 +187,15 @@ fn project_inventory(common: Value, mut local: Value, id: &str) -> Value {
     local
 }
 
+pub(crate) fn team_usage(db: &Connection, id: &str) -> Result<Value> {
+    let usage: String = db.query_row(
+        include_str!("../../../packages/contracts/team-usage-read.sql"),
+        [id],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&usage)?)
+}
+
 // Read both policy levels in the same snapshot without starting Node or Codex.
 pub fn ai(db: &Connection, id: &str) -> Result<Value> {
     let tx = db.unchecked_transaction()?;
@@ -238,9 +247,10 @@ pub fn ai(db: &Connection, id: &str) -> Result<Value> {
             }
         }
     }
+    let usage = team_usage(&tx, id)?;
     tx.commit()?;
     Ok(
-        json!({"system":general["system"],"version":general["version"],"connection":general["connection"],
+        json!({"teamUsage":usage,"system":general["system"],"version":general["version"],"connection":general["connection"],
         "project":local["project"],"members":local["members"],"inventory":project_inventory(general["inventory"].take(),local["inventory"].take(),id),"recent":recent}),
     )
 }
@@ -289,7 +299,7 @@ pub fn list(db: &Connection, query: &Value) -> Result<Value> {
     };
 
     let tx = db.unchecked_transaction()?;
-    let mut matches = format!("WITH matches AS ({BOARD} WHERE 1");
+    let mut matches = format!("WITH candidates AS ({BOARD} WHERE 1");
     let mut args = Vec::new();
     let board = field(query, "boardId");
     let domain = field(query, "domainId");
@@ -356,23 +366,38 @@ pub fn list(db: &Connection, query: &Value) -> Result<Value> {
         );
         args.push(assignee);
     }
-    matches.push_str(") ");
+    // Use the same narrow snapshot as storeQueries.ts. Page IDs are internal
+    // to this transaction and have already passed the scope and filter checks.
+    matches.push_str(
+        "), matches AS MATERIALIZED (
+          SELECT id,updatedAt,createdAt,done,status,githubState,approvalPending,completedAt,
+                 unread,waitingForAnswer,reviewing,reworking FROM candidates
+        ) ",
+    );
     let totals = FILTERS
         .iter()
         .map(|(name, filter)| format!("COUNT(*) FILTER (WHERE {filter}) AS \"{name}\""))
         .collect::<Vec<_>>()
         .join(", ");
-    let status_counts = tx.query_row(
-        &format!("{matches}SELECT {totals} FROM matches"),
+    let ordering = format!("ORDER BY {order} DESC,id DESC");
+    let (status_counts, page) = tx.query_row(
+        &format!(
+            "{matches}SELECT {totals}, (SELECT json_group_array(id) FROM (
+              SELECT id FROM matches WHERE {condition} {ordering} LIMIT {limit} OFFSET {offset}
+            )) page FROM matches"
+        ),
         params_from_iter(args.iter()),
-        object,
+        |row| {
+            let mut counts = object(row)?;
+            counts.as_object_mut().unwrap().shift_remove("page");
+            Ok((counts, row.get::<_, String>("page")?))
+        },
     )?;
     let items = tx
         .prepare(&format!(
-            "{matches}SELECT * FROM matches WHERE {condition}
-         ORDER BY {order} DESC,id DESC LIMIT {limit} OFFSET {offset}"
+            "SELECT * FROM ({BOARD} WHERE p.id IN (SELECT value FROM json_each(?))) {ordering}"
         ))?
-        .query_map(params_from_iter(args), post)?
+        .query_map([page], post)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let last = cursor(&tx)?;
     tx.commit()?;
@@ -576,6 +601,24 @@ mod tests {
     }
 
     #[test]
+    fn ai_profile_reads_only_today_and_this_projects_team_calls() -> Result<()> {
+        let db = fixture()?;
+        db.execute_batch(
+            "INSERT INTO project_team_usage(projectId,day,calls,replies,known,tokens) VALUES
+             ('p-demo',date('now','+9 hours'),5,4,3,956),
+             ('p-demo','2000-01-01',4,4,4,800),
+             ('p-tools',date('now','+9 hours'),2,2,2,600);",
+        )?;
+        let settings = ai(&db, "p-demo")?;
+        assert_eq!(settings["teamUsage"]["calls"], 5);
+        assert_eq!(settings["teamUsage"]["replies"], 4);
+        assert_eq!(settings["teamUsage"]["known"], 3);
+        assert_eq!(settings["teamUsage"]["tokens"], 956);
+        assert_eq!(settings["teamUsage"]["held"], 0);
+        Ok(())
+    }
+
+    #[test]
     fn project_sources_match_worker_paths_without_rewriting_profiles() -> Result<()> {
         let db = fixture()?;
         let profile = json!({
@@ -703,6 +746,7 @@ mod tests {
         let page = list(&db, &json!({"offset":1}))?;
         assert_eq!(page["items"], json!([]));
         assert_eq!(page["total"], 1);
+        assert!(page["statusCounts"].get("page").is_none());
         db.execute_batch("UPDATE boards SET archived=1")?;
         assert_eq!(list(&db, &json!({}))?["total"], 0);
         assert_eq!(list(&db, &scope)?["total"], 1);

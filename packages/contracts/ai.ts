@@ -145,7 +145,17 @@ export function instructionOnly(project: AiSettingsData['project']) {
   );
 }
 
+export interface TeamUsage {
+  day: string;
+  calls: number;
+  replies: number;
+  known: number;
+  tokens: number;
+  held: number;
+}
+
 export interface AiSettingsData {
+  teamUsage?: TeamUsage;
   version: number;
   system: AiPolicy;
   project: AiPolicy & {
@@ -153,7 +163,11 @@ export interface AiSettingsData {
     discoveryFolders?: string[];
     createFiles?: boolean;
     localChecks?: boolean;
+    languageChecks?: boolean;
+    browserChecks?: boolean;
+    fileOperations?: boolean;
     turnBudget?: number;
+    dailyTeamCalls?: number;
     /** Previously stored profiles only. Automatic assignment ignores this setting. */
     defaultParallel?: boolean;
     useGuides: boolean;

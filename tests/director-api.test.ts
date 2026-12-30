@@ -387,6 +387,43 @@ test(
   },
 );
 
+test('의견·재개·검토 요청은 스트리밍 답변만 저장하며 실행과 승인을 대신하지 않는다', async (t) => {
+  const { responses, send, request, detail, calls } = await fixture(t);
+  const before = detail();
+  for (const [kind, text] of [
+    ['opinion', '목록이 조금 길어 보여요.'],
+    ['review', '새 계산을 검토만 해주세요.'],
+    ['resume', '멈춘 부분부터 이어주세요.'],
+  ] as const) {
+    const output = JSON.stringify({
+      kind,
+      text: '주문 합계의 조건을 확인합니다.',
+      mode: 'development',
+      workflow: 'development',
+    });
+    responses.push(async ({ onDelta, schema }) => {
+      assert(JSON.stringify(schema).includes(kind));
+      onDelta!(output);
+      assert.equal(detail().directorMessages!.at(-1)?.preview, JSON.parse(output).text);
+      return { text: output };
+    });
+    const input = request({ durable: true, text });
+    const key = randomUUID();
+    const answer = await send(input, 200, key);
+    assert.equal(answer.kind, kind);
+    if (kind !== 'resume' || before.mode === 'analysis') assert.equal(answer.mode, 'analysis');
+    if (kind === 'review') assert.equal(answer.workflow, 'analysis');
+    assert.deepEqual(await send(input, 200, key), answer);
+    const after = detail();
+    assert.equal(after.directorMessages!.at(-1)?.kind, kind);
+    assert.equal(after.runId, before.runId);
+    assert.equal(after.approvalPending, before.approvalPending);
+    assert.equal(after.completedAt, before.completedAt);
+    assert.equal(after.round, before.round);
+  }
+  assert.equal(calls.length, 3);
+});
+
 test('자연어 프롬프트·실행 제안은 대화로만 저장하고 완료 결정과 기존 회차를 보존한다', async (t) => {
   const { store, postId, runId, plan, detail, send, request } = await fixture(t);
   store.completion(randomUUID(), postId, {

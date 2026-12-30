@@ -167,6 +167,19 @@ test('응답 생성 중인 메시지만 추적하고 저장된 기술이사 제�
   assert.equal(proposalFor(saved, { ...message, kind: 'supplement' }), undefined);
   assert.equal(proposalFor(saved, { ...message, kind: 'separate' }), undefined);
   assert.equal(proposalFor(saved, { ...message, kind: 'draft' })?.intent, 'follow');
+  assert.equal(proposalFor(saved, { ...message, kind: 'opinion' }), undefined);
+  const review = proposalFor(saved, { ...message, kind: 'review' });
+  assert.equal(review?.mode, 'analysis');
+  assert.equal(review?.workflow, 'analysis');
+  assert.equal(proposalFor(saved, { ...message, kind: 'resume' })?.intent, 'follow');
+  assert.equal(
+    proposalFor({ ...saved, runId: 'another' }, { ...message, kind: 'resume' }),
+    undefined,
+  );
+  assert.equal(
+    proposalFor({ ...saved, comments: [answer] }, { ...message, kind: 'review' }),
+    undefined,
+  );
 });
 
 test('업무 삭제 시 이 창에서 결과를 기다리는 해당 대화만 정리한다', () => {

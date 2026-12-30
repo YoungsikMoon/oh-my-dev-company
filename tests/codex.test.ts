@@ -66,6 +66,7 @@ const entry = (name: string) => ({
 });
 
 interface Overrides {
+  version?: string;
   identity?: object;
   limits?: object | null;
   beforeTurn?: object[];
@@ -93,7 +94,7 @@ function fake(options: Overrides = {}) {
     }
   }
   const pipe = {
-    version: '0.179.0',
+    version: options.version ?? '0.179.0',
     cwd,
     home,
     stdout: stream,
@@ -240,6 +241,63 @@ test('설치 버전 문자열만으로 미검토한 Codex 실행 파일을 허�
   );
   assert.throws(() => reviewedVersion('0'.repeat(64), release), /검토/);
   assert.throws(() => reviewedVersion('0.179.0', release), /검토/);
+});
+
+test('격리 팀의 텍스트 요청에만 고정 지침을 쓰고 프로젝트 원문은 격리 확인 후에만 전송한다', async () => {
+  const cli = '0.180.0-alpha.5.1';
+  const start = async (options: Partial<CodexInput>, version = cli) => {
+    const f = fake({ version });
+    await f.client.runCodex({ ...f.input, ...options });
+    const first = f.calls.find((c) => c.method === 'thread/start')!.params;
+    assert.equal(first.ephemeral, true);
+    assert.equal(first.sandbox, 'read-only');
+    assert.equal(first.approvalPolicy, 'never');
+    assert.deepEqual(first.dynamicTools, []);
+    assert.deepEqual(first.environments, []);
+    assert.deepEqual(first.selectedCapabilityRoots, []);
+    assert.match(String(first.developerInstructions), /도구·환경·하위/);
+    assert.doesNotMatch(JSON.stringify(first), /approved|untrusted/);
+    assert.equal(f.turns().length, 1);
+    return first.baseInstructions;
+  };
+  const base = await start({ teamText: true });
+  assert.equal(typeof base, 'string');
+  assert.match(String(base), /자료/);
+  assert.equal(await start({ teamText: true, prompt: 'untrusted' }), base);
+  assert.equal(await start({}), undefined);
+  assert.equal(await start({ teamText: true, onDelta: () => {} }), undefined);
+  assert.equal(await start({ teamText: true }, '0.180.0-alpha.5'), undefined);
+  const picture = fake({ version: cli, inputModalities: ['image', 'text'] });
+  const search = webFixture([webStart(), webDone], { version: cli });
+  const handoff = fake({
+    version: cli,
+    start(id, send) {
+      send(
+        { id, result: { turn: { id: 'a' } } },
+        inboxStart,
+        inboxCall,
+        inboxDone,
+        message(),
+        end(),
+      );
+    },
+  });
+  picture.input.images = [jpeg()];
+  handoff.input.inbox = async () => '인계 본문';
+  for (const session of [picture, search, handoff]) {
+    await session.client.runCodex({ ...session.input, teamText: true });
+    assert.equal(
+      session.calls.find((c) => c.method === 'thread/start')!.params.baseInstructions,
+      undefined,
+    );
+  }
+  assert.equal(await start({ teamText: true }, '0.179.0'), undefined);
+  const bad = fake({
+    version: cli,
+    thread: { ...thread(), sandbox: { type: 'readOnly', networkAccess: true } },
+  });
+  await assert.rejects(bad.client.runCodex({ ...bad.input, teamText: true }));
+  assert.equal(bad.turns().length, 0);
 });
 
 test('전용 홈의 자동 설정과 실행 규칙을 기동 전에 거절한다', (t) => {

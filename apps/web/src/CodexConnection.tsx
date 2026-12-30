@@ -205,8 +205,8 @@ export function CodexSetup({
       </p>
       {!status.canVerify && local.windowsX64 && (
         <p className="mg-text">
-          Codex 없이 체험하려면 프로젝트 폴더에서 <code>npm.cmd run demo</code>를 실행하고 표시된
-          임시 주소를 여세요.
+          로그인 없이 체험하려면 Windows ZIP을 푼 폴더에서 <code>.\omdc.exe --demo</code>를
+          실행하세요. 직접 빌드했다면 OMDC 소스 폴더에서 <code>npm.cmd run demo</code>를 실행하세요.
         </p>
       )}
       {status.hasAccount && (

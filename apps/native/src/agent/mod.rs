@@ -18,6 +18,9 @@ use serde_json::{Value, json};
 pub(crate) use settings::settings;
 use std::{sync::Arc, time::Duration};
 
+pub(crate) fn draft_sensitive(raw: &str) -> bool {
+    reads::sensitive(raw)
+}
 fn invalid() -> Error {
     Error::new(422, "명령과 옵션을 확인하세요.")
 }

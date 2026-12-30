@@ -26,7 +26,7 @@ test('v0.8 업무를 그대로 두고 지식 테이블만 추가하며 두 번 �
   const db = new DatabaseSync(file);
   try {
     db.exec(
-      'DROP TRIGGER knowledge_root_reset; DROP TABLE project_memory; DROP TABLE project_knowledge; DROP TABLE knowledge_requests',
+      'DROP TRIGGER discard_previous_proposal; DROP TRIGGER discard_failed_proposal; DROP TABLE memory_receipts; DROP TRIGGER memory_proposal_root_reset; DROP TABLE memory_proposals; DROP TABLE memory_changes; DROP TRIGGER knowledge_root_reset; DROP TABLE project_memory; DROP TABLE project_knowledge; DROP TABLE knowledge_requests',
     );
     assert.equal(db.prepare('PRAGMA user_version').get()?.user_version, 4);
     for (const step of [1, 2]) {
@@ -42,6 +42,8 @@ test('v0.8 업무를 그대로 두고 지식 테이블만 추가하며 두 번 �
             ?.revision,
           1,
         );
+        for (const table of ['memory_proposals', 'memory_changes', 'memory_receipts'])
+          assert.equal(db.prepare('SELECT count(*) n FROM ' + table).get()?.n, 0);
         assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
       } finally {
         next.close();

@@ -16,6 +16,7 @@ import test, { type TestContext } from 'node:test';
 import { Development } from '../apps/server/development.ts';
 import { readSources } from '../apps/server/inventory-files.ts';
 import { vitestCounts } from '../apps/server/localChecks.ts';
+import { runtime } from '../apps/server/runtimePaths.ts';
 import { withSandbox } from '../apps/server/localSandbox.ts';
 
 const code = 'frontend/src/합계.ts';
@@ -38,6 +39,9 @@ test('선택 테스트의 미실행과 일부 결과만 있는 JSON은 성공으
   assert.throws(() => vitestCounts(raw, process.cwd(), [spec, 'other.test.ts']));
   assert.throws(() => vitestCounts(raw.replace('"passed"', '"pending"'), process.cwd(), [spec]));
   assert.throws(() => vitestCounts('{}', process.cwd(), []));
+  const contradictory = JSON.parse(raw);
+  contradictory.testResults.push({ name: 'other.test.ts', status: 'failed', assertionResults: [] });
+  assert.throws(() => vitestCounts(JSON.stringify(contradictory), process.cwd(), []));
 });
 
 const permission = () => ({ check: () => {}, signal: new AbortController().signal });
@@ -104,8 +108,8 @@ function fixture(t: TestContext, large = false) {
       [],
       real ? permission() : undefined,
     );
-  const install = () =>
-    cpSync(modules!, join(root, 'frontend', 'node_modules'), {
+  const install = (pkg = 'frontend') =>
+    cpSync(modules!, join(root, pkg, 'node_modules'), {
       recursive: true,
       filter: (s) => !/[\\/]\.(bin|vite|cache)([\\/]|$)/.test(s),
     });
@@ -127,6 +131,138 @@ test('설치 또는 격리 실행이 불가능하면 성공이나 커밋으로 �
   assert.match(d.checks.join('\n'), /실패 · 검사 환경/);
   assert.throws(() => d.commitCandidate('커밋 금지'));
 });
+
+test(
+  '두 패키지에서 같은 이름의 테스트를 각각 실행하고 한 곳만 실패해도 커밋을 차단한다',
+  { skip: requiresModules },
+  async (t) => {
+    const f = fixture(t);
+    const other = code.replace('frontend/', 'widget/');
+    const check = spec.replace('frontend/', 'widget/');
+    cpSync(join(f.root, 'frontend'), join(f.root, 'widget'), {
+      recursive: true,
+      filter: (p) => !p.endsWith('.env'),
+    });
+    f.git('add', '--', 'widget');
+    f.git(
+      '-c',
+      'user.name=fixture',
+      '-c',
+      'user.email=test@localhost',
+      'commit',
+      '-qm',
+      '다중 패키지',
+    );
+    f.install('.');
+    const d = f.dev([code, spec, other, check]);
+    const wrong = fixed.replace('a + b', 'a===3 ? 0 : a+b');
+    const acceptance = [
+      ...cases,
+      { name: '위젯', expression: 'load("' + other + '").total(2,1)===3' },
+    ];
+    await d.edit(
+      [
+        { path: code, before: original, after: fixed },
+        { path: other, before: original, after: wrong },
+      ],
+      acceptance,
+    );
+    assert.equal(d.passed, false);
+    assert.match(d.checks.join('\n'), /실패 · 실제 Vitest · .*패키지 widget/);
+    assert.match(d.checks.join('\n'), /변경 전에도 실패 · 실제 Vitest .*패키지 widget/);
+    assert.throws(() => d.commitCandidate('미완성'));
+    await d.edit([{ path: other, before: wrong, after: fixed }], acceptance);
+    assert.ok(d.passed, d.checks.join('\n'));
+    for (const pkg of ['frontend', 'widget']) {
+      const checks = d.checks.filter((c) => c.endsWith('패키지 ' + pkg));
+      assert.ok(checks.some((c) => c.startsWith('통과 · 실제 TypeScript ')));
+      assert.ok(checks.some((c) => c.startsWith('통과 · 실제 Vitest ') && c.includes('통과 1건')));
+    }
+    d.commitCandidate('두 패키지 합계 수정');
+    assert.equal(readFileSync(join(f.root, other), 'utf8'), original);
+  },
+);
+
+test(
+  '언어 검사 권한과 설치 조건을 확인하고 한 Git 트리에서 pytest와 Cargo를 모두 실행한다',
+  { skip: !windows },
+  async (t) => {
+    const f = fixture(t);
+    const py = 'server/total.py',
+      rust = 'libs/calc/src/lib.rs',
+      specRust = 'libs/calc/tests/smoke.rs',
+      specPy = 'server/test_total.py';
+    mkdirSync(join(f.root, 'server'));
+    mkdirSync(join(f.root, 'libs/calc/src'), { recursive: true });
+    mkdirSync(join(f.root, 'libs/calc/tests'));
+    const contents = {
+      [py]: 'def total(): return 2\n',
+      [specPy]: 'import total\ndef test_total(): assert total.total() == 3\n',
+      'server/pytest.ini': '[pytest]\n',
+      'libs/calc/Cargo.toml': '[package]\nname="sample"\nversion="0.1.0"\nedition="2021"\n',
+      'libs/calc/Cargo.lock': 'version = 3\n\n[[package]]\nname = "sample"\nversion = "0.1.0"\n',
+      [rust]: 'pub fn total() -> i32 {2}\n#[test] fn passes(){assert_eq!(total(),3)}\n',
+      [specRust]: '#[test] fn smoke(){assert_eq!(sample::total(),3)}\n',
+    };
+    for (const [path, body] of Object.entries(contents)) writeFileSync(join(f.root, path), body);
+    f.git('add', '--', 'libs', 'server');
+    f.git(
+      '-c',
+      'user.name=fixture',
+      '-c',
+      'user.email=test@localhost',
+      'commit',
+      '-qm',
+      '언어별 패키지',
+    );
+    const paths = [py, specPy, rust, specRust];
+    const { root, dir } = f;
+    const edits = [
+      { path: py, before: 'return 2', after: 'return 3' },
+      { path: rust, before: '{2}', after: '{3}' },
+      {
+        path: specPy,
+        before: contents[specPy],
+        after: contents[specPy] + 'def test_more(): assert total.total() != 2\n',
+      },
+    ];
+    const acceptance = [
+      {
+        name: '두 언어의 변경',
+        expression:
+          'text("' + py + '").includes("return 3") && text("' + rust + '").includes("{3}")',
+      },
+    ];
+    const denied = f.dev(paths);
+    await denied.edit(edits, acceptance);
+    assert.equal(denied.passed, false);
+    assert.match(denied.checks.join('\n'), /미검증.*Python/);
+    assert.throws(() => denied.commitCandidate('언어별 권한 없음'));
+    const { inspectRuntimes } = await import('../apps/server/languageRuntimes.ts');
+    const tools = inspectRuntimes();
+    if (!existsSync(runtime.helper) || !tools.python || !tools.rust)
+      return t.skip('격리된 pytest와 Rust 도구 필요');
+    const result = new Development(
+      root,
+      dir + '-언어검사',
+      paths,
+      readSources(root, paths),
+      false,
+      [],
+      { ...permission(), languageChecks: true, localChecks: false },
+    );
+    await result.edit(edits, acceptance);
+    assert.ok(result.passed, result.checks.join('\n'));
+    assert.ok(
+      result.checks.includes('통과 · 실제 pytest (기존 테스트) · 통과 1건 · 패키지 server'),
+    );
+    assert.ok(result.checks.includes('통과 · 실제 pytest · 통과 2건 · 패키지 server'));
+    assert.ok(result.checks.includes('통과 · 실제 Cargo test · 통과 2건 · 패키지 libs/calc'));
+    result.commitCandidate('두 언어 합계 수정');
+    assert.equal(result.finish().tree, result.tree);
+    assert.equal(readFileSync(join(root, py), 'utf8'), contents[py]);
+  },
+);
 
 test(
   '98 MiB의 전체 기준본에서 실제 tsc·기존 및 새 Vitest를 확인한 트리만 커밋한다',
@@ -186,10 +322,12 @@ test(
     const other = [{ name: '다른 입력', expression: 'load("' + code + '").total(1,2)===3' }];
     await d.edit([{ path: code, before: original, after: invalid }], other);
     assert.match(d.checks.join('\n'), /실패 · 실제 TypeScript · .*TS2322/);
+    assert.match(d.checks.join('\n'), /변경 전 통과 → 변경 후 실패 · 실제 TypeScript/);
     assert.throws(() => d.commitCandidate('타입 오류'));
     const buggy = fixed.replace('a + b', 'a === 3 ? 9 : a + b');
     await d.edit([{ path: code, before: invalid, after: buggy }], other);
     assert.match(d.checks.join('\n'), /실패 · 실제 Vitest/);
+    assert.match(d.checks.join('\n'), /변경 전에도 실패 · 실제 Vitest/);
     assert.throws(() => d.commitCandidate('실패 테스트'));
     await d.edit([{ path: code, before: buggy, after: fixed }], other);
     assert.ok(d.passed, d.checks.join('\n'));

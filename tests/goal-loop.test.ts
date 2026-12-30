@@ -79,6 +79,171 @@ test('외부 CI와 성능, 실제 테스트를 코드 한 줄로 통과시킬 �
   );
 });
 
+test('목표 판정은 언어별 현재 후보의 검사 기록을 요구하며 테스트 이름과 기존 검사만으로 통과하지 않는다', () => {
+  const pytest = '통과 · 실제 pytest · 통과 1건 · 패키지 backend';
+  const cargo = '통과 · 실제 Cargo test · 통과 2건 · 패키지 native';
+  const node = '통과 · 격리 테스트 1개 통과 1건';
+  const verify = (checks: string[], criteria: string[], passed = true) => {
+    const result = review([]);
+    verifiedScope(result, criteria, {
+      passed,
+      checks: [pytest, ...checks],
+      tests: [{}],
+      timings: new Map(),
+    } as unknown as import('../apps/server/development.ts').Development);
+    return result.checks.map((c) => c.verdict);
+  };
+  const targets = ['pytest 통과', 'Rust 테스트 통과', 'cargo test succeeds'];
+  const unknown = ['unknown', 'unknown', 'unknown'];
+  assert.deepEqual(verify([node], targets), unknown);
+  assert.deepEqual(verify([], ['TypeScript 검사 통과', 'npm test 통과', 'tsc 실행']), unknown);
+  assert.deepEqual(
+    verify(
+      [pytest],
+      ['JavaScript 회귀 테스트 통과', 'Python 타입 검사 통과', '프런트엔드 테스트 통과'],
+    ),
+    unknown,
+  );
+  assert.deepEqual(
+    verify([pytest], ['테스트 전부 통과', '테스트 모두 성공', 'full tests pass']),
+    unknown,
+  );
+  assert.deepEqual(
+    verify([pytest, cargo], ['npm test 통과', 'cargo check 성공', 'mypy 성공']),
+    unknown,
+  );
+  assert.deepEqual(verify([pytest.replace('pytest', 'pytest (기존 테스트)')], targets), unknown);
+  assert.deepEqual(verify([pytest], targets), ['verified', 'unknown', 'unknown']);
+  assert.deepEqual(verify([cargo], targets), ['unknown', 'verified', 'verified']);
+  assert.deepEqual(verify([pytest, cargo], targets, false), unknown);
+  assert.deepEqual(
+    verify([pytest, cargo], ['파이썬 테스트 성공', '회귀 테스트 통과', 'run cargo test']),
+    ['verified', 'verified', 'verified'],
+  );
+  assert.deepEqual(
+    verify([cargo], ['Python tests pass', 'Vitest 통과', 'pytest 및 cargo test 통과']),
+    unknown,
+  );
+});
+
+test('브라우저 QA는 현재 작업본에서 실행한 근거가 필요하며 외부·전체 범위를 대체하지 않는다', () => {
+  const assess = (browserVerified: boolean, first = '브라우저 QA 통과') => {
+    const result = review([]);
+    verifiedScope(
+      result,
+      [first, '브라우저 QA 및 GitHub Actions 성공', '브라우저 QA 및 전체 테스트 통과'],
+      {
+        passed: true,
+        browserVerified,
+        checks: ['통과 · 브라우저 QA'],
+        tests: [{}],
+        timings: new Map(),
+      } as unknown as import('../apps/server/development.ts').Development,
+    );
+    return result.checks.map((c) => c.verdict);
+  };
+  assert.deepEqual(assess(false), ['unknown', 'unknown', 'unknown']);
+  assert.deepEqual(assess(true), ['verified', 'unknown', 'unknown']);
+  assert.equal(assess(true, '(@browser-v1) 로그인 성공')[0], 'unknown');
+  assert.equal(assess(true, '브라우저 QA에서 모든 API 동작 성공')[0], 'unknown');
+});
+
+test('SQL 파일 검사·다른 테스트·합성 브라우저 통과로 실제 DB 변경과 외부 인증을 입증하지 않는다', () => {
+  const candidate = {
+    passed: true,
+    browserVerified: true,
+    integrationVerified: true,
+    tests: [{}],
+    timings: new Map(),
+    checks: [
+      '통과 · 마이그레이션 구문',
+      '통과 · 실제 pytest · 통과 1건 · 패키지 api',
+      '미검증 · SQL은 텍스트 조건만 확인했으며 DB에 실행하지 않았습니다.',
+      '통과 · 브라우저 QA',
+    ],
+  } as unknown as import('../apps/server/development.ts').Development;
+  for (const claim of [
+    'SQL 마이그레이션 실제 실행 성공',
+    'DB 마이그레이션 실환경 적용 성공',
+    'SQL 파일을 테스트 DB에서 실행 성공',
+    '마이그레이션 파일 작성 후 실제 DB에 반영',
+    'Execute the SQL migration on SQLite',
+    'Database migration applied successfully',
+    '실제 브라우저에서 로그인 성공',
+    'Chrome·Edge 화면 동작 확인',
+    '외부 계정으로 로그인 성공',
+    '실제 서버 인증 완료',
+    'Log in to a real account in Chrome',
+    '(@contract-v1) 외부 서비스 로그인 성공',
+    '실계정 인증 성공',
+    '브라우저에서 페이지 접속 확인',
+    'SQL 실행 코드 정적 검토 후 DB에 적용 완료',
+  ]) {
+    for (const dev of [undefined, candidate]) {
+      const result = review([]);
+      verifiedScope(result, [claim], dev);
+      assert.equal(result.checks[0].verdict, 'unknown', claim);
+    }
+  }
+});
+
+test('파일 작성·정적 검토와 화면 동작의 실제 확인을 구별한다', () => {
+  for (const criterion of [
+    'SQL 마이그레이션 파일 작성',
+    'DB 마이그레이션 적용 순서 문서화',
+    'SQL 실행 코드 정적 검토',
+    'DB에 적용하지 않고 쿼리 작성',
+    '브라우저에서 로그인 성공 문구 변경',
+    'Chrome 로그인 처리 코드 확인',
+    '외부 계정 인증 오류 처리 추가',
+    '실제 로그인 없이 모의 화면 구현',
+    '브라우저 호환성 정적 확인',
+    '브라우저 로그인 성공 문구',
+    '외부 로그인 성공 처리 로직 변경',
+    'SQL 실행 계획 분석',
+    'DB 적용 전 정적 검토',
+    'Do not run SQL. Write the migration file.',
+  ]) {
+    const result = review([]);
+    verifiedScope(result, [criterion]);
+    assert.equal(result.checks[0].verdict, 'verified', criterion);
+  }
+});
+
+test('연결 기준은 후보가 보낸 문구로 통과하지 않고 실제 연결 검사 외의 요건도 유지한다', () => {
+  const criteria = [
+    '(@contract-v1) 연결 동작 확인',
+    '(@contract-v1) Vitest 통과',
+    '(@contract-v1) GitHub Actions 성공',
+  ];
+  const verify = (integrationVerified: boolean, actual = false) => {
+    const result = review([]);
+    verifiedScope(result, criteria, {
+      integrationVerified,
+      passed: true,
+      checks: [
+        '통과 · (@contract-v1)',
+        ...(actual ? ['통과 · 실제 Vitest · 선택 파일 1개 · 통과 1건'] : []),
+      ],
+      tests: [{}],
+      timings: new Map(),
+    } as unknown as import('../apps/server/development.ts').Development);
+    return result.checks;
+  };
+  const absent = verify(false, true);
+  assert.ok(
+    absent.every((c) => c.verdict === 'unknown' && c.reason.includes('연결 검사 근거 없음')),
+  );
+  assert.deepEqual(
+    verify(true).map((c) => c.verdict),
+    ['verified', 'unknown', 'unknown'],
+  );
+  assert.deepEqual(
+    verify(true, true).map((c) => c.verdict),
+    ['verified', 'verified', 'unknown'],
+  );
+});
+
 test('같은 입력에서 충분하고 일관된 표본만 목표 달성 또는 미달로 판정한다', () => {
   const samples = Array(9).fill(12);
   const paired = (after: number[]) => compareTiming(samples, after, 30);

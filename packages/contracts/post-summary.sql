@@ -9,8 +9,9 @@ SELECT p.*, (json_extract(r.settings,'$.live') IS NOT NULL) actual,
        (SELECT COUNT(*) FROM comments c WHERE c.postId=p.id) commentCount,
        EXISTS (SELECT 1 FROM comments c WHERE c.postId=p.id
                AND c.kind='report' AND c.readAt IS NULL) unread,
-       substr(coalesce(latest.body,p.instruction),1,200) preview,
-       coalesce(latest.createdAt,p.createdAt) previewAt,
+       -- Keep both lookups out of the count and page-selection queries.
+       substr(coalesce((SELECT body FROM comments WHERE postId=p.id ORDER BY rowid DESC LIMIT 1),p.instruction),1,200) preview,
+       coalesce((SELECT createdAt FROM comments WHERE postId=p.id ORDER BY rowid DESC LIMIT 1),p.createdAt) previewAt,
        -- The roster is a snapshot of eligible staff. Include only assigned roles.
        (WITH roles AS MATERIALIZED (
             SELECT DISTINCT json_extract(n.value,'$.role') role
@@ -67,6 +68,3 @@ LEFT JOIN task_completion decision ON decision.runId=r.id
 JOIN projects owner ON owner.id=p.projectId
 JOIN boards channel ON channel.id=p.boardId AND channel.projectId=p.projectId
 LEFT JOIN domains area ON area.id=channel.domainId AND area.projectId=p.projectId
-LEFT JOIN comments latest ON latest.rowid=(
-    SELECT rowid FROM comments WHERE postId=p.id ORDER BY rowid DESC LIMIT 1
-)

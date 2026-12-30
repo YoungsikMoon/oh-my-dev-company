@@ -86,7 +86,7 @@ export function codexSetup(local: Checked, connection: AiConnection | null) {
     platform:
       '실제 업무에는 Windows x64와 64비트 Node.js가 필요합니다. 지원되는 환경에서 대표실을 실행하세요.',
     build:
-      '검사 도구가 준비되지 않아 Codex 설치 여부를 확인하지 못했습니다. 앱을 닫고 프로젝트 폴더에서 npm.cmd run build와 npm.cmd run native:build를 차례로 실행한 뒤 앱을 다시 여세요.',
+      '검사 도구가 없어 Codex 설치 여부를 확인하지 못했습니다. 앱을 닫고 Windows ZIP 전체를 새 폴더에 풀어 omdc.exe를 실행하세요. 직접 빌드할 때만 OMDC 소스 폴더에서 npm.cmd run build와 npm.cmd run native:build를 차례로 실행하세요.',
     install: 'Microsoft Store에서 Windows x64용 Codex 앱을 설치한 뒤 ‘PC 다시 점검’을 누르세요.',
     update:
       '설치된 Codex 실행 파일이 검증 목록에 없어 AI 연결을 중단했습니다. Codex 업데이트 후에도 발생할 수 있습니다. 이 설치본을 지원하는 대표실 버전으로 업데이트하세요.',

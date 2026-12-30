@@ -18,7 +18,17 @@ export type DirectorRequest = {
 export type DirectorResponse = {
   postId: string;
   kind:
-    'comment' | 'answer' | 'clarify' | 'follow' | 'revise' | 'draft' | 'supplement' | 'separate';
+    | 'comment'
+    | 'answer'
+    | 'clarify'
+    | 'follow'
+    | 'revise'
+    | 'draft'
+    | 'supplement'
+    | 'separate'
+    | 'opinion'
+    | 'resume'
+    | 'review';
   text: string;
   mode: Mode;
   workflow: Workflow;

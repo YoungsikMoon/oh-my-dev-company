@@ -35,7 +35,7 @@ import { api, refresh } from './api';
 import { executionLabel } from './execution';
 import { Avatar } from './Avatar';
 import { Markdown } from './Markdown';
-import { ChatChanges } from './ChatChanges';
+import { ChatReport } from './ChatChanges';
 import { CommentImages } from './ChatImages';
 import { person, taskLabel } from './FlowIdentity';
 import { projectFlow } from './graphLayout';
@@ -54,22 +54,12 @@ import { CopyAnswer, DirectorProgress, ForwardMessage } from './DirectorChat';
 import { AcceptSupplement } from './ReportAddenda';
 import { FollowPrompt } from './FollowPrompt';
 import { proposalFor, sameConversation } from './chatIntent';
+import { time } from './inboxModel';
 import './chat.css';
 
-export { WorkflowSelect, ModeSelect, type Composer, type Draft } from './ChatComposer';
+export type { Composer, Draft } from './ChatComposer';
 export { isClosed } from './chatTimeline';
-export function time(s: string) {
-  const d = new Date(s);
-  const two = (n: number) => String(n).padStart(2, '0');
-  return (
-    (d.toDateString() === new Date().toDateString()
-      ? ''
-      : two(d.getMonth() + 1) + '.' + two(d.getDate()) + ' ') +
-    two(d.getHours()) +
-    ':' +
-    two(d.getMinutes())
-  );
-}
+
 type Props = ChatComposerProps & {
   focusReport: React.RefObject<string | null>;
   run?: Run;
@@ -324,13 +314,18 @@ export function Conversation(props: Props) {
             {response?.kind === 'clarify' && <span className="om-round">추가 확인 필요</span>}
             {response?.kind === 'supplement' && <span className="om-round">보고 보완 제안</span>}
             {response?.kind === 'separate' && <span className="om-round">별도 업무 제안</span>}
+            {response?.kind === 'opinion' && <span className="om-round">의견 확인</span>}
             {suggested && (
               <span className="om-round">
                 {response.kind === 'draft'
                   ? '후속 작업 초안'
-                  : suggested.intent === 'revise'
-                    ? '보완 제안'
-                    : '추가 작업 제안'}
+                  : response.kind === 'resume'
+                    ? '업무 재개 제안'
+                    : response.kind === 'review'
+                      ? '읽기 전용 검토 제안'
+                      : suggested.intent === 'revise'
+                        ? '보완 제안'
+                        : '추가 작업 제안'}
               </span>
             )}
             {report && c.leadPosition && c.leadPosition !== name && <span>{c.leadPosition}</span>}
@@ -354,12 +349,26 @@ export function Conversation(props: Props) {
           )}
           {!!c?.imageCount && <CommentImages comment={c} />}
           <div className="om-text">
-            <Markdown
-              runId={row.runId}
-              prose={!!(report || director)}
-              report={report ? { title: post.title, lead: c.leadName, run: matchedRun } : undefined}
-              text={revision ? row.body.slice(revisionPrefix.length) : row.body}
-            />
+            {report && matchedRun ? (
+              <ChatReport
+                run={matchedRun}
+                report={c}
+                post={post}
+                project={props.project}
+                execution={execution}
+                visible={visible && online}
+                showChanges={showChanges}
+              />
+            ) : (
+              <Markdown
+                runId={row.runId}
+                prose={!!(report || director)}
+                report={
+                  report ? { title: post.title, lead: c.leadName, run: matchedRun } : undefined
+                }
+                text={revision ? row.body.slice(revisionPrefix.length) : row.body}
+              />
+            )}
             {!c && post.criteria && (
               <div className="om-condition">
                 <b>완료 기준</b>
@@ -382,17 +391,6 @@ export function Conversation(props: Props) {
           {report && !actual && <div className="om-meta">모의 결과 · 원본 미반영</div>}
           {report && actual && c.mode === 'development' && !old && post.githubState && (
             <GitHubSummary id={row.runId} />
-          )}
-          {report && c.mode === 'development' && actual && matchedRun && (
-            <ChatChanges
-              run={matchedRun}
-              report={c}
-              post={post}
-              project={props.project}
-              execution={execution}
-              visible={visible && online}
-              showChanges={showChanges}
-            />
           )}
           {interrupted && (
             <div role="status" className="om-meta om-alert">
@@ -439,7 +437,13 @@ export function Conversation(props: Props) {
                 onClick={() => openProposal(suggested)}
               >
                 <FilePenLine size={14} />{' '}
-                {response.kind === 'draft' ? '프롬프트 편집' : '작업 검토'}
+                {response.kind === 'draft'
+                  ? '프롬프트 편집'
+                  : response.kind === 'review'
+                    ? '검토 범위 확인'
+                    : response.kind === 'resume'
+                      ? '재개 범위 확인'
+                      : '작업 검토'}
               </button>
             )}
             {report && !old && props.onComplete && (

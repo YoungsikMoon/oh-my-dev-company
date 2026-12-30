@@ -42,6 +42,7 @@ fn open_window(
     url: Url,
     port: u16,
     key: String,
+    demo: bool,
 ) -> tauri::Result<()> {
     let owner = app.clone();
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
@@ -51,6 +52,7 @@ fn open_window(
         .prevent_overflow()
         .center()
         .devtools(false)
+        .incognito(demo)
         .disable_drag_drop_handler()
         .on_navigation(move |url| office_page(url, port))
         .on_download(|_, _| false)
@@ -64,7 +66,7 @@ fn open_window(
                 spawn_blocking(move || {
                     static NEXT: AtomicUsize = AtomicUsize::new(1);
                     let label = format!("settings-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-                    if let Err(err) = open_window(&app, &label, url, port,key) {
+                    if let Err(err) = open_window(&app, &label, url, port,key, demo) {
                         report(&format!("설정 창을 열 수 없습니다.\n{err}"));
                     }
                 });
@@ -75,11 +77,18 @@ fn open_window(
     Ok(())
 }
 
+fn demo_mode(args: &[std::ffi::OsString]) -> Result<bool, String> {
+    match args {
+        [] => Ok(false),
+        [flag] if flag == "--demo" => Ok(true),
+        _ => Err("지원하지 않는 실행 옵션입니다. 예제는 omdc.exe --demo로 여세요.".into()),
+    }
+}
+
 fn launch(app: &AppHandle) -> Result<(), String> {
     // start owns the only bind. Never fall through to a listener from another process.
-    let demo = std::env::args_os()
-        .skip(1)
-        .eq([std::ffi::OsString::from("--demo")]);
+    // A mistyped demo launch must never select the real workspace.
+    let demo = demo_mode(&std::env::args_os().skip(1).collect::<Vec<_>>())?;
     let server = block_on(oh_my_dev_company::start_desktop(demo)).map_err(|err| err.to_string())?;
     let key = server
         .desktop_key
@@ -96,7 +105,7 @@ fn launch(app: &AppHandle) -> Result<(), String> {
     let page = url
         .filter(|url| port != 0 && office_page(url, port))
         .ok_or("로컬 업무 화면 주소를 확인할 수 없습니다.")?;
-    open_window(app, "main", page, port, key)
+    open_window(app, "main", page, port, key, demo)
         .map_err(|err| format!("업무 창을 열 수 없습니다.\n{err}"))
 }
 
@@ -160,6 +169,20 @@ fn report(message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_demo_launches_do_not_open_the_owner_workspace() {
+        assert_eq!(demo_mode(&[]), Ok(false));
+        assert_eq!(demo_mode(&["--demo".into()]), Ok(true));
+        for invalid in [
+            vec!["--demo", "--demo"],
+            vec!["--demo", "path"],
+            vec!["--demO"],
+            vec!["--debug", "--demo"],
+        ] {
+            assert!(demo_mode(&invalid.into_iter().map(Into::into).collect::<Vec<_>>()).is_err());
+        }
+    }
 
     #[test]
     fn navigation_requires_an_office_page_on_the_bound_origin() {

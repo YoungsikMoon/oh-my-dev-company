@@ -54,15 +54,15 @@ export function useDelivery(props: DeliveryProps) {
   const approvalButton = (close?: () => void) =>
     eligible && project && review ? (
       <Approval
-        key={review.commit}
+        key={review.approvalScope}
         review={review}
         project={project}
         blocked={blocked}
         approve={() => {
           if (blocked || !visible || !canApprove(props, review)) return;
-          const { commit, base, tree, reportId } = review;
+          const { commit, base, tree, reportId, approvalScope } = review;
           close?.();
-          send(path + '/apply', { commit, base, tree, reportId });
+          send(path + '/apply', { commit, base, tree, reportId, approvalScope });
         }}
       />
     ) : null;
@@ -177,6 +177,7 @@ function Approval({
         <DialogTitle id={label}>원본 반영 전 최종 확인</DialogTitle>
         <DialogContent className="rd-dialog">
           <Target review={review} project={project} />
+          <RemovedFiles review={review} />
           <ReviewChecks checks={review.checks} />
           <ReviewDiff diff={review.diff} view={view} />
           <p>
@@ -242,6 +243,7 @@ export function DeliveryReview({
         </summary>
         <Target review={review} project={project} />
       </details>
+      <RemovedFiles review={review} />
       <ReviewDiff diff={review.diff} view={view} />
       <ReviewChecks checks={review.checks} />
       {notice}
@@ -279,12 +281,42 @@ export function DeliveryReview({
   );
 }
 
+function RemovedFiles({ review }: { review: Delivery }) {
+  if (!review.removed?.length) return null;
+  return (
+    <section className="rd-checks" aria-label="이동 및 삭제 확인">
+      <h3>{review.applied ? '원본에서 사라진 경로' : '승인하면 원본에서 사라지는 경로'}</h3>
+      {review.removed.map((path) => {
+        const move = review.moved?.find((m) => m.from === path);
+        return (
+          <div key={path} className="rd-partial">
+            <TriangleAlert size={15} aria-hidden="true" />
+            <span>
+              {move ? '이동' : '삭제'} · <bdi>{path}</bdi>
+              {move && (
+                <>
+                  {' '}
+                  → <bdi>{move.to}</bdi>
+                </>
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
 export function ReviewChecks({ checks }: { checks: string[] }) {
-  const realTests = checks.some((check) => /^통과 · 실제 Vitest ·/.test(check));
+  const realTests = checks.some(
+    (check) =>
+      /^통과 · 실제 (?:Vitest|pytest|Cargo test) ·/.test(check) && !check.includes(' (변경 전'),
+  );
   const hasProjectTests =
     realTests ||
-    checks.some((check) =>
-      /^(?:통과|일부 미검증|미검증|실패) · 격리 테스트 .+ · 통과 \d+건 · 실패 \d+건/.test(check),
+    checks.some(
+      (check) =>
+        !check.includes(' (변경 전') &&
+        /^(?:통과|일부 미검증|미검증|실패) · 격리 테스트 .+ · 통과 \d+건 · 실패 \d+건/.test(check),
     );
   return (
     <section className="rd-checks" aria-label="자동 검사 결과">

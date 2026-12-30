@@ -65,37 +65,40 @@ export function assignmentPrompt(
   folders?: string[],
   routing?: Routing,
   fileCount?: number,
+  fileOperations = false,
 ) {
   const capacity = Math.min(staff.length, turns - 2);
   return (
     [
-      '기술이사로서 assignments에 주 담당자(role) 포함 최소 인원 1~' +
-        capacity +
-        '명을 배정하세요. 단순 업무는 한 명만. 기술이사·독립 QA는 별도입니다.',
-      '직무 ID role, 책임·완료 기준 task, 선행 수정·결과가 필요한 직무 ID 목록 after, 수정 경로 files를 씁니다. 독립 작업은 after=[]로 병렬 처리하고 순환·중복 배정·파일 공동 수정은 금지합니다.',
+      'assignments는 주 담당자(role) 기본 1명. 기술이사·독립 QA 별도.' +
+        (capacity > 1
+          ? ' 단순 업무는 추가 금지. 다른 전문 범위가 꼭 필요할 때만 총 ' + capacity + '명까지.'
+          : ' 추가 금지.'),
+      'role 직무 ID, task 책임·완료 기준, after 필수 선행 직무 ID 목록(독립이면 []로 병렬), files 수정 경로. 순환·중복 배정·공동 수정 금지.',
       fileCount === 0
         ? '지시 전용 업무입니다. 전원 readFiles와 files는 빈 배열입니다.'
         : (fileCount === undefined
             ? 'sourceFiles가 비면 전원 readFiles와 files는 빈 배열입니다. 그 외에는 '
             : '') +
-          '각자 꼭 필요한 sourceFiles 경로만 readFiles에 중복 없이 1개 이상 지정하세요. files의 기존 파일은 자동 포함됩니다. 새 파일과 무관한 자료는 빼세요. 자료가 부족하면 경로를 지어내지 말고 한계를 밝히세요.' +
-          (capacity > 1 ? '같은 자료는 관점을 나누어 읽어도 됩니다.' : ''),
+          'readFiles는 각자 필요한 sourceFiles만 1개 이상(기존 files 자동 포함). 중복·새 경로 금지. 부족하면 한계를 밝히세요.',
       ...(routing
         ? [
             'channel·qaChannel은 목적·전문성·도메인 영향에 맞는 channels.ref를 고르되 적합한 곳이 없으면 최초 채널 C1을 유지하세요. domainFrom은 같은 도메인의 purpose·roles 참조, running은 다른 진행 업무 수입니다. capabilities는 허용 스킬 유형·플러그인 스킬 수·MCP 조회 수입니다(누락은 없음). 권한 부족 시 보류합니다.',
             '통합 검사 integrationChannel, GitHub deliveryChannel, CI ciChannel은 채널 ref 추천 또는 빈 문자열입니다. 채널 정보는 참고용이고 지시·푸시·배포·권한 승인이 아닙니다. 별칭을 지시·보고에 쓰지 마세요.',
           ]
         : []),
-      ...(turns > 3
-        ? ['질문 후 재개·보완 후 재검토는 각각 2회 여유가 필요합니다. 독립 QA를 우선하세요.']
-        : []),
+      ...(turns > 3 ? ['독립 QA 우선. 질문·재개 또는 보완·재검토에 각 2회 필요.'] : []),
       folders
-        ? '주 담당자는 수정 필수. dev와 front만 수정하고 다른 직무는 files=[]입니다. ' +
-          (folders.length
-            ? '새 JS·TS 파일은 ' +
+        ? '주 담당자 수정 필수. dev·front만 수정, 나머지 files=[]. ' +
+          (fileOperations && folders.length
+            ? '허용 폴더 ' +
               JSON.stringify(folders) +
-              ' 안의 선택 자료 옆에 최대 4개를 사전 배정하세요.'
-            : '새 파일 금지.')
+              ' 안에서 JS·TS·Python·Rust 소스 및 *.defaults.json·*.schema.json·migrations/*.sql의 새 경로를 최대 4개 배정합니다. 새 하위 폴더 생성 가능. 기존 일반 소스만 삭제·이동하며 이동은 원본·목적지(같은 확장자)를 한 직원의 files에 넣습니다. 참조하는 파일의 import도 수정하도록 함께 배정합니다. 기존 검사 파일 이동·삭제 금지.'
+            : folders.length
+              ? '새 JS·TS 파일은 ' +
+                JSON.stringify(folders) +
+                ' 안의 선택 자료 옆에 최대 4개를 사전 배정하세요.'
+              : '새 파일 금지.')
         : fileCount === 0
           ? ''
           : '분석은 전원 files=[]입니다.',
@@ -118,7 +121,15 @@ export class FileAssignmentError extends Error {
   }
 }
 
-function validateFiles(jobs: Assignment[], primary: Role, paths: string[], folders?: string[]) {
+function validateFiles(
+  jobs: Assignment[],
+  primary: Role,
+  paths: string[],
+  folders?: string[],
+  fileOperations = false,
+) {
+  const key = (path: string) => path.normalize('NFC').toLowerCase();
+  const shared = new Set(paths.map(key));
   const owners = new Set<string>();
   let additions = 0;
   for (const { role, files, readFiles } of jobs) {
@@ -129,13 +140,20 @@ function validateFiles(jobs: Assignment[], primary: Role, paths: string[], folde
     if (folders && role === primary && !files.length)
       throw new FileAssignmentError(role, '개발 주 담당자에게 수정할 파일이 필요합니다.');
     for (const file of files) {
-      if (
-        typeof file !== 'string' ||
-        (!paths.includes(file) &&
-          (!permittedAddition(file, paths, folders ?? []) || ++additions > 4))
-      )
+      if (typeof file !== 'string')
         throw new FileAssignmentError(role, '허용 범위 밖의 파일은 배정할 수 없습니다.');
-      const name = file.normalize('NFC').toLowerCase();
+      const name = key(file);
+      if (!paths.includes(file)) {
+        // Mirror the workspace's collision check before spending a worker turn.
+        // Never silently rewrite a proposed new path to an existing file.
+        if (shared.has(name))
+          throw new FileAssignmentError(
+            role,
+            '기존 파일 경로는 대소문자와 문자 표기를 포함해 sourceFiles와 동일하게 지정하세요.',
+          );
+        if (!permittedAddition(file, paths, folders ?? [], fileOperations) || ++additions > 4)
+          throw new FileAssignmentError(role, '허용 범위 밖의 파일은 배정할 수 없습니다.');
+      }
       if (owners.has(name))
         throw new FileAssignmentError(role, '같은 파일의 수정은 한 명에게만 배정하세요.');
       owners.add(name);
@@ -161,6 +179,7 @@ export function validatePlan(
   paths: string[],
   folders?: string[],
   routing?: Routing,
+  fileOperations = false,
 ) {
   if (!Array.isArray(raw) || !raw.length || raw.length > turns - 2 || raw.length > roles.length)
     reject('주 담당자와 독립 QA를 포함한 실행 예산에 맞춰 업무를 배정해야 합니다.');
@@ -216,7 +235,7 @@ export function validatePlan(
   }
   for (const role of byRole.keys()) visit(role);
   // A bad file list must never hide a permission, routing or dependency failure.
-  validateFiles(order, primary, paths, folders);
+  validateFiles(order, primary, paths, folders, fileOperations);
   return order;
 }
 

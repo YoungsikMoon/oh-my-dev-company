@@ -27,8 +27,8 @@ import {
 } from '../../../packages/contracts/index.ts';
 import { api } from './api';
 import { People } from './Avatar';
-import { time } from './Conversation';
 import {
+  time,
   decisionTarget,
   type TaskTab,
   labels,

@@ -1,9 +1,11 @@
+import { inspectRuntimes } from './languageRuntimes.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { KnowledgeMemory, KnowledgeView } from '../../packages/contracts/knowledge.ts';
 import { digest } from './analysisPolicy.ts';
 import { aiSettings, projectInfo } from './aiSettings.ts';
-import { excerpt } from './directorModel.ts';
+import { safeNote, recordChange, sameScope, relations } from './memoryPolicy.ts';
+import { sourceReport, reference, notes, memoryView, proposals } from './memoryHistory.ts';
 import { keywords } from './domainContext.ts';
 import { fields, reject } from './projects.ts';
 import {
@@ -14,7 +16,6 @@ import {
   type IndexContext,
   type Snapshot,
 } from './knowledgeIndex.ts';
-import { sensitive } from './inventory-files.ts';
 
 type Advisory = Pick<KnowledgeMemory, 'id' | 'source' | 'text'> & {
   scope: 'project' | 'domain' | 'task';
@@ -26,102 +27,6 @@ function identifier(input: unknown) {
     reject('기억의 범위와 근거를 확인해 주세요.');
   return input;
 }
-function safeNote(value: unknown) {
-  if (typeof value !== 'string' || value.length > 420) return false;
-  const text = value.trim();
-  return (
-    !!text &&
-    !sensitive(text) &&
-    !/[\\\/]/.test(text.replace(/\b(?:UI\/UX|CI\/CD|I\/O)\b/gi, '')) &&
-    !/[\p{L}\p{N}_.-]+\.(?:[cm]?[jt]sx?|py|java|rs|go|cs|sql|json|ya?ml|env|pem|toml|md|css|html|php|vue|rb|kt|cpp|log|txt)\b/iu.test(
-      text,
-    ) &&
-    excerpt(text, 420) === text &&
-    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?82[- ]?|0)1\d[- ]?\d{3,4}[- ]?\d{4}|\b\d{6}-?[1-4]\d{6}\b|(?:password|secret|access[_ -]?key|api[_ -]?key|token|authorization|비밀번호|인증키|비밀키|토큰)\s*[:=]|(?:https?|file):\/\/|(?:^|\s)(?:\/|[a-z]:\\)|(?:const|import|export|function|class)\s+[\w$].*(?:[={]|from\s+['"])/im.test(
-      text,
-    )
-  );
-}
-// Only include file names still visible under the current, revalidated source policy.
-function history({ db, projectId }: IndexContext, snapshot?: Snapshot) {
-  const allow = new Set(snapshot?.files.map((f) => f.path));
-  const paths =
-    db.prepare(`SELECT item.value path FROM events e, json_each(e.payload,'$.execution.readFiles') item
-    WHERE e.runId=? AND e.kind='attempt.finished' AND item.type='text'
-    UNION SELECT item.value path FROM events e,json_each(e.payload,'$.execution.changedFiles') item
-    WHERE e.runId=? AND e.kind='attempt.finished' AND item.type='text' ORDER BY path LIMIT 257`);
-  return db
-    .prepare(
-      `SELECT p.id postId,p.title,p.updatedAt,b.domainId,r.id runId,r.mode,r.closedAt,r.status,
-    json_type(r.settings,'$.live')='object' live,
-    CASE WHEN json_valid(r.plan) THEN json_extract(r.plan,'$.delivery.appliedAt') END applied,
-    (SELECT state.value FROM events e,json_each(e.payload,'$.changes') state
-     WHERE e.runId=r.id AND e.kind='attempt.finished' AND state.key IN (
-       SELECT json_extract(n.value,'$.id') FROM events a,json_each(a.payload,'$.add') n
-       WHERE a.runId=r.id AND json_extract(n.value,'$.role')='qa') ORDER BY e.seq DESC LIMIT 1) qa
-    FROM posts p JOIN boards b ON p.boardId=b.id AND b.projectId=p.projectId
-    JOIN domains d ON b.domainId=d.id AND d.projectId=p.projectId
-    JOIN runs r ON r.id=(SELECT id FROM runs WHERE postId=p.id ORDER BY round DESC LIMIT 1)
-    WHERE p.projectId=? AND b.active=1 AND b.archived=0 AND d.archived=0
-    ORDER BY p.updatedAt DESC,p.number DESC LIMIT 40`,
-    )
-    .all(projectId)
-    .map((row) => {
-      const evidenceFiles =
-        allow.size && row.live ? paths.all(row.runId, row.runId).map((f) => String(f.path)) : [];
-      return {
-        postId: String(row.postId),
-        title: String(row.title),
-        updatedAt: String(row.updatedAt),
-        domainId: String(row.domainId),
-        verified: !!(
-          row.live &&
-          row.status === 'succeeded' &&
-          row.closedAt &&
-          row.qa === 'passed' &&
-          (row.mode !== 'development' || row.applied)
-        ),
-        covered: evidenceFiles.length > 0 && evidenceFiles.every((p) => allow.has(p)),
-        ...(evidenceFiles.length
-          ? { files: evidenceFiles.filter((p) => allow.has(p)).slice(0, 12) }
-          : {}),
-      };
-    });
-}
-function reference(ctx: IndexContext, id: string, snapshot?: Snapshot) {
-  const row = ctx.db
-    .prepare(
-      'SELECT p.id,p.version,p.updatedAt,b.domainId,r.id runId,r.status,r.closedAt FROM posts p JOIN boards b ON b.id=p.boardId AND b.projectId=p.projectId JOIN domains d ON d.id=b.domainId AND d.projectId=b.projectId JOIN runs r ON r.postId=p.id WHERE p.projectId=? AND p.id=? AND d.archived=0 AND b.archived=0 AND b.active=1 ORDER BY r.round DESC LIMIT 1',
-    )
-    .get(ctx.projectId, id);
-  if (!row) return;
-  return { domainId: String(row.domainId), stamp: digest([row, snapshot?.stamp]) };
-}
-function notes(ctx: IndexContext, snapshot?: Snapshot, stale = false): KnowledgeMemory[] {
-  return ctx.db
-    .prepare('SELECT * FROM project_memory WHERE projectId=? ORDER BY updatedAt DESC,id LIMIT 80')
-    .all(ctx.projectId)
-    .map((row) => {
-      const sourcePostId = row.sourcePostId ? String(row.sourcePostId) : undefined;
-      return {
-        id: String(row.id),
-        text: String(row.text),
-        source: row.source as KnowledgeMemory['source'],
-        updatedAt: String(row.updatedAt),
-        ...((row.domainId && { domainId: String(row.domainId) }) || {}),
-        ...((row.postId && { postId: String(row.postId) }) || {}),
-        ...(sourcePostId && { sourcePostId }),
-        shareAI: !!row.shareAI,
-        shareAgent: !!row.shareAgent,
-        stale:
-          !!sourcePostId &&
-          (stale ||
-            !row.evidence ||
-            row.evidence !== reference(ctx, sourcePostId, snapshot)?.stamp),
-      };
-    });
-}
-
 function scope(ctx: IndexContext) {
   const info = projectInfo(ctx.db, ctx.projectId);
   const policy = aiSettings(ctx.db, ctx.projectId, false).project;
@@ -145,6 +50,7 @@ function read(ctx: IndexContext, tx: Tx, known?: Snapshot): KnowledgeView {
   const state = indexState(ctx);
   const snap = state.snapshot;
   const stale = !!snap && snap.stamp !== known?.stamp && isStale(ctx, snap);
+  const runtimes = snap?.structure && !stale ? inspectRuntimes() : undefined;
   return tx(() => {
     const current = indexState(ctx);
     const invalid =
@@ -160,8 +66,8 @@ function read(ctx: IndexContext, tx: Tx, known?: Snapshot): KnowledgeView {
       reused: snap?.reused ?? 0,
       scanned: snap?.scanned ?? 0,
       files: snap && !invalid ? publicFiles(snap) : [],
-      memories: notes(ctx, current.snapshot, invalid),
-      history: history(ctx, invalid ? undefined : snap),
+      ...(snap?.structure && !invalid && { structure: snap.structure, runtimes }),
+      ...memoryView(ctx, current.snapshot, invalid),
     };
   }, true);
 }
@@ -172,20 +78,88 @@ function mutateNote(
   now: string,
 ) {
   const { db, projectId } = ctx;
-  const id = b.id !== undefined ? identifier(b.id) : randomUUID();
-  const prior = db
-    .prepare('SELECT shareAI FROM project_memory WHERE projectId=? AND id=?')
-    .get(projectId, id);
+  const id = b.id === undefined ? randomUUID() : identifier(b.id);
+  const rows = notes(ctx, snapshot);
+  const prior = rows.find((n) => n.id === id);
   if (b.id !== undefined && !prior) reject('이 프로젝트의 기억을 찾지 못했습니다.', 404);
+  const erase = db.prepare('DELETE FROM project_memory WHERE id=? AND projectId=?');
   if (b.op === 'delete') {
-    db.prepare('DELETE FROM project_memory WHERE id=? AND projectId=?').run(id, projectId);
+    if (!prior) reject('삭제할 기억을 지정하세요.');
+    erase.run(id, projectId);
+    recordChange(ctx, id, 'deleted', now);
     return !!prior?.shareAI;
   }
+  let receipt: { runId: string; proof: string } | undefined;
+  if (b.proposalStamp !== undefined || b.op === 'dismiss') {
+    const candidate = proposals(ctx, snapshot, rows).find(
+      (v) => v.postId === b.sourcePostId && v.stamp === b.proposalStamp,
+    );
+    if (!candidate) return reject('제안의 출처나 근거가 변경되었습니다. 다시 확인하세요.', 409);
+    if (
+      b.op !== 'dismiss' &&
+      (prior ||
+        b.mergeId !== undefined ||
+        b.postId !== undefined ||
+        b.shareAgent ||
+        candidate.domainId !== b.domainId)
+    )
+      reject('제안은 해당 업무의 도메인 안에서 별도로 검토해야 합니다.');
+    const proposal = db
+      .prepare(
+        'DELETE FROM memory_proposals WHERE runId=(SELECT id FROM runs WHERE postId=? ORDER BY round DESC LIMIT 1) RETURNING runId',
+      )
+      .get(candidate.postId);
+    if (!proposal || !snapshot) return conflict();
+    receipt = { runId: String(proposal.runId), proof: snapshot.stamp };
+    if (b.op === 'dismiss') {
+      recordChange(ctx, id, 'dismissed', now);
+      return false;
+    }
+  }
+  if (
+    typeof b.shareAI !== 'boolean' ||
+    typeof b.shareAgent !== 'boolean' ||
+    (b.renew !== undefined && typeof b.renew !== 'boolean')
+  )
+    reject('기억 공유 범위와 재확인을 확인하세요.');
+  if (
+    prior &&
+    !b.shareAI &&
+    !b.shareAgent &&
+    !b.renew &&
+    b.mergeId === undefined &&
+    unchanged(b, prior)
+  ) {
+    db.prepare('UPDATE project_memory SET shareAI=0,shareAgent=0 WHERE projectId=? AND id=?').run(
+      projectId,
+      id,
+    );
+    recordChange(ctx, id, 'hidden', now);
+    return prior.shareAI;
+  }
+  if (prior?.sourcePostId && prior.domainId && prior.domainId !== b.domainId)
+    reject('근거 업무의 도메인을 변경할 수 없습니다.');
+  if (prior?.sourcePostId) {
+    const proof = db.prepare('SELECT proof,runId FROM memory_receipts WHERE memoryId=?').get(id);
+    if (
+      proof &&
+      (proof.proof !== snapshot?.stamp ||
+        proof.runId !==
+          db
+            .prepare('SELECT id FROM runs WHERE postId=? ORDER BY round DESC LIMIT 1')
+            .get(prior.sourcePostId)?.id)
+    )
+      reject('제안의 근거가 바뀌었습니다. 새 검토를 받거나 공유를 해제하세요.', 409);
+  }
+  if (prior?.expired && !b.renew) reject('오래된 기억입니다. 내용을 재확인해 주세요.', 409);
+  if (prior?.sourcePostId && prior.sourcePostId !== b.sourcePostId)
+    reject('근거 업무를 변경할 수 없습니다.');
   if (!safeNote(b.text))
     reject('개인정보·인증정보·코드·경로를 제외한 짧은 요약을 420자 이내로 입력하세요.');
-  const domain = b.domainId === undefined ? null : identifier(b.domainId);
-  const post = b.postId === undefined ? null : identifier(b.postId);
-  const source = b.sourcePostId === undefined ? null : identifier(b.sourcePostId);
+  const text = String(b.text).trim();
+  const domain = b.domainId === undefined ? undefined : identifier(b.domainId);
+  const post = b.postId === undefined ? undefined : identifier(b.postId);
+  const source = b.sourcePostId === undefined ? undefined : identifier(b.sourcePostId);
   const task = post ? reference(ctx, post) : undefined;
   const evidence = source ? reference(ctx, source, snapshot) : undefined;
   if (
@@ -198,39 +172,83 @@ function mutateNote(
         (task && domain !== task.domainId)))
   )
     reject('현재 프로젝트의 활성 도메인과 업무를 선택해 주세요.');
-  if (
-    typeof b.shareAI !== 'boolean' ||
-    typeof b.shareAgent !== 'boolean' ||
-    (b.shareAgent && (domain || post || source))
-  )
+  if (b.shareAgent && (domain || post || source))
     reject('외부 AI 공유는 직접 작성한 프로젝트 공통 기억만 가능합니다.');
   if (b.shareAI && source) {
-    const report = history(ctx, snapshot).find((p) => p.postId === source);
+    if (
+      prior?.sourcePostId &&
+      db
+        .prepare('SELECT evidence FROM project_memory WHERE projectId=? AND id=?')
+        .get(projectId, id)?.evidence !== evidence?.stamp
+    )
+      reject('저장된 근거가 변경되거나 초기화되었습니다. 새로 검토해 주세요.', 409);
+    const report = sourceReport(ctx, source, snapshot);
     if (!report?.verified)
       reject('검증 및 원본 반영이 끝난 최신 보고의 요약만 AI에 공유할 수 있습니다.');
     if (!report.covered)
       reject('근거 업무에서 참고·변경한 모든 파일을 포함해 소스 구조를 분석해 주세요.', 409);
+    if (domain && evidence?.domainId !== domain) reject('근거 업무의 도메인이 다릅니다.');
   }
-  if (
-    !prior &&
-    db.prepare('SELECT 1 FROM project_memory WHERE projectId=? LIMIT 1 OFFSET 79').get(projectId)
-  )
-    reject('프로젝트 기억은 최대 80개입니다.');
+  if (!prior && rows.length >= 80) reject('프로젝트 기억은 최대 80개입니다.');
+  const scope = { domainId: domain, postId: post, sourcePostId: source };
+  const merge = b.mergeId === undefined ? undefined : rows.find((n) => n.id === b.mergeId);
+  if (b.mergeId !== undefined) {
+    if (
+      !prior ||
+      !merge ||
+      !prior.similarIds?.includes(merge.id) ||
+      !sameScope(merge, prior) ||
+      !sameScope(prior, scope) ||
+      merge.stale
+    )
+      reject('같은 범위의 중복 기억만 병합할 수 있습니다.', 409);
+    erase.run(merge!.id, projectId);
+    recordChange(ctx, merge!.id, 'deleted', now);
+  }
+  const { conflictIds } = relations(
+    { id, text, ...scope },
+    rows.filter((n) => n !== merge),
+  );
+  if (conflictIds.length && (b.shareAI || b.shareAgent))
+    reject('상충하는 기억을 먼저 정리한 뒤 공유하세요.', 409);
+  for (const other of conflictIds) {
+    db.prepare('UPDATE project_memory SET shareAI=0,shareAgent=0 WHERE projectId=? AND id=?').run(
+      projectId,
+      other,
+    );
+    recordChange(ctx, other, 'hidden', now);
+  }
   db.prepare(
     "INSERT INTO project_memory(id,projectId,domainId,postId,sourcePostId,text,source,shareAI,shareAgent,evidence,updatedAt) VALUES(?,?,?,?,?,?,'owner',?,?,?,?) ON CONFLICT(id) DO UPDATE SET domainId=excluded.domainId,postId=excluded.postId,sourcePostId=excluded.sourcePostId,text=excluded.text,source='owner',shareAI=excluded.shareAI,shareAgent=excluded.shareAgent,evidence=excluded.evidence,updatedAt=excluded.updatedAt WHERE project_memory.projectId=excluded.projectId",
   ).run(
     id,
     projectId,
-    domain,
-    post,
-    source,
-    String(b.text).trim(),
+    domain ?? null,
+    post ?? null,
+    source ?? null,
+    text,
     +b.shareAI,
     +b.shareAgent,
     evidence?.stamp ?? null,
     now,
   );
-  return b.shareAI || !!prior?.shareAI;
+  if (receipt && snapshot)
+    db.prepare('INSERT INTO memory_receipts VALUES(?,?,?,?)').run(
+      id,
+      receipt.runId,
+      receipt.proof,
+      snapshot.commit,
+    );
+  recordChange(ctx, id, merge ? 'merged' : !prior ? 'added' : b.renew ? 'renewed' : 'changed', now);
+  return b.shareAI || !!prior?.shareAI || !!merge?.shareAI || !!conflictIds.length;
+}
+function unchanged(b: Record<string, unknown>, n: KnowledgeMemory) {
+  return (
+    b.text === n.text &&
+    b.domainId === n.domainId &&
+    b.postId === n.postId &&
+    b.sourcePostId === n.sourcePostId
+  );
 }
 export function knowledge(db: DatabaseSync, tx: Tx, projectId: string, key: string, raw: unknown) {
   const ctx = { db, projectId };
@@ -244,6 +262,9 @@ export function knowledge(db: DatabaseSync, tx: Tx, projectId: string, key: stri
     'domainId',
     'shareAI',
     'shareAgent',
+    'proposalStamp',
+    'renew',
+    'mergeId',
   ]);
   const op = b.op;
   const current = scope(ctx);
@@ -253,13 +274,15 @@ export function knowledge(db: DatabaseSync, tx: Tx, projectId: string, key: stri
   }
   if (current.archived) reject('보관한 프로젝트의 지식은 읽기 전용입니다.', 409);
   if (
-    !['save', 'delete', 'reset', 'refresh'].includes(String(op)) ||
+    !['save', 'delete', 'reset', 'refresh', 'dismiss'].includes(String(op)) ||
     typeof op !== 'string' ||
     !Number.isSafeInteger(b.revision) ||
     !/^[\w-]{8,128}$/.test(key)
   )
     reject('요청과 변경 버전을 확인해 주세요.');
-  if (op !== 'save') fields(raw, op === 'delete' ? ['op', 'revision', 'id'] : ['op', 'revision']);
+  if (op === 'dismiss') fields(raw, ['op', 'revision', 'sourcePostId', 'proposalStamp']);
+  else if (op !== 'save')
+    fields(raw, op === 'delete' ? ['op', 'revision', 'id'] : ['op', 'revision']);
   const fingerprint = digest([projectId, b]);
   const replay = () => {
     const r = db.prepare('SELECT fingerprint FROM knowledge_requests WHERE requestId=?').get(key);
@@ -275,7 +298,15 @@ export function knowledge(db: DatabaseSync, tx: Tx, projectId: string, key: stri
       : op === 'reset'
         ? undefined
         : state.snapshot;
-  if (op === 'save' && b.sourcePostId && isStale(ctx, next))
+  const hiding =
+    op === 'save' &&
+    b.id &&
+    !b.renew &&
+    !b.mergeId &&
+    b.shareAI === false &&
+    b.shareAgent === false &&
+    notes(ctx, next).some((n) => n.id === b.id && unchanged(b, n));
+  if (op === 'save' && b.sourcePostId && !hiding && isStale(ctx, next))
     reject('소스가 변경되었습니다. 지식을 새로 분석한 후 근거를 확인해 주세요.', 409);
   tx(() => {
     if (replay()) return;
@@ -289,10 +320,15 @@ export function knowledge(db: DatabaseSync, tx: Tx, projectId: string, key: stri
       conflict();
     if (op === 'reset')
       db.prepare(
+        'DELETE FROM memory_proposals WHERE runId IN (SELECT r.id FROM runs r JOIN posts p ON r.postId=p.id WHERE p.projectId=?)',
+      ).run(projectId);
+    if (op === 'reset')
+      db.prepare(
         'UPDATE project_memory SET evidence=NULL,shareAI=0 WHERE projectId=? AND sourcePostId IS NOT NULL',
       ).run(projectId);
     const invalidate =
-      op === 'reset' || ((op === 'save' || op === 'delete') && mutateNote(ctx, b, next, now));
+      op === 'reset' ||
+      ((op === 'save' || op === 'delete' || op === 'dismiss') && mutateNote(ctx, b, next, now));
     if (invalidate) db.prepare('UPDATE projects SET version=version+1 WHERE id=?').run(projectId);
     db.prepare(
       'INSERT INTO project_knowledge(projectId,revision,snapshot) VALUES(?,?,?) ON CONFLICT(projectId) DO UPDATE SET revision=excluded.revision,snapshot=excluded.snapshot',

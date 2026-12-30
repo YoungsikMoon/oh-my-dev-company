@@ -327,6 +327,22 @@ async function verify({
       ),
     )),
   );
+  await field('.wr-scroll .report-brief');
+  const reportLabels = () =>
+    evaluate(() => [...document.querySelectorAll('.report-brief dt')].map((el) => el.innerText));
+  const expected = ['결론', '주요 변경', '검증 결과', '변경 파일', '미확인·위험', '대표 결정'];
+  assert.deepEqual(await reportLabels(), expected);
+  assert(
+    await evaluate(
+      () =>
+        document.querySelector('.report-brief')?.innerText.includes('모의') &&
+        !document.querySelector('.report-original[open],.report-records[open]'),
+    ),
+  );
+  await click('.report-original > summary');
+  await field('.report-original[open] .om-markdown');
+  await click('.report-original > summary');
+  await click('.report-records > summary');
   await field('.wr-recap');
   assert.equal(
     await evaluate(() =>
@@ -338,6 +354,15 @@ async function verify({
     false,
     'Demo reports must not render a numeric flag between review and the decision buttons',
   );
+  await click('.report-records > summary');
+  await click('#task-tab-chat');
+  await field('.om-report .report-brief');
+  assert.deepEqual(await reportLabels(), expected);
+  await click('.om-report .report-original > summary');
+  await field('.om-report .report-original[open] .om-markdown');
+  await click('.om-report .report-original > summary');
+  await click('#task-tab-report');
+  await field('.wr-scroll .report-brief');
   await snap('report');
 
   await open();
@@ -431,6 +456,14 @@ async function verify({
     instruction,
   );
   await snap('confirmation');
+  const reviewedText = instruction + ' (확인)';
+  await fill('textarea[aria-label="실행할 지시"]', reviewedText);
+  await click('.om-follow-actions button', '수정한 지시를 입력창에 남기기');
+  await closed();
+  assert.equal(await evaluate((css) => document.querySelector(css).value, draft), reviewedText);
+  assert.equal((await post()).round, 1);
+  await fill(draft, instruction);
+  await key('Enter', 13);
   await click('.om-follow-actions button', '취소');
   await closed();
   assert.equal((await post()).round, 1);

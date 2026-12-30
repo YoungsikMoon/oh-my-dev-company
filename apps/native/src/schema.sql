@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS projects (
   ) STRICT;
   CREATE UNIQUE INDEX IF NOT EXISTS one_report ON comments(runId) WHERE kind = 'report';
   CREATE INDEX IF NOT EXISTS comment_order ON comments(postId);
+  CREATE INDEX IF NOT EXISTS unread_reports ON comments(postId) WHERE kind='report' AND readAt IS NULL;
   CREATE TABLE IF NOT EXISTS chat_images (
     id TEXT PRIMARY KEY,
     postId TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,

@@ -278,9 +278,14 @@ export function trackedSources(root: string): string[] {
   });
 }
 
-function clean(dir: string, paths: string[], scope: 'selected' | 'review' | 'all' = 'all') {
+function clean(
+  dir: string,
+  paths: string[],
+  scope: 'selected' | 'review' | 'all' = 'all',
+  allowEmpty = false,
+) {
   const files = readSources(dir, paths, true).map((f) => f.path);
-  if (!files.length) reject('개발할 파일을 선택해 주세요.');
+  if (!files.length && !allowEmpty) reject('개발할 파일을 선택해 주세요.');
   const index = query(dir, 'ls-files', '-v', '-z').split('\0').filter(Boolean);
   if (
     index.some((line) => !line.startsWith('H ')) ||
@@ -425,8 +430,27 @@ export function checkoutCheckTree(
   tree: string,
   destination: string,
 ): void {
+  checkoutCheckCopy(dir, base, destination, { kind: 'candidate', tree });
+}
+
+// Diagnose a failed suite against the exact base in a separate sandbox.
+// Reconstruct its index locally, without changing the review index or HEAD.
+export function checkoutCheckBase(dir: string, base: string, destination: string): void {
+  checkoutCheckCopy(dir, base, destination, { kind: 'base' });
+}
+
+function checkoutCheckCopy(
+  dir: string,
+  base: string,
+  destination: string,
+  request: { kind: 'base' } | { kind: 'candidate'; tree: string },
+) {
   guarded(() => {
     dir = reviewCopy(dir, base);
+    const tree =
+      request.kind === 'base'
+        ? oid(query(dir, 'rev-parse', '--verify', base + '^{tree}'))
+        : oid(request.tree);
     const target = localRoot(destination);
     const rel = relative(dir, target);
     if (!rel || (!isAbsolute(rel) && !rel.startsWith('..' + sep)) || readdirSync(target).length)
@@ -437,7 +461,8 @@ export function checkoutCheckTree(
     const temp = mkdtempDisposableSync(join(target, '.office-index-'));
     try {
       const index = join(temp.path, 'index');
-      copyFileSync(inspected, index, constants.COPYFILE_EXCL);
+      if (request.kind === 'base') git(dir, ['read-tree', tree], { index });
+      else copyFileSync(inspected, index, constants.COPYFILE_EXCL);
       if (git(dir, ['write-tree'], { index }).toString('ascii').trim() !== oid(tree))
         reject(changed, 409);
       checkSnapshot(dir, tree, target, false);
@@ -451,14 +476,40 @@ export function checkoutCheckTree(
   });
 }
 
-function difference(dir: string, base: string, tree: string, paths: string[], added: string[]) {
+// Do not feed missing paths back into readSources. A deletion must still
+// correspond to an exact tracked path in both the selection and the base tree.
+function surviving(dir: string, paths: string[], added: string[], removed: string[]) {
+  const selected = paths.map((p) => p.replaceAll('\\', '/'));
+  if (
+    removed.length > 4 ||
+    added.length > 4 ||
+    new Set(removed).size !== removed.length ||
+    new Set(added).size !== added.length ||
+    removed.some((p) => !selected.includes(p) || checkedPath(dir, p)) ||
+    added.some((p) => selected.includes(p))
+  )
+    reject(changed, 409);
+  return [...selected.filter((p) => !removed.includes(p)), ...added];
+}
+
+function difference(
+  dir: string,
+  base: string,
+  tree: string,
+  paths: string[],
+  added: string[],
+  removed: string[],
+) {
   const args = ['diff', '--no-renames', '--no-ext-diff', '--no-textconv'];
   const raw = query(dir, ...args, '--raw', '-z', '--no-abbrev', oid(base), oid(tree), '--').split(
     '\0',
   );
   const allowed = paths.map((p) => p.replaceAll('\\', '/'));
   const pending = new Set(added);
+  const deletions = new Set(removed);
   for (let i = 0; i < raw.length - 1; i += 2) {
+    if (/^:100644 000000 [a-f0-9]{40} 0{40} D$/.test(raw[i]) && deletions.delete(raw[i + 1]))
+      continue;
     if (/^:000000 100644 0{40} [a-f0-9]{40} A$/.test(raw[i]) && pending.delete(raw[i + 1]))
       continue;
     if (
@@ -467,7 +518,7 @@ function difference(dir: string, base: string, tree: string, paths: string[], ad
     )
       reject('선택한 기존 파일의 내용만 수정할 수 있습니다.', 409);
   }
-  if (pending.size) reject(changed, 409);
+  if (pending.size || deletions.size) reject(changed, 409);
   if (!raw[0]) reject('검토할 변경 내용이 없습니다.', 409);
   const diff = git(dir, [...args, '--no-color', '--text', '--full-index', base, tree, '--'], {
     maxBuffer: 256 * 1024,
@@ -480,15 +531,22 @@ export function inspectWorkspace(
   paths: string[],
   expectedHead = base,
   added: string[] = [],
+  removed: string[] = [],
 ) {
   return guarded(() => {
     dir = reviewCopy(dir, base);
-    const selected = readSources(dir, [...paths, ...added], true).map((f) => f.path);
-    if (!selected.length || query(dir, 'rev-parse', 'HEAD') !== oid(expectedHead))
+    const selected = readSources(dir, surviving(dir, paths, added, removed), true).map(
+      (f) => f.path,
+    );
+    if (
+      (!selected.length && !removed.length) ||
+      query(dir, 'rev-parse', 'HEAD') !== oid(expectedHead)
+    )
       reject(changed, 409);
-    git(dir, ['add', '--', ...selected]);
+    if (selected.length) git(dir, ['add', '--', ...selected]);
+    if (removed.length) git(dir, ['update-index', '--remove', '--', ...removed]);
     const tree = oid(query(dir, 'write-tree'));
-    const diff = difference(dir, base, tree, paths, added);
+    const diff = difference(dir, base, tree, paths, added, removed);
     // All tracked changes must be staged and there must be no extra files.
     if (query(dir, 'diff-files', '--name-only', '-z') || query(dir, 'ls-files', '--others', '-z'))
       reject(changed, 409);
@@ -504,9 +562,10 @@ export function commitWorkspace(
   expectedHead = base,
   message = 'omdc: 검토용 변경 기록',
   added: string[] = [],
+  removed: string[] = [],
 ) {
   return guarded(() => {
-    if (inspectWorkspace(dir, base, paths, expectedHead, added).tree !== oid(tree))
+    if (inspectWorkspace(dir, base, paths, expectedHead, added, removed).tree !== oid(tree))
       reject(changed, 409);
     const commit = oid(query(dir, 'commit-tree', tree, '-p', base, '-m', message));
     git(dir, ['update-ref', 'HEAD', commit, expectedHead]);
@@ -520,10 +579,11 @@ export function verifyWorkspace(
   tree: string,
   paths: string[],
   added: string[] = [],
+  removed: string[] = [],
 ) {
   return guarded(() => {
     dir = reviewCopy(dir, base);
-    const current = clean(dir, [...paths, ...added], 'review');
+    const current = clean(dir, surviving(dir, paths, added, removed), 'review', !!removed.length);
     if (
       current.base !== oid(commit) ||
       current.branch !== 'review' ||
@@ -532,7 +592,7 @@ export function verifyWorkspace(
       )
     )
       reject(changed, 409);
-    return difference(dir, base, tree, paths, added);
+    return difference(dir, base, tree, paths, added, removed);
   });
 }
 export function applyWorkspace(
@@ -544,24 +604,31 @@ export function applyWorkspace(
   tree: string,
   paths: string[],
   added: string[] = [],
+  removed: string[] = [],
 ) {
   guarded(() => {
     root = repository(root);
     dir = localRoot(dir);
-    verifyWorkspace(dir, base, commit, tree, paths, added);
+    verifyWorkspace(dir, base, commit, tree, paths, added, removed);
     if (textFile(dir, '.git/office-source', 128) !== identity(root, base, branch, paths))
       reject(changed, 409);
-    const current = clean(root, paths);
-    if (current.branch !== branch) reject(changed, 409);
-    if (current.base === commit) return;
-    if (current.base !== base) reject(changed, 409);
+    // A successful merge may have preceded a lost acknowledgement. Confirm
+    // the reviewed survivor set instead of trying to read deleted files.
+    const applied = query(root, 'rev-parse', 'HEAD') === commit;
+    const current = applied
+      ? clean(root, surviving(root, paths, added, removed), 'all', !!removed.length)
+      : clean(root, paths);
+    if (current.branch !== branch || current.base !== (applied ? commit : base))
+      reject(changed, 409);
+    if (applied) return;
     // An ignored file may have appeared after QA. Never let Git replace it.
     for (const path of added)
       if (checkedPath(root, path))
         reject('원본에 같은 경로의 파일이 있습니다. 다시 검토하세요.', 409);
     transfer(dir, root, commit, base);
     const latest = clean(root, paths);
-    if (latest.base !== base || latest.branch !== branch) reject(changed, 409);
+    if (latest.base !== base || latest.branch !== branch || added.some((p) => checkedPath(root, p)))
+      reject(changed, 409);
     git(root, [
       'merge',
       '--ff-only',
@@ -573,6 +640,11 @@ export function applyWorkspace(
       '--no-gpg-sign',
       commit,
     ]);
-    if (query(root, 'rev-parse', 'HEAD') !== commit) reject(changed, 409);
+    const final = clean(root, surviving(root, paths, added, removed), 'all', !!removed.length);
+    if (final.base !== commit || final.branch !== branch)
+      reject(
+        '반영 후 커밋과 브랜치가 승인 범위와 달라졌습니다. 다시 시도하기 전에 원본을 확인하세요.',
+        409,
+      );
   });
 }

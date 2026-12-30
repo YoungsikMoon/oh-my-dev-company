@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import {
   applyWorkspace,
+  checkoutCheckBase,
   checkoutCheckTree,
   commitWorkspace,
   inspectWorkspace,
@@ -331,6 +332,16 @@ test('검사용 사본에는 인덱스의 정확한 후보 트리만 내보낸�
   assert.deepEqual(readFileSync(join(dir, '.git', 'index')), index);
   assert.equal(readFileSync(output, 'utf8'), '검사 후 직접 변경');
   assert.throws(checkout, { statusCode: 422 });
+  const baseline = join(root, '..', '기준 사본');
+  mkdirSync(baseline);
+  assert.throws(() => checkoutCheckBase(dir, tree, baseline), { statusCode: 409 });
+  assert.throws(() => checkoutCheckBase(root, base, baseline));
+  checkoutCheckBase(dir, base, baseline);
+  assert.equal(readFileSync(join(baseline, paths[0]), 'utf8'), original);
+  assert.equal(existsSync(join(baseline, helper)), false);
+  assert.equal(existsSync(join(baseline, '.git')), false);
+  assert.deepEqual(readFileSync(join(dir, '.git', 'index')), index);
+  assert.throws(() => checkoutCheckBase(dir, base, baseline), { statusCode: 422 });
   const nested = join(dir, 'nested');
   mkdirSync(nested);
   assert.throws(() => checkoutCheckTree(dir, base, tree, nested), { statusCode: 422 });
@@ -349,4 +360,240 @@ test('검사용 내보내기는 인덱스 변경과 링크 모드를 거부한�
   const unsafe = git(dir, 'write-tree');
   assert.throws(() => checkoutCheckTree(dir, base, unsafe, target), { statusCode: 422 });
   assert.deepEqual(readdirSync(target), []);
+});
+
+const operation = (path: string, op: string, to = '', after = '') => ({
+  path,
+  operation: op,
+  to,
+  before: '',
+  after,
+});
+const nested = '소스/회계/정산/금액.ts';
+const movedEdit = operation(paths[0], 'move', nested);
+const whereMoved = [
+  {
+    name: '이동 후 값 보존',
+    expression: '!exists("소스/계산 함수.ts") && load("소스/회계/정산/금액.ts").result===1',
+  },
+];
+
+test('별도 파일 작업 허용으로 하위 폴더 이동·설정·마이그레이션을 한 커밋으로 검토한 후 한 번만 적용한다', async (t) => {
+  const { root, dir, base } = fixture(t);
+  const dev = new Development(
+    root,
+    dir,
+    paths,
+    readSources(root, paths),
+    true,
+    ['소스'],
+    undefined,
+    false,
+    [],
+    true,
+  );
+  const sql = '소스/migrations/001_init.sql';
+  const config = '소스/회계/billing.defaults.json';
+  await dev.edit(
+    [
+      movedEdit,
+      operation(sql, 'create', '', 'CREATE TABLE demo (id INTEGER PRIMARY KEY);'),
+      operation(config, 'create', '', '{"currency":"KRW"}'),
+    ],
+    whereMoved,
+  );
+  assert.ok(dev.passed, dev.checks.join('\n'));
+  assert.ok(dev.checks.some((c) => c.includes('DB에 실행하지 않았습니다')));
+  assert.deepEqual(dev.changedFiles, [nested, sql, config, paths[0]]);
+  assert.ok(existsSync(join(root, paths[0])));
+  assert.equal(existsSync(join(root, nested)), false);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), base);
+  assert.throws(() => inspectWorkspace(dir, base, paths, base, dev.added));
+  dev.commitCandidate('소스 이동');
+  dev.review([nested + ':1']);
+  const snap = dev.finish();
+  assert.deepEqual(snap.removed, paths);
+  assert.deepEqual(snap.moved, [{ from: paths[0], to: nested }]);
+  assert.throws(() => verifyWorkspace(dir, base, snap.commit, snap.tree, paths, snap.added));
+  assert.throws(() =>
+    verifyWorkspace(dir, base, snap.commit, snap.tree, paths, snap.added, ['readme.md']),
+  );
+  const apply = () =>
+    applyWorkspace(
+      root,
+      dir,
+      base,
+      snap.branch,
+      snap.commit,
+      snap.tree,
+      paths,
+      snap.added,
+      snap.removed,
+    );
+  appendFileSync(join(root, paths[0]), '// 사용자 변경\n');
+  assert.throws(apply);
+  assert.equal(git(root, 'rev-parse', 'HEAD'), base);
+  writeFileSync(join(root, paths[0]), original);
+  apply();
+  apply();
+  assert.ok(!existsSync(join(root, paths[0])));
+  assert.equal(readFileSync(join(root, nested), 'utf8').replaceAll('\r\n', '\n'), original);
+  assert.ok(existsSync(join(root, sql)));
+  assert.equal(git(root, 'rev-parse', 'HEAD'), snap.commit);
+});
+
+test('삭제만 있는 검토도 삭제 전 파일을 인용하고 승인해야 반영한다', async (t) => {
+  const { root, dir, base } = fixture(t);
+  const dev = new Development(
+    root,
+    dir,
+    paths,
+    readSources(root, paths),
+    true,
+    ['소스'],
+    undefined,
+    false,
+    [],
+    true,
+  );
+  await dev.edit(
+    [operation(paths[0], 'delete')],
+    [{ name: '이전 파일 제거', expression: '!exists("소스/계산 함수.ts")' }],
+  );
+  assert.ok(dev.passed, dev.checks.join('\n'));
+  assert.deepEqual(dev.reviewSources, dev.original);
+  dev.commitCandidate('정리');
+  dev.review([paths[0] + ':1']);
+  const snap = dev.finish();
+  writeFileSync(join(dir, paths[0]), original);
+  assert.throws(() => dev.finish());
+  assert.throws(() =>
+    applyWorkspace(
+      root,
+      dir,
+      base,
+      snap.branch,
+      snap.commit,
+      snap.tree,
+      paths,
+      snap.added,
+      snap.removed,
+    ),
+  );
+  assert.equal(git(root, 'rev-parse', 'HEAD'), base);
+});
+
+test('파일 권한과 범위 이탈·검사 제거·민감 정보·확장자 변경·도구 설정은 기록 전에 차단한다', async (t) => {
+  const { root, dir } = fixture(t);
+  writeFileSync(join(root, check), 'export const testValue=1;');
+  git(root, 'add', check);
+  git(root, 'commit', '-qm', '검사 기준');
+  const selected = [...paths, check],
+    sources = readSources(root, selected);
+  const old = new Development(root, dir, selected, sources, true, ['소스']);
+  assert.throws(() => old.propose([movedEdit]));
+  assert.throws(() => old.propose([operation(paths[0], 'delete')]));
+  assert.throws(() => old.propose([{ path: nested, before: '', after: original }]));
+  const dev = new Development(
+    root,
+    dir + '2',
+    selected,
+    sources,
+    true,
+    ['소스'],
+    undefined,
+    false,
+    [],
+    true,
+  );
+  for (const edit of [
+    operation(check, 'delete'),
+    operation(check, 'move', '소스/test2.ts'),
+    operation('readme.md', 'delete'),
+    operation(paths[0], 'move', '소스/변경.rs'),
+    operation(paths[0], 'move', check),
+    operation(paths[0], 'move', '소스/새 폴더/../결과.ts'),
+    operation(paths[0], 'bogus'),
+    operation('소스/하위/credentials.ts', 'create', '', original),
+    operation('소스/하위/보안.py', 'create', '', 'password="example"'),
+    ...[
+      '소스/aux.py',
+      '소스/.git/file.js',
+      '소스/setup.py',
+      '소스/build.rs',
+      '소스/manifest.json',
+      '소스/secret.sql',
+      '소스/변경.sql',
+      '다른폴더/결과.ts',
+    ].map((path) => operation(path, 'create', '', original)),
+    { ...movedEdit, before: original },
+  ])
+    assert.throws(() => dev.propose([edit]), JSON.stringify(edit));
+  assert.equal(git(dev.dir, 'status', '--porcelain'), '');
+  assert.equal(git(root, 'status', '--porcelain'), '');
+  const scripts = [
+    operation('소스/계산/price.py', 'create', '', 'value = 1'),
+    operation('소스/계산/price.rs', 'create', '', 'pub const VALUE:usize=1;'),
+  ];
+  await dev.edit(scripts, [
+    { name: '소스 추가', expression: 'text("소스/계산/price.py").includes("value = 1")' },
+  ]);
+  assert.equal(dev.passed, false);
+  assert.match(dev.checks.join('\n'), /언어별 테스트/);
+  assert.throws(() => dev.commitCandidate('미검증'));
+});
+
+test('이동 전 소스를 가리키는 기존 import가 남으면 커밋을 차단하고 경로 보완 후 다시 검사한다', async (t) => {
+  const { root, dir } = fixture(t);
+  const use = "export {result} from './계산 함수.js';";
+  writeFileSync(join(root, helper), use);
+  git(root, 'add', helper);
+  git(root, 'commit', '-qm', '참조 추가');
+  const selected = [...paths, helper];
+  const dev = new Development(
+    root,
+    dir,
+    selected,
+    readSources(root, selected),
+    true,
+    ['소스'],
+    undefined,
+    false,
+    [],
+    true,
+  );
+  await dev.edit([movedEdit], whereMoved);
+  assert.equal(dev.passed, false);
+  assert.match(dev.checks.join('\n'), /이동·삭제 후 상대 경로 확인/);
+  assert.throws(() => dev.commitCandidate('이전 경로 잔존'));
+  await dev.edit(
+    [{ ...operation(helper, 'replace', '', './회계/정산/금액.js'), before: './계산 함수.js' }],
+    whereMoved,
+  );
+  assert.ok(dev.passed, dev.checks.join('\n'));
+  dev.commitCandidate('참조 경로 수정');
+  assert.equal(dev.finish().commit, dev.commit);
+});
+
+test('상대 경로 검사에서 JS·TS 정적 import·동적 import·require를 찾고 주석과 외부 모듈은 건너뛴다', async () => {
+  const { brokenImports } = await import('../apps/server/developmentImports.ts');
+  const lib = { path: 'lib/index.ts', text: original };
+  for (const text of [
+    "import './lib';",
+    "export * from './lib/index.js';",
+    "const x=require('./lib');",
+    "const y=import('./lib/index.ts');",
+  ]) {
+    const file = { path: 'main.js', text };
+    assert.equal(brokenImports([file, lib], [file], []).length, 1);
+    assert.deepEqual(brokenImports([file, lib], [file, lib], []), []);
+  }
+  const file = { path: 'main.js', text: "import 'lib'; // require('./lib')" };
+  assert.deepEqual(brokenImports([file, lib], [file], []), []);
+  const old = { path: 'main.js', text: "import './lib';" };
+  const moved = { ...old, path: 'nested/main.js' };
+  assert.equal(
+    brokenImports([old, lib], [moved, lib], [{ from: old.path, to: moved.path }]).length,
+    1,
+  );
 });

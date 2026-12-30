@@ -249,6 +249,10 @@ export function createOffice(opts: Options) {
     const projectId = id(req);
     return chooseSource(store.projects().find((project) => project.id === projectId));
   });
+  app.post(api + '/projects/:id/drafts', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return store.drafts(id(req), key(req), req.body);
+  });
   app.post(api + '/projects/:id/knowledge', async (req) => {
     if (demo && (req.body as { op?: string })?.op === 'refresh')
       invalid('실제 프로젝트에서만 소스를 분석할 수 있습니다.');
@@ -464,6 +468,15 @@ export function createOffice(opts: Options) {
   app.addHook('preClose', async () => {
     accountRequest?.abort();
   });
+  app.get(api + '/owner', async (req) => {
+    const q = input(req.query, ['section', 'projectId', 'offset', 'limit']);
+    return store.owner({
+      section: optional(q.section),
+      projectId: optional(q.projectId),
+      offset: number(q.offset ?? 0),
+      limit: number(q.limit ?? 12, 1, 100),
+    });
+  });
   app.get(api + '/posts', async (req) => {
     const q = input(req.query, [
       'projectId',
@@ -501,6 +514,13 @@ export function createOffice(opts: Options) {
     const after = number(q.after ?? 0);
     const run = store.run(id(req), undefined, { ...scope(q), postId: optional(q.postId) });
     return { seq: run.seq, events: run.events.filter((e) => e.seq > after) };
+  });
+  app.get(api + '/runs/:id/browser-evidence', async (req, reply) => {
+    if (demo)
+      return reply.code(403).send({ message: '예시 업무에서는 검사 기록을 열 수 없습니다.' });
+    const q = input(req.query, ['summary']);
+    if (q.summary !== undefined && q.summary !== '1') invalid('검사 기록 요청 형식을 확인하세요.');
+    return store.browserEvidence(id(req), q.summary === '1');
   });
   app.get(api + '/runs/:id/source', async (req, reply) => {
     if (demo) return reply.code(403).send({ message: '예시 업무에서는 원본을 열 수 없습니다.' });

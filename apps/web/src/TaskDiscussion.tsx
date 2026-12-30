@@ -22,6 +22,7 @@ import {
   type TaskEditor,
 } from './taskPlanning';
 import type { Execution } from './execution';
+import { DraftNotice, type useOwnerDraft } from './DraftRecovery';
 
 function Waiting({ text }: { text: string }) {
   const [seconds, update] = useState(0);
@@ -46,7 +47,9 @@ export function TaskDiscussion({
   projects,
   execution,
   blocked,
+  recovery,
 }: {
+  recovery: ReturnType<typeof useOwnerDraft>;
   form: TaskEditor;
   edit: (next: TaskEditor) => void;
   connect?: () => void;
@@ -92,7 +95,15 @@ export function TaskDiscussion({
   const hasImages = !!images.length;
   const input = d.input.trim();
   const capacity = planCapacity(d);
-  const canPick = !disabled && !hasChat && !hasImages;
+  const canPick =
+    !disabled &&
+    !hasChat &&
+    !hasImages &&
+    !(
+      form.projectId &&
+      d.input &&
+      ['loading', 'dirty', 'choice', 'offline', 'refused'].includes(recovery.status.phase)
+    );
   const needsLogin =
     settings && (!settings.connection?.ready || settings.connection.login !== 'chatgpt');
   function setupMessage() {
@@ -114,6 +125,7 @@ export function TaskDiscussion({
   const notReady = setupMessage();
   const available =
     !resetting &&
+    !recovery.locked &&
     !disabled &&
     !notReady &&
     !capacity.full &&
@@ -151,7 +163,19 @@ export function TaskDiscussion({
     edit({
       ...next,
       omitted: form.omitted,
-      discussion: { ...next.discussion!, input: d.input, boardId: board },
+      discussion: {
+        ...next.discussion!,
+        input:
+          d.recovery &&
+          form.projectId &&
+          (d.recovery.boardId !== board ||
+            d.domainId !== next.discussion?.domainId ||
+            id !== form.projectId)
+            ? ''
+            : d.input,
+        boardId: board,
+        ...(d.recovery && { recovery: { boardId: board } }),
+      },
     });
     fail('');
     choose(false);
@@ -206,6 +230,9 @@ export function TaskDiscussion({
     if (!available || !project || (!input && (!hasChat || purpose === 'discuss'))) return;
     void perform('ask', async (job) => {
       const messages = planMessages(d, input);
+      const key = crypto.randomUUID();
+      if (input && !(await recovery.prepare(key))) return;
+      if (job.signal.aborted || active.current !== job) return;
       const request: TaskPlanRequest = {
         purpose,
         projectVersion: project.version,
@@ -221,9 +248,10 @@ export function TaskDiscussion({
       }
       const result = demo
         ? demoPlan(request, candidates)
-        : await askPlanner(project.id, request, job.signal, progress);
+        : await askPlanner(project.id, request, job.signal, progress, key);
       if (job.signal.aborted || active.current !== job) return;
       const next = acceptPlan(form, project, messages, result);
+      if (input) recovery.consume();
       attach([]);
       media.reset();
       edit(next);
@@ -348,6 +376,9 @@ export function TaskDiscussion({
           )}
         </div>
       )}
+      {choosingTarget && canPick && d.recovery && d.input && form.projectId && (
+        <small>다른 위치를 선택하면 현재 글은 원래 위치에 남습니다.</small>
+      )}
       {resetting && (
         <div className="plan-reset">
           이 대화와 초안을 지울까요?
@@ -359,7 +390,10 @@ export function TaskDiscussion({
             className="outline"
             disabled={disabled}
             onClick={() => {
-              edit(newDiscussion(projects, form.projectId, d.boardId, d.domainId));
+              const next = newDiscussion(projects, form.projectId, d.boardId, d.domainId);
+              if (next.discussion) next.discussion.recovery = d.recovery;
+              recovery.consume();
+              edit(next);
               reset(false);
               fail('');
               attach([]);
@@ -500,6 +534,7 @@ export function TaskDiscussion({
       )}
       <div className="plan-write" data-dragging={media.dragging} {...(!demo && media.events)}>
         <label htmlFor="plan-text">{hasChat ? '답변 또는 추가 요청' : '어떤 일을 맡길까요?'}</label>
+        <DraftNotice draft={recovery} disabled={!!pending} />
         <textarea
           ref={editor}
           id="plan-text"
@@ -516,7 +551,11 @@ export function TaskDiscussion({
               ? '답변을 적거나 “프롬프트 주세요”라고 입력하세요.'
               : '예를 들어, 설문 결과를 엑셀로 받고 싶어요.'
           }
-          onChange={(e) => setInput(e.target.value)}
+          onBlur={recovery.flush}
+          onChange={(e) => {
+            recovery.edit(e.target.value);
+            setInput(e.target.value);
+          }}
           onKeyDown={(e) => {
             if (
               e.key === 'Enter' &&

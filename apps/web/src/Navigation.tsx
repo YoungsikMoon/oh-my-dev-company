@@ -47,7 +47,12 @@ import {
   parseOrder,
 } from './projectOrder';
 
+import { ownerSections, type OwnerSection } from '../../../packages/contracts/owner.ts';
 import { tabs, visibleStatuses, type TaskTab } from './inboxModel';
+
+export function managementSection(kind: Exclude<Panel['kind'], 'new'>) {
+  return kind === 'ai' || kind === 'knowledge' ? 'settings' : kind;
+}
 
 export const filters = [
   { id: 'all', title: '전체 업무', Icon: LayoutList },
@@ -67,6 +72,7 @@ export const management = [
   { id: 'settings', label: '프로젝트 설정', Icon: Settings },
 ] as const;
 export type View = {
+  owner?: OwnerSection;
   project?: string;
   domain?: string;
   board?: string;
@@ -87,6 +93,13 @@ function locationView(params = new URLSearchParams(location.search)): View {
   const get = (name: string) => params.get(name) || undefined;
   const project = get('project');
   const panel = get('panel');
+  const owner = ownerSections.find((section) => section === get('owner'));
+  if (owner)
+    return {
+      owner,
+      project: owner === 'projects' ? undefined : project,
+      page: Math.min(1_000_000, Math.max(1, Math.floor(Number(get('page')) || 1))),
+    };
   return {
     project,
     domain: project && !get('board') ? get('domain') : undefined,
@@ -132,7 +145,7 @@ export function useView() {
   const [view, setView] = useState(initialView);
   const [run, setRun] = useState(location.pathname.split('/runs/')[1] ?? '');
   useEffect(() => {
-    if (run || view.panel) return;
+    if (run || view.panel || view.owner) return;
     try {
       localStorage.setItem(placeKey, savedPlace(view).toString());
     } catch {}
@@ -441,6 +454,15 @@ export function Navigation({
     <nav ref={root} className="office-nav" aria-label="대표실 메뉴" onKeyDown={treeKeys}>
       <div className="nav-caption">
         대표실
+        <button
+          type="button"
+          className="link"
+          aria-label="대표실 현황"
+          aria-current={view.owner ? 'page' : undefined}
+          onClick={() => go({ owner: 'overview' })}
+        >
+          업무 현황
+        </button>
         <button className="close-nav" onClick={close} aria-label="메뉴 닫기">
           <X size={18} />
         </button>
@@ -452,7 +474,9 @@ export function Navigation({
             className="folder-filter"
             key={id}
             aria-current={
-              !view.project && !view.board && (view.status || 'all') === id ? 'page' : undefined
+              !view.owner && !view.project && !view.board && (view.status || 'all') === id
+                ? 'page'
+                : undefined
             }
             onClick={() => go({ status: id })}
           >

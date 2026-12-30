@@ -119,6 +119,35 @@ test('주 담당자·수정 권한·허용 폴더·신규 파일 한도와 파�
   });
 });
 
+test('새 파일을 허용해도 한 담당자가 기존 경로의 표기만 바꾸면 실행 전 재배정을 요청한다', () => {
+  const paths = ['src/App.ts', 'src/업무.ts'];
+  for (const operations of [false, true]) {
+    const plan = (path: string) =>
+      validatePlan(
+        [{ ...job('dev', [], [path]), readFiles: paths }],
+        'dev',
+        roles,
+        4,
+        paths,
+        ['src'],
+        undefined,
+        operations,
+      );
+    for (const alias of ['src/app.ts', paths[1].normalize('NFD')]) {
+      assert.throws(
+        () => plan(alias),
+        (e) =>
+          e instanceof FileAssignmentError &&
+          e.role === 'dev' &&
+          e.message.includes('sourceFiles') &&
+          !e.message.includes('src/'),
+      );
+    }
+    for (const allowed of [...paths, 'src/AppView.ts'])
+      assert.deepEqual(plan(allowed)[0].files, [allowed]);
+  }
+});
+
 test('읽기 배정은 기존 공유 파일만 허용하고 여러 파일일 때 전체 전달로 대체하지 않는다', () => {
   const files = ['src/first.ts', 'src/second.ts'];
   const plan = (readFiles?: string[]) =>

@@ -118,5 +118,6 @@ if (process.argv[2] === '--probe') process.exit(0);
 run(root, ['--experimental-strip-types', '--test', '--test-concurrency=1', 'tests/*.test.ts'], {
   ...process.env,
   OMDC_TEST_MODULES: join(project, 'node_modules'),
+  OMDC_BROWSER_QA: '1',
   OFFICE_NATIVE_EXE: server,
 });

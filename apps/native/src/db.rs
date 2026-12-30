@@ -141,6 +141,11 @@ fn verify(source: &Connection, path: &Path) -> Result<()> {
         "project_memory",
         "project_knowledge",
         "knowledge_requests",
+        "memory_receipts",
+        "owner_drafts",
+        "project_team_usage",
+        "memory_changes",
+        "memory_proposals",
         "director_messages",
         "report_addenda",
         "github_settings",
@@ -343,6 +348,8 @@ pub fn open(path: &Path, seed: bool) -> Result<Connection> {
     tx.execute_batch(include_str!(
         "../../../packages/contracts/report-addenda.sql"
     ))?;
+    tx.execute_batch(include_str!("../../../packages/contracts/drafts.sql"))?;
+    tx.execute_batch(include_str!("../../../packages/contracts/team-usage.sql"))?;
     if seed && fresh {
         commands::seed(&tx)?;
     }

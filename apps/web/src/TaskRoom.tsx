@@ -35,13 +35,17 @@ import {
 import type { Execution } from './execution';
 import type { View } from './Navigation';
 import { showsInbox, type Desk } from './DeskLayout';
-import { WorkResults } from './WorkResults';
 import { ChatFiles } from './ChatFiles';
 import { byDomain } from './domainView';
 import { LocationPath } from './LocationPath';
 import { ResolveGoal, TaskGoal } from './TaskGoal';
 import { GoalProgress } from './GoalResults';
-const Flow = lazy(() => import('./Flow'));
+const WorkResults = lazy(() => import('./WorkResults').then((m) => ({ default: m.WorkResults })));
+const loadFlow = () => import('./Flow');
+const Flow = lazy(loadFlow);
+function prepareFlow() {
+  void loadFlow().catch(() => {});
+}
 
 const sections = {
   chat: ['대화', MessagesSquare],
@@ -71,7 +75,7 @@ type Props = {
   setStop: (id: string) => void;
   requestDelete: (post: PostDetail) => void;
   openSeparate: (answer: Comment) => void;
-  send: (path: string, body: Record<string, unknown>) => void;
+  send: (path: string, body: Record<string, unknown>, key?: string) => void;
 };
 export function TaskRoom({
   desk,
@@ -262,22 +266,30 @@ export function TaskRoom({
     );
   } else {
     content = (
-      <WorkResults
-        key={tab + run.id}
-        tab={tab}
-        post={post}
-        project={project}
-        run={run}
-        report={report}
-        execution={execution}
-        blocked={disabled || selected.isError}
-        visible={online}
-        send={send}
-        navigate={(next) => navigate(next, run.id)}
-        openEditor={(edit) => go({ ...view, project: post.projectId, panel: 'boards', edit })}
-        follow={follow}
-        onComplete={onComplete}
-      />
+      <Suspense
+        fallback={
+          <p className="wait" role="status">
+            업무 결과를 불러오고 있습니다.
+          </p>
+        }
+      >
+        <WorkResults
+          key={tab + run.id}
+          tab={tab}
+          post={post}
+          project={project}
+          run={run}
+          report={report}
+          execution={execution}
+          blocked={disabled || selected.isError}
+          visible={online}
+          send={send}
+          navigate={(next) => navigate(next, run.id)}
+          openEditor={(edit) => go({ ...view, project: post.projectId, panel: 'boards', edit })}
+          follow={follow}
+          onComplete={onComplete}
+        />
+      </Suspense>
     );
   }
   return (
@@ -344,6 +356,8 @@ export function TaskRoom({
                   key={name}
                   type="button"
                   id={'task-tab-' + name}
+                  onFocus={name === 'flow' ? prepareFlow : undefined}
+                  onPointerEnter={name === 'flow' ? prepareFlow : undefined}
                   role="tab"
                   aria-selected={tab === name}
                   aria-controls="task-content"

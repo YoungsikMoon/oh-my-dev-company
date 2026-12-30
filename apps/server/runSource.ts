@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { normalize } from './sourceDiscovery.ts';
 import { digest } from './analysisPolicy.ts';
 import type { Snapshot } from './delivery.ts';
 import { normalizeSourcePath, readSources } from './inventory-files.ts';
@@ -73,6 +74,13 @@ export function runSource(db: DatabaseSync, id: string, raw: unknown) {
   const delivery: Snapshot | null = run.delivery ? JSON.parse(String(run.delivery)) : null;
   if (!root || (delivery && delivery.root !== root))
     reject('연결된 프로젝트 폴더를 확인해 주세요.', 409);
+  // The old path may have been reused for an unrelated file. A citation,
+  // instruction or comment from this round never grants access to that file.
+  if (
+    delivery?.appliedAt &&
+    delivery.removed?.some((p) => normalize(normalizeSourcePath(p)) === normalize(path))
+  )
+    reject('이 회차에서 삭제·이동된 파일입니다. 검토한 코드 변경에서 확인하세요.', 404);
   const changed =
     delivery &&
     [...delivery.paths, ...(delivery.added ?? [])].some(

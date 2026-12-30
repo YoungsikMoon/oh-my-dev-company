@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { posix, relative, sep } from 'node:path';
+import { testPath } from './testPaths.ts';
 import { trackedSources, lastCommitPaths } from './developmentGit.ts';
 import { checkedPath, invalidFile, localRoot, readSources, reserved } from './inventory-files.ts';
 
@@ -28,7 +29,42 @@ export function discoveryAllowed(path: string, folders: string[]) {
   );
 }
 
-export function permittedAddition(path: string, selected: string[], folders: string[]) {
+// Structural edits have their own opt-in. Never widen the list of files
+// automatically discovered and sent to the model.
+export function permittedOperation(path: string, folders: string[], remove = false) {
+  if (
+    typeof path !== 'string' ||
+    !safeName(path) ||
+    !folders.some((folder) => folder === '.' || path.startsWith(folder + '/')) ||
+    /(?:^|\/)(?:build\.rs|(?:conftest|sitecustomize|usercustomize|setup)\.py)$/i.test(path)
+  )
+    return false;
+  if (remove && isCheckFile(path)) return false;
+  if (/\.(?:[cm]?[jt]sx?|py|rs)$/i.test(path)) return true;
+  // Data-only configuration and migrations can be drafted, never executed.
+  return (
+    !remove &&
+    (/\.(?:defaults|schema)\.json$/i.test(path) || /(?:^|\/)migrations\/[^/]+\.sql$/i.test(path))
+  );
+}
+
+export function isCheckFile(path: string) {
+  return (
+    testPath.test(path) ||
+    /(?:^|\/)(?:tests?|[^/]+_tests?)\.rs$/i.test(path) ||
+    /(?:^|\/)(?:__tests__|tests?|specs?)(?:\/|$)|(?:^|\/)(?:test_[^/]+|[^/]+_test|test|conftest)\.py$|(?:^|\/)(?:package|tsconfig[^/]*?)\.json$|(?:^|\/)(?:vite|vitest|jest|playwright)\.config\./i.test(
+      path,
+    )
+  );
+}
+
+export function permittedAddition(
+  path: string,
+  selected: string[],
+  folders: string[],
+  fileOperations = false,
+) {
+  if (fileOperations) return permittedOperation(path, folders);
   return (
     discoveryAllowed(path, folders) &&
     /\.[cm]?[jt]sx?$/i.test(path) &&
@@ -141,25 +177,85 @@ export const isTest = (path: string) =>
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 // Import text is only a lookup key into the approved Git file list. Never open a path from source.
-export function imports(file: Source, available: Map<string, string>) {
+export function imports(
+  file: Source,
+  available: Map<string, string>,
+  mode: 'select' | 'review' = 'select',
+) {
   const paths = new Set<string>();
+  const dir = posix.dirname(file.path);
+  function known(base: string, suffixes: string[]) {
+    for (const suffix of suffixes) {
+      const candidate = available.get(normalize(base + suffix));
+      if (candidate && candidate !== file.path) {
+        paths.add(candidate);
+        return true;
+      }
+    }
+    return false;
+  }
+  if (/\.pyi?$/i.test(file.path)) {
+    let n = 0;
+    for (const [, dots, name, from, direct] of file.text.matchAll(
+      /^[\t ]*(?:from +(\.*)([\w.]{0,200}) +import +(\w+)|import +([\w.]{1,200}))/gm,
+    )) {
+      if (++n > 80) break;
+      const parts = (direct || name || from).split('.');
+      if (parts.some((p: string) => !p) || parts.length > 32) continue;
+      const module = parts.join('/');
+      const folders = dots ? [posix.join(dir, '../'.repeat(dots.length - 1))] : [dir, '.'];
+      for (const base of folders) {
+        if (base.startsWith('..')) continue;
+        const path = posix.join(base, module);
+        if (known(path, ['.py', '.pyi', '/__init__.py'])) break;
+      }
+    }
+    return paths;
+  }
+  if (/\.rs$/i.test(file.path)) {
+    const parents = dir.split('/');
+    const src = parents.lastIndexOf('src');
+    const crate = src < 0 ? dir : parents.slice(0, src + 1).join('/');
+    const here = /^(lib|main|mod)\.rs$/.test(posix.basename(file.path))
+      ? dir
+      : posix.join(dir, posix.basename(file.path, '.rs'));
+    let n = 0;
+    for (const [, mod, use] of file.text.matchAll(
+      /^[\t ]*(?:pub(?:\(crate\))? +)?(?:mod +(\w+)\s*;|use +((?:crate|self|super)::[\w:]{1,200}))/gm,
+    )) {
+      if (++n > 80) break;
+      if (mod) {
+        known(posix.join(here, mod), ['.rs', '/mod.rs']);
+        continue;
+      }
+      const [prefix, ...parts] = use.split('::');
+      const base = prefix === 'crate' ? crate : prefix === 'super' ? posix.dirname(here) : here;
+      if (parts.length > 32) continue;
+      while (parts.length && !known(posix.join(base, ...parts), ['.rs', '/mod.rs'])) parts.pop();
+    }
+    return paths;
+  }
   const re =
     /\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*)["'](\.\.?\/[^"'\r\n\\]{1,300})["']/g;
   let count = 0;
   for (const [, request] of file.text.matchAll(re)) {
     if (++count > 80) break;
     const target = posix.join(posix.dirname(file.path), request);
-    const base = target.replace(/\.js$/i, '');
+    // Discovery keeps its original first match and never broadens consent.
+    // Inside a validated assignment, review must retain all plausible callers
+    // and implementations, including JSX entry points and TS substitutions.
+    const base = target.replace(mode === 'review' ? /\.jsx?$/i : /\.js$/i, '');
     for (const guess of [
       target,
       ...['.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx', '/index.js'].map(
         (ext) => base + ext,
       ),
+      ...(mode === 'review' ? [base + '/index.jsx'] : []),
     ]) {
       const path = available.get(normalize(guess));
       if (path) {
         paths.add(path);
-        break;
+        if (mode === 'select') break;
       }
     }
   }

@@ -21,6 +21,7 @@ import { ciRevision } from '../apps/server/ciRevision.ts';
 import { revisionPrefix } from '../apps/web/src/chatTimeline.ts';
 import { digest } from '../apps/server/analysisPolicy.ts';
 import { teamChoice } from '../apps/web/src/execution.ts';
+import { executionLog } from '../apps/web/src/executionLog.ts';
 import { projectFlow } from '../apps/web/src/graphLayout.ts';
 import { scanSettingsInventory } from '../apps/server/inventory.ts';
 import type { Runner } from '../apps/server/team.ts';
@@ -241,7 +242,13 @@ test('지식 이력은 최근 QA와 원본 반영을 함께 확인하고 색인 
   };
   assert.equal(proof().verified, false);
   const d = await http<Delivery>(route + '/delivery');
-  await http(route + '/apply', { base, tree: d.tree, commit: d.commit, reportId: d.reportId });
+  await http(route + '/apply', {
+    base,
+    tree: d.tree,
+    commit: d.commit,
+    reportId: d.reportId,
+    approvalScope: d.approvalScope,
+  });
   assert.equal(proof().verified, true);
   assert.throws(() => knowledge({ ...data, revision: 0 }), /소스 구조/);
   const indexed = knowledge({ op: 'refresh', revision: 0 });
@@ -298,7 +305,15 @@ test('개발 배정부터 QA 반려·보완과 단일 최종 보고까지 격리
   assert.equal(d.checks.filter((c) => c.includes('취소 제외')).length, 1);
   assert.ok(d.checks.some((c) => c.includes('TypeScript')));
   assert.match(report.body, /통과 · 취소 제외/);
-  const approval = { base, tree: d.tree, commit: d.commit, reportId: report.id };
+  const approval = {
+    base,
+    tree: d.tree,
+    commit: d.commit,
+    reportId: report.id,
+    approvalScope: d.approvalScope,
+  };
+  await http(route + '/apply', { ...approval, approvalScope: undefined }, 409);
+  await http(route + '/apply', { ...approval, approvalScope: '잘못된 승인' }, 422);
   await http(route + '/apply', { ...approval, tree: 'a'.repeat(40) }, 409);
   await http(route + '/apply', { ...approval, reportId: randomUUID() }, 409);
   await http(route + '/apply', { ...approval, path }, 422);
@@ -418,14 +433,8 @@ test('모든 개발 회차의 작업본을 먼저 확인하고 하나라도 잘�
   assert.equal(head(), base);
   assert.equal(readFileSync(join(path, 'sum.ts'), 'utf8'), source);
 });
-test('네이티브 작업기가 같은 검토 기록을 다시 읽고 추가 지시 뒤 이전 보고의 승인을 차단한다', async (t) => {
-  const { run, report, http, store, input, path, head, base } = await develop(
-    t,
-    implementation(),
-    5,
-  );
-  assert.equal(run.status, 'succeeded', report.body);
-  function native(op: string, body: object, key: string) {
+function deliveryWorker(path: string, id: string) {
+  return (op: string, body: object, key: string) => {
     const result = execFileSync(
       process.execPath,
       ['--no-warnings', '--experimental-strip-types', 'apps/server/native-worker.ts'],
@@ -433,17 +442,98 @@ test('네이티브 작업기가 같은 검토 기록을 다시 읽고 추가 지
         encoding: 'utf8',
         windowsHide: true,
         timeout: 60000,
-        input: JSON.stringify({
-          database: join(path, '..', 'test.sqlite'),
-          id: run.id,
-          op,
-          body,
-          key,
-        }),
+        input: JSON.stringify({ database: join(path, '..', 'test.sqlite'), id, op, body, key }),
       },
     );
     return JSON.parse(result) as { ok: boolean; value: Delivery; status: number };
+  };
+}
+test('원본 승인 직후 보고서 보완이나 권한 변경이 있으면 단독·일괄 반영을 모두 차단한다', async (t) => {
+  const { run, store, path, http, route, head, base } = await develop(t, implementation(), 5);
+  const db = new DatabaseSync(join(path, '..', 'test.sqlite'));
+  try {
+    const review = () => {
+      const { commit, tree, reportId, approvalScope } = store.delivery(run.id);
+      return { base, commit, tree, reportId, approvalScope };
+    };
+    const old = review();
+    db.prepare("INSERT INTO comments VALUES ('reply',?,?,?,'reply','보고 보완','3',NULL)").run(
+      run.postId,
+      run.id,
+      old.reportId,
+    );
+    db.prepare(
+      "INSERT INTO report_addenda VALUES ('v2',?,?,?,2,'reply','reply','추가 검증','4')",
+    ).run(run.postId, run.id, old.reportId);
+    await http(route + '/apply', old, 409);
+    assert.equal(head(), base);
+    const current = review();
+    assert.equal(current.reportId, old.reportId);
+    assert.notEqual(current.approvalScope, old.approvalScope);
+    const receipt = 'a'.repeat(64);
+    const key = 'github-apply-' + receipt;
+    const reserve = (approval: typeof old) => {
+      const data = {
+        status: 'running',
+        revision: 1,
+        index: 0,
+        approval: receipt,
+        commit: approval.commit,
+        scope: {
+          context: { run: run.id, projectId: run.projectId, postId: run.postId },
+          delivery: { ...approval, applied: false },
+        },
+      };
+      db.prepare(
+        "INSERT INTO github_runs VALUES(?,?,'applying',1,?) ON CONFLICT(runId) DO UPDATE SET data=excluded.data",
+      ).run(run.id, run.projectId, JSON.stringify(data));
+    };
+    const blocked = () => {
+      assert.throws(() => store.applyGitHub(key, run.id), { statusCode: 409 });
+      assert.equal(head(), base);
+    };
+    blocked(); // A missing reservation cannot authorize local changes.
+    reserve(old);
+    blocked();
+    const native = deliveryWorker(path, run.id);
+    assert.equal(native('github-apply', current, key).status, 409);
+    await http(route + '/apply', { ...current, githubKey: key }, 422);
+    await http(route + '/apply', current, 409);
+    reserve(current);
+    db.prepare('UPDATE projects SET version=version+1 WHERE id=?').run(run.projectId);
+    blocked();
+    reserve(review());
+    db.prepare(
+      "UPDATE ai_profiles SET data=json_set(data,'$.project.dailyTeamCalls',19) WHERE projectId=?",
+    ).run(run.projectId);
+    blocked();
+    const fresh = review();
+    reserve(fresh);
+    assert.throws(() => store.applyGitHub('github-apply-' + 'b'.repeat(64), run.id), {
+      statusCode: 409,
+    });
+    const applied = native('github-apply', {}, key);
+    assert.equal(applied.ok, true);
+    assert.equal(applied.value.approvalScope, fresh.approvalScope);
+    assert.equal(applied.value.applied, true);
+    assert.equal(head(), old.commit);
+    assert.equal(store.applyGitHub(key, run.id).applied, true);
+    assert.equal(
+      db.prepare("SELECT count(*) AS count FROM events WHERE kind='delivery.applied'").get()?.count,
+      1,
+    );
+  } finally {
+    db.close();
   }
+});
+test('네이티브 작업기가 같은 검토 기록을 다시 읽고 추가 지시 뒤 이전 보고의 승인을 차단한다', async (t) => {
+  const { run, report, http, store, input, path, head, base } = await develop(
+    t,
+    implementation(),
+    5,
+  );
+  assert.equal(run.status, 'succeeded', report.body);
+  const native = deliveryWorker(path, run.id);
   const saved = native('delivery', {}, '');
   assert.equal(saved.ok, true);
   assert.equal(saved.value.commit, run.events.at(-1)?.report?.commit);
@@ -460,8 +550,8 @@ test('네이티브 작업기가 같은 검토 기록을 다시 읽고 추가 지
     },
     201,
   );
-  const { commit, tree, reportId } = saved.value;
-  const result = native('apply', { commit, tree, reportId, base }, randomUUID());
+  const { commit, tree, reportId, approvalScope } = saved.value;
+  const result = native('apply', { commit, tree, reportId, base, approvalScope }, randomUUID());
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
   assert.equal(head(), base);
@@ -554,6 +644,7 @@ test('폴더만 허용한 지시에서 8개 초과 파일·기존 테스트를 �
     commit: d.commit,
     tree: d.tree,
     reportId: d.reportId,
+    approvalScope: d.approvalScope,
   });
   assert.equal(head(), d.commit);
   assert.equal(readFileSync(join(path, 'sum.ts'), 'utf8'), secondFix);
@@ -623,6 +714,7 @@ async function fixture(t: TestContext, run: Runner = answer) {
   const calls: string[] = [];
   const { app, store, poll } = createOffice({
     database: join(root, 'test.sqlite'),
+    ...(process.env.OMDC_BROWSER_UI === '1' && { dist: join(import.meta.dirname, '../dist') }),
     seed: false,
     inventoryHome: home,
     interval: 0,
@@ -702,6 +794,7 @@ async function fixture(t: TestContext, run: Runner = answer) {
   };
   const create = async () => store.create(randomUUID(), input);
   return {
+    origin,
     http,
     store,
     input,
@@ -950,6 +1043,40 @@ test('도메인 경로는 허용한 Git 후보만 우선하며 사용자가 제�
   assert.equal(calls.length, 3);
   assert.doesNotMatch(calls.join(' '), /aa\.ts|sum\.ts|untracked\.ts/);
 });
+test('도구 호출이 겹쳐도 시작 순서대로 표시하고 외부의 호출 식별자는 저장하지 않는다', async (t) => {
+  let n = 0;
+  const f = await fixture(t, async (request) => {
+    if (++n === 2) {
+      const emit = (id: string, state: 'started' | 'completed' | 'failed') =>
+        request.onEvent({ kind: 'tool', id: 'provider-private-' + id, name: '같은 조회', state });
+      emit('A', 'started');
+      emit('B', 'started');
+      emit('B', 'started');
+      emit('A', 'completed');
+      emit('B', 'failed');
+    }
+    return answer(request);
+  });
+  const { runId } = await f.create();
+  f.poll();
+  await until(() => f.store.run(runId!).status === 'succeeded');
+  const events = f.store.run(runId!).events;
+  assert.doesNotMatch(JSON.stringify(events), /provider-private-/);
+  const steps = events.filter((e) => e.activity?.names.includes('같은 조회'));
+  assert.equal(steps.length, 4);
+  const node = steps[0].activity!.node;
+  assert.deepEqual(
+    executionLog(steps.slice(0, 3), node).calls.map((c) => c.state),
+    ['호출 완료', '호출 중'],
+  );
+  assert.deepEqual(
+    executionLog(events, node)
+      .calls.filter((c) => c.name === '같은 조회')
+      .map((c) => c.state),
+    ['호출 완료', '호출 실패'],
+  );
+});
+
 test('대화 원본 미리보기는 현재 내용과 유일하게 이동한 인용 줄을 확인하고 업무 기록을 바꾸지 않는다', async (t) => {
   const { create, poll, store, calls, http, path } = await fixture(t);
   const { runId, postId } = await create();
@@ -2137,9 +2264,9 @@ test('한국어 지시 한 건으로 프로젝트 기본 협업·자료 탐색·
   assert.equal(head(), base);
   assert.throws(() => readFileSync(join(path, 'sum.test.ts')), { code: 'ENOENT' });
   const route = '/runs/' + id;
-  const { diff, commit, tree, reportId } = await http<Delivery>(route + '/delivery');
+  const { diff, commit, tree, reportId, approvalScope } = await http<Delivery>(route + '/delivery');
   assert.match(diff, /new file mode/);
-  const approval = { base, commit, tree, reportId };
+  const approval = { base, commit, tree, reportId, approvalScope };
   const revoked = await http<AiSettingsData>(url, {
     ...policy,
     version,
@@ -2148,7 +2275,9 @@ test('한국어 지시 한 건으로 프로젝트 기본 협업·자료 탐색·
   await http(route + '/apply', approval, 409);
   assert.equal(head(), base);
   await http(url, { ...policy, version: revoked.version, project });
-  await http(route + '/apply', approval);
+  await http(route + '/apply', approval, 409);
+  const fresh = await http<Delivery>(route + '/delivery');
+  await http(route + '/apply', { ...approval, approvalScope: fresh.approvalScope });
   assert.equal(head(), commit);
   assert.equal(readFileSync(join(path, 'sum.test.ts'), 'utf8').replaceAll('\r\n', '\n'), code);
 });
@@ -2225,6 +2354,172 @@ const stageChannels = {
   deliveryChannel: 'C6',
   ciChannel: 'C7',
 };
+
+test('기억 제안 통합 · 독립 검토 후 승인한 근거만 후속 기술이사에게 전달하고 철회한다', async (t) => {
+  const text = '취소 금액은 정산 합계에서 제외하는 검사를 유지한다.';
+  let calls = 0;
+  const f = await fixture(t, async (req) => {
+    const a = await answer(req);
+    calls++;
+    return calls === 3 || calls === 9 ? response(a, { memoryProposal: text }) : a;
+  });
+  const { project } = collaboration(f);
+  const { projectId, boardId } = f.input;
+  const domainId = project().boards.find((b) => b.id === boardId)!.domainId!;
+  const head = repository(f.path),
+    initial = head();
+  const call = (b: object) => f.store.knowledge(projectId, randomUUID(), b);
+  const read = () => call({ op: 'read' });
+  const issue = async () => {
+    const task = f.store.create(randomUUID(), {
+      ...f.input,
+      live: { ...f.input.live!, projectVersion: project().version },
+    });
+    const result = await finishAuto(f, task);
+    assert.equal(result.run.status, 'succeeded', result.summary);
+    return result.run;
+  };
+  const origin = await issue();
+  assert.equal(calls, 3);
+  assert(!JSON.stringify(origin).includes(text));
+  assert(!JSON.stringify(f.store.detail(origin.postId)).includes(text));
+  assert.equal(read().suggestions?.length, 0);
+  const view = call({ op: 'refresh', revision: read().revision });
+  const suggestion = view.suggestions?.[0];
+  assert(suggestion, JSON.stringify(view.history));
+  assert.equal(suggestion.text, text);
+  assert.equal(suggestion.postId, origin.postId);
+  assert.equal(suggestion.domainId, domainId);
+  assert.deepEqual(suggestion.files, ['sum.ts']);
+  assert.equal(suggestion.commit, initial);
+  assert.equal(view.memories.length, 0);
+  const b = {
+    op: 'save',
+    sourcePostId: origin.postId,
+    proposalStamp: suggestion.stamp,
+    domainId,
+    shareAI: true,
+    shareAgent: false,
+    revision: view.revision,
+    text,
+  };
+  assert.throws(() => call({ ...b, shareAgent: true }));
+  assert.throws(() => call({ ...b, proposalStamp: 'stale' }));
+  assert.equal(read().suggestions?.length, 1);
+  const approved = call(b);
+  assert(!approved.suggestions?.length);
+  assert.equal(approved.memories[0].verifiedAt, suggestion.verifiedAt);
+  assert.equal(approved.memories[0].commit, initial);
+  assert.equal(approved.memories[0].shareAI, true);
+  assert.throws(
+    () =>
+      call({
+        ...b,
+        revision: approved.revision,
+        id: approved.memories[0].id,
+        domainId: undefined,
+        proposalStamp: undefined,
+      }),
+    /도메인/,
+  );
+  assert.throws(() => call({ op: 'delete', revision: approved.revision }), /지정/);
+  for (let i = 0; i < 40; i++) {
+    const newer = f.store.create(randomUUID(), {
+      projectId,
+      boardId,
+      mode: 'analysis',
+      title: '후속 목록 ' + i,
+      instruction: '기록 확인',
+    });
+    f.store.cancel(randomUUID(), newer.runId!);
+  }
+  const older = read();
+  assert.equal(older.history.length, 40);
+  assert(!older.history.some((p) => p.postId === origin.postId));
+  assert.deepEqual(older.memories[0].files, suggestion.files);
+  assert.equal(older.memories[0].verifiedAt, suggestion.verifiedAt);
+  assert.equal(older.memories[0].commit, initial);
+  assert.equal(older.memories[0].sourceVerified, true);
+  const renew = {
+    ...b,
+    id: approved.memories[0].id,
+    proposalStamp: undefined,
+    renew: true,
+    revision: older.revision,
+  };
+  assert.throws(() => call({ ...renew, sourceVerified: true }));
+  const renewed = call(renew);
+  assert(renewed.memories[0].shareAI);
+  assert.equal(renewed.changes?.[0].action, 'renewed');
+  await issue();
+  assert.equal(calls, 6);
+  assert(f.calls[3].includes(text), f.calls[3].slice(-400));
+  assert(!f.calls.slice(4).some((p) => p.includes(text)));
+  writeFileSync(join(f.path, 'sum.ts'), source + '\n// changed');
+  const invalid = read();
+  assert(invalid.memories[0].stale);
+  assert.equal(invalid.memories[0].sourceVerified, false);
+  assert(!invalid.memories[0].files);
+  assert.throws(() => call({ ...renew, revision: invalid.revision }), /변경/);
+  const hidden = call({
+    ...b,
+    id: approved.memories[0].id,
+    shareAI: false,
+    proposalStamp: undefined,
+    revision: read().revision,
+  });
+  assert.equal(hidden.memories[0].shareAI, false);
+  writeFileSync(join(f.path, 'sum.ts'), source);
+  await issue();
+  assert(!f.calls.slice(6).some((p) => p.includes(text)));
+  const pending = read();
+  const last = pending.suggestions?.[0];
+  assert(last);
+  assert.notEqual(last.postId, origin.postId);
+  writeFileSync(join(f.path, 'sum.ts'), source + '\n// edited');
+  assert.throws(
+    () =>
+      call({
+        ...b,
+        revision: pending.revision,
+        proposalStamp: last.stamp,
+        sourcePostId: last.postId,
+      }),
+    /변경/,
+  );
+  assert(!read().suggestions?.length);
+  writeFileSync(join(f.path, 'sum.ts'), source);
+  const dismissed = call({
+    op: 'dismiss',
+    sourcePostId: last.postId,
+    proposalStamp: last.stamp,
+    revision: pending.revision,
+  });
+  assert(!dismissed.suggestions?.length);
+  assert.equal(dismissed.memories.length, 1);
+  assert.equal(dismissed.changes?.[0].action, 'dismissed');
+  writeFileSync(join(f.path, 'sum.ts'), source + '\n// different source');
+  const newer = call({ op: 'refresh', revision: dismissed.revision });
+  assert.equal(newer.memories[0].sourceVerified, false);
+  assert.throws(
+    () =>
+      call({
+        ...b,
+        revision: newer.revision,
+        id: approved.memories[0].id,
+        renew: true,
+        proposalStamp: undefined,
+      }),
+    /근거/,
+  );
+  writeFileSync(join(f.path, 'sum.ts'), source);
+  const reset = call({ op: 'reset', revision: newer.revision });
+  const restored = call({ op: 'refresh', revision: reset.revision });
+  assert.equal(restored.memories[0].sourceVerified, false);
+  assert(!restored.memories[0].files);
+  assert.throws(() => call({ ...renew, revision: restored.revision }), /근거/);
+  assert.equal(head(), initial);
+});
 
 test('허용하지 않은 채널·자료는 첫 실행 전에 거부하고 공유 철회 후 이관을 중단한다', async (t) => {
   let change = '';
@@ -2604,6 +2899,199 @@ test('양방향 질문은 직원을 이중 실행하지 않고 양쪽 답변과 
   assert.match(summary, /security 답변 완료/);
 });
 
+test(
+  '브라우저 QA 통합 · 화면 오류를 고쳐 네 환경에서 재검증한 뒤 독립 QA로 전달한다',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    const path = 'index.html';
+    const before =
+      '<html lang="ko"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>신청</title></head><body><main><h1>신청 확인</h1><button id="submit">신청</button><p id="status">준비</p></main></body></html>';
+    const broken = before.replace('<main>', '<main data-ready="yes">').replace('준비', '오류');
+    const fixed = broken.replace('오류', '신청 완료');
+    const roles: string[] = [];
+    const f = await fixture(t, async (req) => {
+      const result = await answer(req);
+      const { role } = autoContext(req);
+      roles.push(role);
+      if (role === 'lead')
+        return response(result, {
+          ...stageChannels,
+          role: 'dev',
+          summary: '신청 결과를 확인합니다.',
+          assignments: [{ ...job('dev', [], [path]), channel: 'C2', readFiles: [] }],
+        });
+      if (role === 'qa')
+        return response(result, {
+          summary: '신청 완료 표시 확인',
+          citations: [{ path, line: 1, quote: fixed }],
+        });
+      const repair = roles.length > 2;
+      const quote = repair ? broken : before;
+      return response(result, {
+        summary: repair ? '결과 문구 보완' : '준비 상태 표시',
+        questionTo: '',
+        edits: [{ path, before: quote, after: repair ? fixed : broken }],
+        citations: [{ path, line: 1, quote }],
+        tests: [
+          repair
+            ? { name: '결과 표시', expression: 'text("index.html").includes("신청 완료")' }
+            : { name: '준비 표시', expression: 'text("index.html").includes("data-ready")' },
+        ],
+      });
+    });
+    writeFileSync(join(f.path, path), before);
+    const scenario = join(f.path, 'omdc.qa.json');
+    const plan = JSON.stringify({
+      version: 1,
+      start: path,
+      steps: [
+        { op: 'click', id: 'submit' },
+        { op: 'text', id: 'status', value: '신청 완료' },
+      ],
+    });
+    writeFileSync(scenario, plan);
+    collaboration(f);
+    const head = repository(f.path, [path, 'omdc.qa.json']),
+      base = head();
+    const { version } = await f.http<AiSettingsData>(f.url, {
+      ...f.policy,
+      project: { ...f.policy.project, sources: [path], browserChecks: true },
+    });
+    const { run, summary } = await finishAuto(
+      f,
+      f.store.create(randomUUID(), {
+        ...f.input,
+        title: '신청 결과 화면 확인',
+        instruction: '신청 화면에 준비 상태를 표시하고 완료 문구를 확인해주세요.',
+        mode: 'development',
+        live: { version, ...teamChoice() },
+      }),
+    );
+    assert.equal(run.status, 'succeeded', summary + ' ' + JSON.stringify(run.events).slice(-1400));
+    assert.deepEqual(roles, ['lead', 'dev', 'dev', 'qa']);
+    assert.match(f.calls[2], /2단계 · 표시 내용 불일치/);
+    assert.match(f.calls[3], /통과 · 브라우저 QA/);
+    const route = '/runs/' + run.id;
+    const evidence = await f.http<import('../packages/contracts/browser.ts').BrowserEvidence>(
+      route + '/browser-evidence',
+    );
+    assert.deepEqual(
+      evidence.attempts.map((a) => a.ok),
+      [false, true],
+    );
+    assert.equal(evidence.attempts[1].candidate.length, 4);
+    assert(evidence.attempts[1].candidate.every((a) => a.ok && a.image.startsWith('/9j/')));
+    assert(!f.calls.some((p) => p.includes(evidence.attempts[0].candidate[0].image)));
+    const review = await f.http<Delivery>(route + '/delivery');
+    assert(review.checks.some((s) => s.startsWith('통과 · 브라우저 QA')));
+    if (process.env.OMDC_BROWSER_UI === '1') {
+      const script = '../scripts/browser-ui-verify.mjs';
+      await (await import(script)).verifyBrowserUI(f.origin);
+    }
+    const { commit, tree, reportId, approvalScope } = review;
+    writeFileSync(scenario, plan + ' ');
+    await f.http(route + '/apply', { base, commit, tree, reportId, approvalScope }, 409);
+    writeFileSync(scenario, plan);
+    const current = await f.http<AiSettingsData>(f.url);
+    await f.http(f.url, { ...f.policy, version: current.version });
+    await f.http(route + '/browser-evidence', undefined, 403);
+    await f.http(route + '/apply', { base, commit, tree, reportId, approvalScope }, 409);
+    assert.equal(head(), base);
+    assert.equal(readFileSync(join(f.path, path), 'utf8'), before);
+  },
+);
+
+test('설문 임시 저장 · 두 패키지의 동시 수정, 응답 연결, 독립 검토와 승인된 커밋만 반영', async (t) => {
+  const files = ['api/survey.ts', 'web/view.ts'];
+  const prior = [
+    'export function get(id:number){return {id,status:"pending"}}',
+    'export function render(item:{status:string}){return item.status}',
+  ];
+  const next = [
+    'export function get(id:number){return {id,draft:id>0}}',
+    'export function render(item:{draft:boolean}){return item.draft?"임시 저장":"전송"}',
+  ];
+  const started = new Set<string>();
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    const { role } = autoContext(req);
+    if (role === 'lead')
+      return response(result, {
+        ...stageChannels,
+        role: 'dev',
+        summary: '응답은 draft 속성으로 전달합니다.',
+        assignments: [
+          { ...job('dev', [], [files[0]]), channel: 'C2', readFiles: [] },
+          { ...job('front', [], [files[1]]), channel: 'C3', readFiles: [] },
+        ],
+      });
+    if (role === 'qa') {
+      assert.match(req.prompt, /두 모듈 연결/);
+      return response(result, {
+        summary: '응답과 화면 확인',
+        citations: files.map((path, i) => ({ path, line: 1, quote: next[i] })),
+      });
+    }
+    started.add(role);
+    await until(() => started.size === 2, 5000);
+    const i = role === 'dev' ? 0 : 1;
+    return response(result, {
+      summary: '계약 적용',
+      questionTo: '',
+      edits: [{ path: files[i], before: prior[i], after: next[i] }],
+      citations: [{ path: files[i], line: 1, quote: prior[i] }],
+      tests: [
+        i === 0
+          ? {
+              name: '전송 확인',
+              expression: 'load("web/view.ts").render(load("api/survey.ts").get(0))==="전송"',
+            }
+          : {
+              name: '임시 저장 안내',
+              expression: 'load("web/view.ts").render(load("api/survey.ts").get(4))==="임시 저장"',
+            },
+      ],
+    });
+  });
+  for (const [i, name] of ['api', 'web'].entries()) {
+    mkdirSync(join(f.path, name));
+    writeFileSync(join(f.path, name, 'package.json'), '{"private":true}');
+    writeFileSync(join(f.path, files[i]), prior[i]);
+  }
+  collaboration(f);
+  const head = repository(f.path, ['api', 'web']),
+    base = head();
+  const { version } = await f.http<AiSettingsData>(f.url, {
+    ...f.policy,
+    project: { ...f.policy.project, sources: files },
+  });
+  const created = f.store.create(randomUUID(), {
+    ...f.input,
+    title: '설문 임시 저장',
+    instruction: '설문 임시 저장 응답과 화면을 연결하고 확인해주세요.',
+    mode: 'development',
+    live: { version, ...teamChoice() },
+  });
+  const { run, summary, graph } = await finishAuto(f, created);
+  assert.equal(run.status, 'succeeded', summary);
+  assert.equal(graph.turns, 4);
+  assert.equal(head(), base);
+  const route = '/runs/' + run.id;
+  const review = await f.http<Delivery>(route + '/delivery');
+  assert(review.checks.some((s) => s.startsWith('통과 · 두 모듈 연결')));
+  assert.equal(graph.nodes.find((n) => n.id === 'Q')?.verifiedTree, review.tree);
+  const { commit, tree, reportId, approvalScope } = review;
+  await f.http(
+    route + '/apply',
+    { base, commit, tree: '0'.repeat(40), reportId, approvalScope },
+    409,
+  );
+  assert.equal(head(), base);
+  await f.http(route + '/apply', { base, commit, tree, reportId, approvalScope });
+  assert.equal(head(), commit);
+  files.forEach((name, i) => assert.equal(readFileSync(join(f.path, name), 'utf8'), next[i]));
+});
+
 test('두 도메인의 개발자는 맡은 파일만 받아 협업하고 통합 검사와 검토 후 한 번만 커밋한다', async (t) => {
   const other = 'export const label = "미지급";';
   const changed = other.replace('미지급', '정산');
@@ -2757,7 +3245,7 @@ test('담당자의 필수 스킬 확인 실패 후 빈 자리가 나도 대기 �
   assert.ok(run.events.some((e) => e.add?.some((n) => n.role === 'security')));
 });
 
-async function ciFollowUp(t: TestContext, mode: 'manual' | 'auto' | 'revoked') {
+async function ciFollowUp(t: TestContext, mode: 'manual' | 'auto' | 'revoked' | 'amended') {
   let revising = false;
   const write = implementation();
   const f = await fixture(t, async (req) => {
@@ -2797,8 +3285,8 @@ async function ciFollowUp(t: TestContext, mode: 'manual' | 'auto' | 'revoked') {
   const { run, summary } = await finishAuto(f, first);
   assert.equal(run.status, 'succeeded', summary);
   const { postId } = first;
-  const { base, branch, commit, tree, reportId } = f.store.delivery(run.id);
-  const approval = { base, commit, tree, reportId };
+  const { base, branch, commit, tree, reportId, approvalScope } = f.store.delivery(run.id);
+  const approval = { base, commit, tree, reportId, approvalScope };
   const database = join(f.path, '..', 'test.sqlite');
   const db = new DatabaseSync(database);
   let child: Result | undefined;
@@ -2836,6 +3324,7 @@ async function ciFollowUp(t: TestContext, mode: 'manual' | 'auto' | 'revoked') {
           config: { version: 1 },
           project: { path: f.path, version: project().version },
           postVersion: f.store.detail(postId).version,
+          reportVersion: 1,
           repairOffer: { turns: live.turns, paths: ['sum.ts'] },
         },
         delivery: { ...approval, branch, files: ['취약한외부경로'] },
@@ -2899,6 +3388,32 @@ async function ciFollowUp(t: TestContext, mode: 'manual' | 'auto' | 'revoked') {
     } else {
       const scope = data.scope,
         context = scope.context;
+      const amend = (version: number) => {
+        const answer = randomUUID();
+        db.prepare("INSERT INTO comments VALUES (?,?,?,?,'reply','추가 검증','3',NULL)").run(
+          answer,
+          postId,
+          run.id,
+          reportId,
+        );
+        db.prepare("INSERT INTO report_addenda VALUES (?,?,?,?,?,?,?,'수정 보고','4')").run(
+          randomUUID(),
+          postId,
+          run.id,
+          reportId,
+          version,
+          answer,
+          answer,
+        );
+      };
+      if (mode === 'amended') {
+        amend(2);
+        assert.throws(queue, { statusCode: 409 });
+        assert.equal(f.store.detail(postId).round, 1);
+        // A fresh consent can authorize the same commit and updated report.
+        context.reportVersion = 2;
+        scope.delivery.approvalScope = f.store.delivery(run.id).approvalScope;
+      }
       for (const bad of [
         { repair: { state: 'blocked' } },
         { scope: { ...scope, allowRepair: false } },
@@ -2907,6 +3422,8 @@ async function ciFollowUp(t: TestContext, mode: 'manual' | 'auto' | 'revoked') {
           { config: { version: 2 } },
           { project: { ...context.project, version: 0 } },
           { postVersion: context.postVersion + 1 },
+          { reportVersion: undefined },
+          { reportVersion: true },
           { repairOffer: { ...context.repairOffer, turns: 6 } },
           { repairOffer: { ...context.repairOffer, paths: ['other.ts'] } },
         ].map((change) => ({ scope: { ...scope, context: { ...context, ...change } } })),
@@ -2950,6 +3467,7 @@ async function ciFollowUp(t: TestContext, mode: 'manual' | 'auto' | 'revoked') {
       assert.equal(next.settings?.live?.turns, 5);
       assert.match(next.instruction, /CI 보완 1회/);
       save({ repair: { state: mode === 'revoked' ? 'blocked' : 'started', runId: next.id } });
+      if (mode === 'amended') amend(3);
       assert.deepEqual(queue(), child);
       assert.equal(f.store.detail(postId).round, 2);
     }
@@ -2972,7 +3490,7 @@ async function ciFollowUp(t: TestContext, mode: 'manual' | 'auto' | 'revoked') {
   const second = f.store.run(follow.runId!);
   const body = second.events.at(-1)!.report!.summary;
   assert.doesNotMatch(f.calls.join(' '), /외부입력금지|raw-job|untrusted-branch|취약한외부경로/);
-  if (mode === 'revoked') {
+  if (mode === 'revoked' || mode === 'amended') {
     assert.equal(second.status, 'failed', body);
     assert.match(body, /CI 보완 승인/);
     assert.equal(f.calls.length, 3);
@@ -3014,6 +3532,8 @@ test('CI 자동 보완은 같은 승인 범위를 한 번만 사용하고 격리
   ciFollowUp(t, 'auto'));
 test('CI 자동 보완 예약 이후 동의가 취소되면 첫 전송 전에 중단한다', (t) =>
   ciFollowUp(t, 'revoked'));
+test('CI 자동 보완은 같은 보고서의 버전도 예약 시점과 첫 전송 전에 대조한다', (t) =>
+  ciFollowUp(t, 'amended'));
 
 test('분석 보완은 주 담당 자료와 QA가 인용한 근거만 다시 보내고 나머지 공유 자료는 제외한다', async (t) => {
   let reviews = 0;
@@ -3311,6 +3831,7 @@ test('첫 지시 자동 보완은 한 번만 예약하고 최신 검토와 사�
   try {
     reopened.live.recover();
     assert.deepEqual(reopened.detail(done.id).goal, done.goal);
+    assert.equal(reopened.ai(f.input.projectId).teamUsage?.calls, 6);
     reopened.live.poll(
       async () => assert.fail('완료된 실행 중복'),
       () => {},
@@ -3435,4 +3956,371 @@ test('자동 보완 진행 중 응답 유실은 재기동해도 재전송하지 
   } finally {
     again.close();
   }
+});
+
+test('하위 폴더 이동은 원본과 목적지를 함께 배정하고 QA 후에도 권한 철회 시 반영을 차단한다', async (t) => {
+  const from = 'sum.ts',
+    to = 'domain/lib/sum.ts';
+  const typed = source.replace('rows =>', '(rows:{amount:number}[]) =>');
+  const { http, input, url, policy, path, store, poll } = await fixture(t, async (req) => {
+    const result = await answer(req);
+    if ('assignments' in (req.schema.properties as object)) {
+      assert.match(req.prompt, /원본·목적지/);
+      return response(result, {
+        assignments: [
+          { role: 'dev', task: '합계 소스 정리', after: [], files: [from, to], readFiles: [from] },
+        ],
+      });
+    }
+    if ('edits' in (req.schema.properties as object)) {
+      assert.ok(JSON.stringify(req.schema).includes('"operation"'));
+      return response(result, {
+        edits: [{ operation: 'move', path: from, to, before: '', after: '' }],
+        citations: [{ path: from, line: 1, quote: typed }],
+        tests: [
+          {
+            name: '경로와 합계 확인',
+            expression: '!exists("sum.ts") && load("domain/lib/sum.ts").total([{amount:2}])===2',
+          },
+        ],
+      });
+    }
+    assert.match(req.prompt, /삭제 전 자료 sum.ts/);
+    assert.match(req.prompt, /자료 domain\/lib\/sum.ts/);
+    return response(result, {
+      summary: '이동과 합계 확인',
+      citations: [{ path: to, line: 1, quote: typed }],
+    });
+  });
+  writeFileSync(join(path, from), typed);
+  const head = repository(path);
+  const base = head();
+  const project = {
+    ...policy.project,
+    sources: [from],
+    discoveryFolders: ['.'],
+    turnBudget: 8,
+    createFiles: true,
+    fileOperations: true,
+  };
+  const { version, project: settings } = await http<AiSettingsData>(url, { ...policy, project });
+  const title = '합계 소스 이동',
+    instruction = 'sum.ts 파일을 domain/lib/sum.ts로 옮겨주세요.';
+  const { stamp } = await http<import('../packages/contracts/ai.ts').SourcePreview>(
+    '/projects/' + input.projectId + '/source-preview',
+    { title, instruction, version },
+  );
+  const result = await http<Result>(
+    '/posts',
+    {
+      ...input,
+      title,
+      instruction,
+      mode: 'development',
+      live: { version, ...teamChoice(settings.turnBudget), sourceStamp: stamp },
+    },
+    201,
+  );
+  poll();
+  const id = result.runId!;
+  await until(() => ['succeeded', 'failed'].includes(store.run(id).status), 120000);
+  const report = store.detail(result.postId).comments.find((c) => c.kind === 'report');
+  assert.equal(store.run(id).status, 'succeeded', report?.body);
+  assert.match(report!.body, /이동 · sum.ts → domain\/lib\/sum.ts/);
+  assert.equal(head(), base);
+  const route = '/runs/' + id;
+  const { commit, tree, reportId, moved, removed, added, approvalScope } = await http<Delivery>(
+    route + '/delivery',
+  );
+  assert.deepEqual(moved, [{ from, to }]);
+  assert.deepEqual(removed, [from]);
+  assert.deepEqual(added, [to]);
+  const approval = { base, commit, tree, reportId, approvalScope };
+  const revoked = await http<AiSettingsData>(url, {
+    ...policy,
+    version,
+    project: { ...project, fileOperations: false },
+  });
+  await http(route + '/apply', approval, 409);
+  assert.equal(head(), base);
+  await http(url, { ...policy, version: revoked.version, project });
+  await http(route + '/apply', approval, 409);
+  const fresh = await http<Delivery>(route + '/delivery');
+  await http(route + '/apply', { ...approval, approvalScope: fresh.approvalScope });
+  assert.equal(head(), commit);
+  assert.equal(existsSync(join(path, from)), false);
+  assert.equal(readFileSync(join(path, to), 'utf8'), typed);
+  writeFileSync(join(path, from), 'export const reused=1;');
+  await http(route + '/source?path=' + from, undefined, 404);
+  if (process.platform === 'win32')
+    await http(route + '/source?path=' + from.toUpperCase(), undefined, 404);
+  const preview = await http<{ text: string }>(route + '/source?path=' + encodeURIComponent(to));
+  assert.equal(preview.text, typed);
+});
+
+test('브라우저 QA는 실패한 실제 개발 회차에서도 권한을 확인하고 최초·최종 기록만 명시적으로 연다', async (t) => {
+  const { run, path, route, base, http, url, policy, input, store } = await develop(
+    t,
+    implementation({ failing: true }),
+    3,
+  );
+  assert.equal(run.status, 'failed');
+  const { saveBrowserEvidence } = await import('../apps/server/browserEvidence.ts');
+  const { browserModes } = await import('../packages/contracts/browser.ts');
+  const { digest } = await import('../apps/server/analysisPolicy.ts');
+  const dir = join(path, '..', 'development-' + run.id);
+  const target = route + '/browser-evidence';
+  const owner = { root: path, branch: 'main', paths: ['sum.ts'] };
+  const source = 'view.js';
+  const image = Buffer.from(
+    'ffd8ffc0000b080001000101011100ffda0008010100003f0000ffd9',
+    'hex',
+  ).toString('base64');
+  const baseline = browserModes.map((mode) => ({
+    mode,
+    image,
+    ok: false,
+    steps: 2,
+    issue: '2단계 · 가로 넘침',
+  }));
+  const attempt = (index: number) => ({
+    base,
+    tree: String(index).repeat(40),
+    scenarioHash: digest(null),
+    sources: [source],
+    ok: true,
+    baseline,
+    candidate: browserModes.map((mode) => ({
+      mode,
+      image: Buffer.from(
+        'ffd8ffc0000b080002000101011100ffda0008010100003f0000ffd9',
+        'hex',
+      ).toString('base64'),
+      ok: true,
+      steps: index,
+    })),
+  });
+  const history = [attempt(1), attempt(2), attempt(3)];
+  assert.throws(() => saveBrowserEvidence(dir, history, { ...owner, branch: '다른 원본' }));
+  const malformed = structuredClone(attempt(1));
+  malformed.baseline[0].issue = '입력한 값을 남기면 안 됩니다.';
+  assert.throws(() => saveBrowserEvidence(dir, [malformed], owner));
+  saveBrowserEvidence(dir, history, owner);
+  await http(target, undefined, 403);
+  const project = {
+    ...policy.project,
+    discoveryFolders: ['.'],
+    browserChecks: true,
+    createFiles: true,
+    fileOperations: true,
+  };
+  const enabled = await http<AiSettingsData>(url, {
+    ...policy,
+    version: input.live!.version,
+    project,
+  });
+  const meta = await http<import('../packages/contracts/browser.ts').BrowserSummary>(
+    target + '?summary=1',
+  );
+  assert.equal(meta.available, true);
+  assert.ok(!JSON.stringify(meta).includes(image));
+  const data = await http<import('../packages/contracts/browser.ts').BrowserEvidence>(target);
+  const native = execFileSync(
+    process.execPath,
+    ['--no-warnings', '--experimental-strip-types', 'apps/server/native-worker.ts'],
+    {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 30000,
+      input: JSON.stringify({
+        database: join(path, '..', 'test.sqlite'),
+        op: 'browser-evidence',
+        id: run.id,
+        body: {},
+      }),
+    },
+  );
+  assert.deepEqual(JSON.parse(native), { ok: true, value: data });
+  assert.equal(data.runId, run.id);
+  assert.equal(data.projectId, run.projectId);
+  assert.equal(data.postId, run.postId);
+  assert.deepEqual(
+    data.attempts.map((a) => a.candidate[0].steps),
+    [1, 3],
+  );
+  assert.equal(data.attempts[1].candidate[0].changed, true);
+  assert.equal(data.attempts[0].baseline[0].image, image);
+  assert.ok(!JSON.stringify(data).includes(source));
+  assert.ok(!JSON.stringify(store.run(run.id)).includes(image));
+  await http(target + '?path=other', undefined, 422);
+  const revoked = await http<AiSettingsData>(url, {
+    ...policy,
+    version: enabled.version,
+    project: { ...project, createFiles: false, fileOperations: false },
+  });
+  await http(target, undefined, 403);
+  await http(url, { ...policy, version: revoked.version, project });
+  const record = join(dir, '.git', 'omdc-browser.json');
+  writeFileSync(record, readFileSync(record, 'utf8').replace(run.id, randomUUID()));
+  await http(target, undefined, 409);
+});
+
+test('프로젝트 일일 팀 한도는 중복 요청을 한 번만 세고 남은 3회 안에서 독립 QA를 마친다', async (t) => {
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    return autoContext(req).role === 'lead'
+      ? response(result, { assignments: [job('dev')] })
+      : result;
+  });
+  const settings = (dailyTeamCalls: unknown) => ({
+    ...f.policy,
+    project: { ...f.policy.project, turnBudget: 8, dailyTeamCalls },
+  });
+  for (const value of [null, -1, 2, 2.5, '20', 10001]) await f.http(f.url, settings(value), 422);
+  const saved = await f.http<AiSettingsData>(f.url, settings(3));
+  await f.http(f.url, settings(0), 409);
+  const preserved = await f.http<AiSettingsData>(f.url, {
+    ...settings(undefined),
+    version: saved.version,
+  });
+  assert.equal(preserved.project.dailyTeamCalls, 3);
+  const body = { ...f.input, live: { version: preserved.version, ...teamChoice(8) } };
+  const key = randomUUID();
+  const create = () => f.http<Result>('/posts', body, 201, key);
+  const [first, second] = await Promise.all([create(), create()]);
+  assert.deepEqual(first, second);
+  const { run, graph, summary } = await finishAuto(f, first);
+  assert.equal(run.status, 'succeeded', summary);
+  assert.ok(graph.nodes.some((node) => node.id === 'Q' && node.state === 'passed'));
+  assert.deepEqual(await create(), first);
+  const report = (await f.http<AiSettingsData>(f.url)).teamUsage!;
+  assert.equal(report.calls, 3);
+  assert.equal(report.held, 0);
+  assert.equal(report.tokens, 12);
+  assert.equal(report.known, 3);
+  assert.equal(report.replies, 3);
+  const blocked = await f.http<{ message: string }>('/posts', body, 409);
+  assert.match(blocked.message, /일일.*한도/);
+  assert.equal(f.calls.length, 3);
+  const changed = await f.http<AiSettingsData>(f.url, {
+    ...settings(0),
+    version: preserved.version,
+  });
+  assert.equal(changed.teamUsage?.calls, 3);
+  assert.equal(changed.project.dailyTeamCalls ?? 0, 0);
+});
+
+test('프로젝트 일일 팀 한도는 다른 작업의 QA 몫과 응답이 사라진 호출을 보호한다', async (t) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const f = await fixture(t, async () => {
+    await gate;
+    throw new Error('no response');
+  });
+  const saved = await f.http<AiSettingsData>(f.url, {
+    ...f.policy,
+    project: { ...f.policy.project, dailyTeamCalls: 3 },
+  });
+  const body = { ...f.input, live: { version: saved.version, turns: 3 } };
+  const first = await f.http<Result>('/posts', body, 201);
+  f.poll();
+  try {
+    await until(() => f.calls.length === 1);
+    const report = (await f.http<AiSettingsData>(f.url)).teamUsage!;
+    assert.equal(report.calls, 1);
+    assert.equal(report.held, 2);
+    await f.http('/posts', body, 409);
+  } finally {
+    release();
+  }
+  await until(() => f.store.run(first.runId!).status === 'failed');
+  const report = (await f.http<AiSettingsData>(f.url)).teamUsage!;
+  assert.equal(report.calls, 1);
+  assert.equal(report.held, 0);
+  assert.equal(report.known, 0);
+  assert.equal(report.replies, 0);
+  await f.http('/posts', body, 409);
+  assert.equal(f.calls.length, 1);
+});
+
+test('일일 팀 한도를 낮춘 뒤 되돌려도 기존 직원의 다음 호출은 허용되지 않는다', async (t) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const f = await fixture(t, async (input) => {
+    const result = await answer(input);
+    await gate;
+    return result;
+  });
+  const limit = (version: number, dailyTeamCalls: number) =>
+    f.http<AiSettingsData>(f.url, {
+      ...f.policy,
+      version,
+      project: { ...f.policy.project, dailyTeamCalls },
+    });
+  const saved = await limit(f.policy.version, 5);
+  const started = await f.http<Result>(
+    '/posts',
+    { ...f.input, live: { version: saved.version, turns: 3 } },
+    201,
+  );
+  f.poll();
+  try {
+    await until(() => f.calls.length === 1);
+    const lowered = await limit(saved.version, 3);
+    await limit(lowered.version, 5);
+  } finally {
+    release();
+  }
+  await until(() => ['succeeded', 'failed'].includes(f.store.run(started.runId!).status));
+  assert.equal(f.store.run(started.runId!).status, 'failed');
+  assert.equal(f.calls.length, 1);
+  assert.equal((await f.http<AiSettingsData>(f.url)).teamUsage?.calls, 1);
+});
+
+test('일일 팀 한도가 부족하면 목표 보완을 새로 시작하지 않고 독립 QA 결과를 남긴다', async (t) => {
+  const f = await fixture(t, async (req) => {
+    const result = await answer(req);
+    const fields = req.schema.properties as object;
+    if ('assignments' in fields)
+      return response(result, {
+        role: 'dev',
+        assignments: [{ ...job('dev'), readFiles: ['sum.ts'] }],
+      });
+    return 'checks' in fields
+      ? response(result, {
+          role: '',
+          checks: [{ verdict: 'missing', reason: '취소 건 포함 여부', citation: 1 }],
+          next: '',
+        })
+      : result;
+  });
+  const { version } = await f.http<AiSettingsData>(f.url, {
+    ...f.policy,
+    project: { ...f.policy.project, turnBudget: 6, dailyTeamCalls: 5 },
+  });
+  const created = await f.http<Result>(
+    '/posts',
+    {
+      ...f.input,
+      goal: {
+        objective: '합계 분석',
+        criteria: ['취소 건 포함 여부 설명'],
+        budget: 2,
+        automatic: true,
+      },
+      live: { version, ...teamChoice(6) },
+    },
+    201,
+  );
+  const { graph, summary } = await finishAuto(f, created);
+  assert.equal(f.calls.length, 3, summary);
+  assert.ok(graph.nodes.some((node) => node.id === 'Q'));
+  const goal = f.store.detail(created.postId).goal!;
+  assert.equal(goal.autoUsed, 0);
+  assert.equal(goal.attempts?.[0].outcome, 'limit', summary);
+  assert.equal(f.store.ai(f.input.projectId).teamUsage?.held, 0);
 });

@@ -1,0 +1,33 @@
+.owner-draft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.owner-draft[data-phase='choice'],
+.owner-draft[data-phase='offline'] {
+  color: var(--text);
+}
+.owner-draft summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.owner-draft p,
+.owner-draft nav {
+  max-height: 7em;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.owner-draft nav {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+}
+.owner-draft button {
+  text-align: left;
+}

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { extname } from 'node:path';
-import type { KnowledgeFile } from '../../packages/contracts/knowledge.ts';
+import { projectStructure } from './projectStructure.ts';
+import type { KnowledgeFile, ProjectStructure } from '../../packages/contracts/knowledge.ts';
 import type { AiSettingsData } from '../../packages/contracts/ai.ts';
 import { digest } from './analysisPolicy.ts';
 import { sourceCommit, trackedSources } from './developmentGit.ts';
@@ -25,6 +26,7 @@ export type Snapshot = {
   stamp: string;
   updatedAt: string;
   files: Fact[];
+  structure?: ProjectStructure;
   reused: number;
   scanned: number;
   truncated: boolean;
@@ -142,7 +144,10 @@ export function collectIndex(
     fresh?.set(src.path, src);
   }
   // The set of readable files can change without a rename or a new HEAD.
-  const catalog = digest(readable.map((src) => src.path));
+  const names = readable.map((src) => src.path);
+  const catalog = digest(
+    names.some((p) => /\.(?:pyi?|rs)$/i.test(p)) ? ['imports-v2', names] : names,
+  );
   const previous = new Map(
     (old?.scope === scope && old.catalog === catalog ? old.files : []).map((f) => [f.path, f]),
   );
@@ -171,10 +176,19 @@ export function collectIndex(
     });
     scanned++;
   }
+  const environment = projectStructure(root, tracked, folders, policy.sources);
   if (sourceCommit(root) !== commit)
     reject('분석 중 Git 커밋이 바뀌었습니다. 다시 분석해 주세요.', 409);
-  const stamp = digest([scope, commit, catalog, files.map((f) => [f.path, f.hash]), truncated]);
+  const stamp = digest([
+    scope,
+    commit,
+    catalog,
+    files.map((f) => [f.path, f.hash]),
+    truncated,
+    ...(environment ? [environment.stamp] : []),
+  ]);
   return {
+    ...(environment && { structure: environment.structure }),
     scope,
     commit,
     catalog,

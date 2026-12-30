@@ -9,6 +9,9 @@ import { activeBoards, domainOf } from './domainView.ts';
 import { startForm, type TaskForm } from './newTaskForm.ts';
 
 export type Discussion = {
+  // Explicitly enabled only on an ordinary user-created composer. The
+  // location used for recovery is independent from the AI routing hint.
+  recovery?: { boardId?: string };
   messages: TaskPlanRequest['messages'];
   input: string;
   options: string[];
@@ -268,6 +271,7 @@ export async function askPlanner(
   body: TaskPlanRequest,
   signal: AbortSignal,
   progress: (e: TaskPlanEvent) => void,
+  key: string = crypto.randomUUID(),
 ) {
   const response = await fetch('/api/v1/projects/' + encodeURIComponent(projectId) + '/task-plan', {
     method: 'POST',
@@ -275,7 +279,7 @@ export async function askPlanner(
     signal: AbortSignal.any([signal, AbortSignal.timeout(170000)]),
     headers: {
       'X-Office-Client': 'board',
-      'Idempotency-Key': crypto.randomUUID(),
+      'Idempotency-Key': key,
       'Content-Type': 'application/json',
       Accept: 'application/x-ndjson',
     },

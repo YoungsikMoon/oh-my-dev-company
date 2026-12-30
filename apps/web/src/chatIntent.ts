@@ -79,12 +79,17 @@ export function activeMessage(post: PostDetail) {
 }
 
 export function proposalFor(post: PostDetail, message: DirectorMessage) {
+  const continuing = message.kind === 'resume' || message.kind === 'review';
+  const report =
+    continuing && post.comments.find((c) => c.runId === post.runId && c.kind === 'report');
   if (
     message.state !== 'completed' ||
     !message.answerId ||
     !message.workflow ||
     !message.mode ||
-    (message.kind !== 'follow' && message.kind !== 'revise' && message.kind !== 'draft')
+    (continuing
+      ? !report || message.runId !== post.runId
+      : message.kind !== 'follow' && message.kind !== 'revise' && message.kind !== 'draft')
   )
     return;
   const answer = post.comments.find(
@@ -93,8 +98,12 @@ export function proposalFor(post: PostDetail, message: DirectorMessage) {
   if (!answer) return;
   return {
     text: answer.body,
-    mode: message.mode,
-    workflow: message.workflow,
+    mode:
+      message.kind === 'review' ||
+      (message.kind === 'resume' && report && report.mode !== 'development')
+        ? ('analysis' as const)
+        : message.mode,
+    workflow: message.kind === 'review' ? ('analysis' as const) : message.workflow,
     intent: message.kind === 'revise' ? ('revise' as const) : ('follow' as const),
     snapshot: { runId: message.runId, expectedVersion: post.version, lastCommentId: answer.id },
   };

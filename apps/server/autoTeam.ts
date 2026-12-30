@@ -7,7 +7,8 @@ import { reject } from './projects.ts';
 import { runPlan, type Assignment } from './teamPlan.ts';
 import type { AutomaticGoal, Replan, changedPlan } from './goalLoop.ts';
 
-export type Proposal = { edits: { path: string; before: string; after: string }[]; tests: Case[] };
+import { editPaths, type Edit } from './developmentEdits.ts';
+export type Proposal = { edits: Edit[]; tests: Case[] };
 export type Submission = ReturnType<typeof verifyResult> & {
   repair?: ReturnType<typeof changedPlan>;
   goalReview?: import('../../packages/contracts/goal.ts').GoalReview;
@@ -89,7 +90,7 @@ export async function runAutomatic({
   const questions = new Map<Role, string>();
   function resultFor(role: Role, { result }: Completed) {
     const job = byRole.get(role)!;
-    const changed = new Set(result.proposal?.edits.map((e) => e.path));
+    const changed = new Set(result.proposal?.edits.flatMap(editPaths));
     // Distinguish assigned scope, proposed changes and checked references.
     // Keep full source-line digests in the local record only. A predecessor's
     // test proposal is not execution evidence or an approval.
@@ -108,7 +109,7 @@ export async function runAutomatic({
     if (instructionOnly) return available;
     const requested = new Set([...job.files, ...(job.readFiles ?? [])]);
     for (const previous of predecessors) {
-      for (const edit of previous.proposal?.edits ?? []) requested.add(edit.path);
+      for (const path of previous.proposal?.edits.flatMap(editPaths) ?? []) requested.add(path);
       for (const ref of previous.references) requested.add(ref.slice(0, ref.lastIndexOf(':')));
     }
     const selected = available.filter((s) => requested.has(s.path));
@@ -245,7 +246,9 @@ export async function runAutomatic({
       changes: { I: dev.passed ? 'passed' : 'changes_requested' },
       activity: {
         node: 'I',
-        names: dev.checks.slice(0, 16),
+        names: dev.checks
+          .toSorted((a, b) => Number(b === dev.browserSummary) - Number(a === dev.browserSummary))
+          .slice(0, 16),
         state: dev.passed ? '검사 통과 · 작업본 커밋' : '검사 미통과',
       },
     });
@@ -368,7 +371,12 @@ export async function runAutomatic({
     return { findings, review, extra, ids: Object.keys(evidence) };
   }
   const remaining = turns - 1 - jobs.length - questions.size * 2 - (review === findings ? 0 : 1);
-  if (!holdRepairs && review.status === 'needs_changes' && remaining >= 2) {
+  if (
+    !holdRepairs &&
+    !dev?.browserSummary.startsWith('미검증') &&
+    review.status === 'needs_changes' &&
+    remaining >= 2
+  ) {
     const parent = evidence.Q ? 'Q' : 'I';
     extra.push(
       evidence.Q

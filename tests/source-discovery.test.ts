@@ -12,8 +12,39 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { discoverSources, validateDiscoveryFolders } from '../apps/server/sourceDiscovery.ts';
+import {
+  imports,
+  normalize,
+  discoverSources,
+  validateDiscoveryFolders,
+} from '../apps/server/sourceDiscovery.ts';
 
+test('Python과 Rust의 모듈 참조는 허용한 실제 파일 안에서만 연결한다', () => {
+  const allowed = new Map(
+    [
+      'api/util.py',
+      'api/nested/test.py',
+      'api/models/item.py',
+      'core/src/store/mod.rs',
+      'core/src/store/query.rs',
+      'core/src/domain.rs',
+    ].map((p) => [normalize(p), p]),
+  );
+  const linked = (path: string, text: string) => [...imports({ path, text }, allowed)];
+  assert.deepEqual(
+    linked(
+      'api/nested/test.py',
+      'from .. import util\nfrom ..models.item import Survey\nimport secret',
+    ),
+    ['api/util.py', 'api/models/item.py'],
+  );
+  assert.deepEqual(
+    linked('core/src/lib.rs', 'pub mod store;\nmod missing;\nuse crate::domain::Item;'),
+    ['core/src/store/mod.rs', 'core/src/domain.rs'],
+  );
+  assert.deepEqual(linked('core/src/store/mod.rs', 'mod query;'), ['core/src/store/query.rs']);
+  assert.deepEqual(linked('api/nested/test.py', 'from ....api import util'), []);
+});
 function project(t: TestContext) {
   const temp = mkdtempDisposableSync(join(tmpdir(), 'office-discovery-'));
   t.after(() => temp.remove());

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { personalText, publicPath, sensitiveText } from '../scripts/public-files.ts';
+import {
+  checkScreenshots,
+  personalText,
+  publicPath,
+  sensitiveText,
+} from '../scripts/public-files.ts';
 
 test('공개 후보에 빌드 필수 파일과 고지를 포함하고 업무 데이터, 숨김 경로와 실행 파일은 제외한다', () => {
   for (const path of [
@@ -15,7 +20,7 @@ test('공개 후보에 빌드 필수 파일과 고지를 포함하고 업무 데
     'packages/contracts/team.ts',
     'apps/web/src/thirdParty.json',
     '.github/workflows/windows.yml',
-    'docs/images/workspace.jpg',
+    'docs/images/domain-workspace-090.jpg',
   ])
     assert.ok(publicPath(path), path);
   for (const path of [
@@ -36,6 +41,23 @@ test('공개 후보에 빌드 필수 파일과 고지를 포함하고 업무 데
     'docs/images/screenshot.svg',
   ])
     assert.equal(publicPath(path), false, path);
+});
+
+test('문서에서 연결한 캡처만 공개하고 상대 경로와 파일 이름의 대소문자를 대조한다', () => {
+  const files = ['docs/images/team.jpg', 'docs/images/help.png'];
+  const guides = new Map([
+    ['README.md', '[![업무](docs/images/team.jpg)](docs/tour.md)'],
+    ['docs/tour.md', '[도움말](./images/help.png)'],
+  ]);
+  checkScreenshots(files, guides);
+  assert.throws(
+    () => checkScreenshots([...files, 'docs/images/old.jpg'], guides),
+    /Unreferenced screenshot/,
+  );
+  guides.set('docs/tour.md', '[도움말](images/Help.png)');
+  assert.throws(() => checkScreenshots(files, guides), /Missing screenshot/);
+  guides.set('docs/tour.md', '[이전 도움말](https://example.org/docs/images/help.png)');
+  assert.throws(() => checkScreenshots(files, guides), /Unreferenced screenshot/);
 });
 
 test('공개 전 검사는 자격 증명 값과 개인 주소를 출력하지 않고 종류로만 구별한다', () => {

@@ -262,7 +262,7 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
             [
                 "projects",
                 _,
-                "source-preview" | "choose-source" | "domain-assist"
+                "source-preview" | "choose-source" | "domain-assist" | "drafts"
             ] | ["posts", _, "director" | "delete"]
                 | ["updates", "open"]
                 | [
@@ -356,6 +356,10 @@ async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> R
             return events(office, after).await;
         }
         ["projects"] => office.sql(|db| projects::list(db)).await?,
+        ["owner"] => {
+            let q = query(uri, &["projectId", "section", "offset", "limit"])?;
+            office.sql(move |db| crate::owner::page(db, &q)).await?
+        }
         ["agent-settings"] => crate::agent::settings(&office, None).await?,
         ["ai"] => office.sql(|db| queries::global_ai(db)).await?,
         ["ai", "diagnostics"] => {
@@ -414,6 +418,10 @@ async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> R
         ["runs", id, "delivery"] => {
             query(uri, &[])?;
             bridge::request(&office, "delivery", id, "", &json!({})).await?
+        }
+        ["runs", id, "browser-evidence"] => {
+            let q = query(uri, &["summary"])?;
+            bridge::request(&office, "browser-evidence", id, "", &q).await?
         }
         ["runs", id, "source"] => {
             let q = query(uri, &["path", "line"])?;
@@ -513,6 +521,11 @@ pub(crate) async fn post(
         ["projects", _, "choose-source"] => {
             fields(&b, &[])?;
             bridge::request(office, "choose-source", &id, &key, &b).await
+        }
+        ["projects", _, "drafts"] => {
+            office
+                .sql(move |db| crate::drafts::access(db, &id, &key, &b))
+                .await
         }
         ["projects", _, "knowledge"] => bridge::request(office, "knowledge", &id, &key, &b).await,
         ["projects", _, "source-preview"] => {
@@ -669,7 +682,10 @@ pub(crate) async fn post(
         }
         ["runs", _, "apply"] => {
             let approval = ["base", "commit", "tree", "reportId"];
-            fields(&b, &approval)?;
+            fields(&b, &["base", "commit", "tree", "reportId", "approvalScope"])?;
+            if let Some(scope) = b.get("approvalScope") {
+                text(scope, 64)?;
+            }
             for name in approval {
                 text(&b[name], 200)?;
             }
@@ -777,6 +793,18 @@ async fn desktop_session_is_separate_from_readiness_and_agent_access() -> Result
             .status,
         403
     );
+    for (path, status) in [
+        ("/api/v1/runs/example/browser-evidence?summary=1", 403),
+        ("/api/v1/runs/example/browser-evidence?path=other", 422),
+    ] {
+        assert_eq!(
+            dispatch(office.clone(), with_cookie(path))
+                .await
+                .unwrap_err()
+                .status,
+            status
+        );
+    }
     for ready in [false, true] {
         if ready {
             assert!(

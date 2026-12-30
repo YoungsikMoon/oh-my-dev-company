@@ -4,7 +4,7 @@
 
 **단일 지시에서 목표를 함께 설정하고 독립 QA가 반려하면 대표가 허용한 범위에서 한 번 더 고칠 수 있음을 확인했습니다.** 실제 모델과 모의 응답의 범위는 아래 표에 구분했습니다. 개발 결과는 원본 반영 승인 또는 대표 검토 단계에 남았습니다.
 
-[대표 사용법](goal-mode.md) · [화면 둘러보기](tour.md) · [CLI와 MCP](agent-tools.md) · [개발 순서](plans/v0-8-0.md)
+[대표 사용법](goal-mode.md) · [화면 둘러보기](tour.md) · [CLI와 MCP](agent-tools.md) · [당시 개발 범위](https://github.com/YoungsikMoon/oh-my-dev-company/blob/v0.8.0/docs/plans/v0-8-0.md)
 
 ## 격리된 OMDC로 직접 개발한 결과
 

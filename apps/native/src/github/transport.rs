@@ -1,4 +1,6 @@
 //! Git and gh are separate capabilities. No argument from a model or log goes to a shell.
+#[cfg(test)]
+use super::state::local_test::{OFFLINE, REPO};
 use super::*;
 use serde_json::json;
 use std::{
@@ -123,6 +125,10 @@ async fn execute(mut command: Command, seconds: u64, limit: usize, error: &str) 
         .map_err(|_| bad("GitHub 응답이 지연됩니다. 연결과 원격 커밋을 확인하세요."))?
 }
 fn command(name: &str) -> Result<Command> {
+    #[cfg(test)]
+    if name == "gh" && OFFLINE.try_with(|_| ()).is_ok() {
+        return Err(bad("로컬 검증에서는 gh를 사용할 수 없습니다."));
+    }
     let mut cmd = Command::new(tool(name)?);
     cmd.current_dir(std::env::temp_dir());
     for (key, _) in std::env::vars_os() {
@@ -151,6 +157,10 @@ fn command(name: &str) -> Result<Command> {
     Ok(cmd)
 }
 pub(super) async fn api(endpoint: &str) -> Result<Value> {
+    #[cfg(test)]
+    if let Ok(reply) = OFFLINE.try_with(|fixture| fixture.reply(endpoint)) {
+        return reply;
+    }
     let mut cmd = command("gh")?;
     cmd.args([
         "api",
@@ -361,6 +371,14 @@ pub(super) async fn push(path: &str, t: &Value, commit: &str) -> Result<()> {
         || t["protected"] != false
     {
         return Err(bad("승인한 GitHub 대상과 일치하지 않습니다."));
+    }
+    #[cfg(test)]
+    if repo == REPO || OFFLINE.try_with(|_| ()).is_ok() {
+        // Never fall back to HTTPS if the test task context is lost.
+        let url = OFFLINE
+            .try_with(|fixture| fixture.destination(repo))
+            .map_err(|_| Error::internal())?;
+        return push_exact(&root(path)?, &url, expected, commit, b, true).await;
     }
     let url = format!("https://github.com/{repo}.git");
     push_exact(&root(path)?, &url, expected, commit, b, false).await

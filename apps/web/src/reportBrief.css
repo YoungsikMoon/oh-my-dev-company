@@ -1,0 +1,45 @@
+.report-brief {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+  line-height: 1.6;
+  font-size: 14px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.report-brief dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.report-brief dd {
+  margin: 0;
+}
+.report-brief dd:first-of-type {
+  margin-bottom: 3px;
+}
+.report-original > summary,
+.report-records > summary {
+  width: fit-content;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  padding-block: 5px;
+}
+.report-original {
+  margin-top: 6px;
+}
+.report-original[open] > summary,
+.report-records[open] > summary {
+  margin-bottom: 8px;
+}
+@media (max-width: 540px) {
+  .report-brief {
+    gap: 8px;
+    font-size: 13px;
+  }
+  .report-brief dt {
+    font-size: 12px;
+  }
+}

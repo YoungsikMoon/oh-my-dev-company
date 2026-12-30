@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { resolve, relative, sep } from 'node:path';
+import { posix, resolve, relative, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 
@@ -103,6 +103,26 @@ function checkText(path: string, text: string) {
   }
 }
 
+// Only local Markdown links can account for screenshots in this source tree.
+// Compare Git paths case-sensitively, even on Windows. Never open a link target.
+export function checkScreenshots(files: string[], guides: ReadonlyMap<string, string>) {
+  const images = new Set(files.filter((file) => file.startsWith('docs/images/')));
+  const used = new Set<string>();
+  for (const [guide, text] of guides) {
+    for (const match of text.matchAll(
+      /\]\(<?([\w./-]+\.(?:jpg|png))>?(?:#[^\s)]*)?(?:\s+"[^"\n]*")?\)/gi,
+    )) {
+      const target = posix.join(posix.dirname(guide), match[1]);
+      if (!target.startsWith('docs/images/')) continue;
+      if (!images.has(target)) throw new Error('Missing screenshot · ' + guide + ' → ' + target);
+      used.add(target);
+    }
+  }
+  for (const image of images) {
+    if (!used.has(image)) throw new Error('Unreferenced screenshot · ' + image);
+  }
+}
+
 export function publicFiles(root: string) {
   if (
     realpathSync.native(git(root, ['rev-parse', '--show-toplevel']).trim()) !==
@@ -118,6 +138,7 @@ export function publicFiles(root: string) {
   const unique = new Set(files.map((p) => p.toLowerCase()));
   if (unique.size !== files.length) throw new Error('Ambiguous or unmerged paths');
   for (const f of rootFiles) if (!files.includes(f)) throw new Error('Missing ' + f);
+  const guides = new Map<string, string>();
   for (const [i, f] of files.entries()) {
     if (!publicPath(f))
       throw new Error('Review unexpected file at position ' + (i + 1) + ' in sorted file list');
@@ -144,9 +165,13 @@ export function publicFiles(root: string) {
         throw new Error('Check image format or metadata · ' + f);
     } else {
       if (data.includes(0)) throw new Error('Unexpected binary · ' + f);
-      checkText(f, new TextDecoder('utf8', { fatal: true }).decode(data));
+      const text = new TextDecoder('utf8', { fatal: true }).decode(data);
+      checkText(f, text);
+      if (f.endsWith('.md') && (f.startsWith('README') || f.startsWith('docs/')))
+        guides.set(f, text);
     }
   }
+  checkScreenshots(files, guides);
   return files;
 }
 

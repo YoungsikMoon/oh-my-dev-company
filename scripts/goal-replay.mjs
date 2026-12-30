@@ -69,6 +69,8 @@ export async function verifyReplay(database, postId, qa) {
         features: [{ name: 'prefers-color-scheme', value: 'dark' }],
       });
       await send('Page.navigate', { url });
+      await field('.report-brief');
+      await click('.report-records > summary');
       await field('.goal-report .goal-checks .verified');
       await click('.usage-report details > summary');
       await field('.usage-report details > ol > li');

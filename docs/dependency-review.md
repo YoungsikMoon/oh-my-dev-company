@@ -1,6 +1,6 @@
 # 공개 범위와 외부 구성 요소 검토
 
-이 공개판은 소스와 잠금 파일을 제공합니다. [프로젝트 MIT 원문](../LICENSE), [외부 구성 요소 목록](../THIRD_PARTY_NOTICES.md), [앱에 포함한 고지 원문](../apps/web/src/thirdParty.json)을 함께 유지합니다. MIT는 프로젝트가 작성한 코드에 적용되며, 외부 구성 요소의 조건은 각 항목의 원문을 따릅니다.
+공개 저장소에는 소스와 잠금 파일을, [릴리스](https://github.com/YoungsikMoon/oh-my-dev-company/releases)에는 Windows x64 ZIP과 SHA-256 체크섬을 제공합니다. [프로젝트 MIT 원문](../LICENSE), [외부 구성 요소 목록](../THIRD_PARTY_NOTICES.md), [앱에 포함한 고지 원문](../apps/web/src/thirdParty.json)을 함께 유지합니다. MIT는 프로젝트가 작성한 코드에 적용되며, 외부 구성 요소의 조건은 각 항목의 원문을 따릅니다.
 
 ## 재배포할 때 확인할 사항
 

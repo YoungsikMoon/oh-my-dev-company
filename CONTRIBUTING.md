@@ -2,6 +2,8 @@
 
 Start with the [Windows setup and demo](README.md#try-the-demo) or [한국어 설치 안내](README.ko.md#모의-업무로-시작하기). You can develop and test without a Codex login. For a suspected security issue, follow the [private reporting guidance](SECURITY.md#report-a-security-concern) before opening a public issue or pull request.
 
+Use the [source map](docs/03-architecture.md) to locate the desktop entry point, shared contracts and execution paths. Review the [acceptance checks](docs/04-delivery.md) for the behavior you change.
+
 ## Make a focused change
 
 1. Work on a branch in a dedicated checkout. Two checkouts with the same parent share live data. Keep your development checkout separate from any live installation.

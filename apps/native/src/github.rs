@@ -189,18 +189,23 @@ fn context(db: &Connection, id: &str) -> Result<Value> {
    AND json_extract(r.settings,'$.live.sourceStamp') IS NULL
    AND coalesce(json_array_length(r.settings,'$.live.excluded'),0)=0
    AND coalesce(json_array_length(r.plan,'$.delivery.added'),0)=0
+   AND coalesce(json_array_length(r.plan,'$.delivery.removed'),0)=0
+   AND coalesce(json_array_length(r.plan,'$.delivery.moved'),0)=0
    AND json_array_length(r.plan,'$.delivery.paths')>0
    AND NOT EXISTS (
      SELECT 1 FROM task_goals t WHERE t.postId=p.id AND t.state!='ended'
        AND (t.state='paused' OR t.baseRound+t.budget<=r.round+coalesce((SELECT autoUsed FROM goal_control c WHERE c.goalId=t.id),0))
    )
- THEN json_object('turns',json_extract(r.settings,'$.live.turns'),'paths',json_extract(r.plan,'$.delivery.paths')) END
+ THEN json_object('turns',json_extract(r.settings,'$.live.turns'),'paths',json_extract(r.plan,'$.delivery.paths')) END,
+ (SELECT json_extract(data,'$.project') FROM ai_profiles WHERE projectId=p.projectId),
+ coalesce((SELECT max(version) FROM report_addenda WHERE postId=p.id AND runId=r.id),1)
  FROM runs r JOIN posts p ON p.id=r.postId LEFT JOIN github_runs g ON g.runId=r.id
  WHERE r.id=? AND r.status='succeeded' AND r.mode='development' AND r.closedAt IS NOT NULL AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.postId=p.id AND n.round>r.round)",[id],|r|{
  let route=|i|r.get::<_,Option<String>>(i).map(|s|s.and_then(|r|serde_json::from_str::<Value>(&r).ok()));
  let home=route(3)?;
  Ok(json!({"run":id,"projectId":r.get::<_,String>(0)?,"postId":r.get::<_,String>(1)?,"revision":r.get::<_,u64>(2)?,"route":route(4)?.or_else(||home.clone()),"ciRoute":route(5)?.or_else(||home.clone()),"home":home,
- "postVersion":r.get::<_,u64>(6)?,"repairOffer":route(7)?}))
+ "postVersion":r.get::<_,u64>(6)?,"repairOffer":route(7)?,
+ "projectPolicy":r.get::<_,Option<String>>(8)?.map(|s|digest(&s)),"reportVersion":r.get::<_,u64>(9)?}))
  }).optional()?.ok_or_else(||bad("최신 개발 보고만 승인할 수 있습니다."))?;
     let p = string(&x, "projectId")?.to_owned();
     let c = config(db, &p)?;

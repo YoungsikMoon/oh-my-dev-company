@@ -160,6 +160,7 @@ export function GitHubDelivery({
     preview.delivery.tree === review.tree &&
     preview.delivery.applied === review.applied &&
     preview.delivery.reportId === review.reportId &&
+    preview.delivery.approvalScope === review.approvalScope &&
     preview.delivery.base === review.base;
   const risk = preview?.targets.some((t) => !t.already && t.deployment !== 'none');
   async function send(

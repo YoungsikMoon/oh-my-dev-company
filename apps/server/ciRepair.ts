@@ -34,6 +34,9 @@ export function canOfferRepair(
     !p.createFiles &&
     !p.useGuides &&
     !p.localChecks &&
+    !p.languageChecks &&
+    !p.browserChecks &&
+    !p.fileOperations &&
     !p.autoSkills &&
     !p.skillAutomation &&
     !p.allow.length &&
@@ -75,6 +78,12 @@ export function repairRequest(
       AND json_type(s.data,'$.enabled')='true'
       AND s.version=json_extract(g.data,'$.scope.context.config.version')
       AND p.version=json_extract(g.data,'$.scope.context.postVersion')+1+($child IS NOT NULL)
+      -- A supplement increments the report version without changing the post version.
+      AND json_type(g.data,'$.scope.context.reportVersion')='integer'
+      AND json_extract(g.data,'$.scope.context.reportVersion')=coalesce((
+        SELECT max(version) FROM report_addenda
+        WHERE postId=p.id AND runId=r.id AND reportId=json_extract(g.data,'$.scope.delivery.reportId')
+      ),1)
       AND p.boardId=json_extract(r.settings,'$.boardId')
       AND json_extract(g.data,'$.scope.context.project.path')=json_extract(r.plan,'$.delivery.root')
       AND json_extract(g.data,'$.scope.context.repairOffer.turns')=json_extract(r.settings,'$.live.turns')
@@ -101,6 +110,8 @@ export function repairRequest(
     !live ||
     !delivery.sourceDigest ||
     delivery.added?.length ||
+    delivery.removed?.length ||
+    delivery.moved?.length ||
     (live.projectVersion !== undefined && live.projectVersion !== projectVersion) ||
     ('key' in boundary
       ? boundary.key !== key

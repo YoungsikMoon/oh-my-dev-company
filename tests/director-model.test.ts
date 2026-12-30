@@ -255,6 +255,20 @@ const answer = {
   workflow: 'general',
   mode: 'analysis',
 };
+test('새 대화에서만 의견·읽기 전용 검토·기존 업무 재개를 구분하고 모호한 승인에 질문한다', () => {
+  const { post, run } = fixture();
+  const prompt = buildDirectorPrompt(post, run, { ...chat, durable: true }, []);
+  for (const kind of ['opinion', 'review', 'resume']) {
+    assert(prompt.includes(kind));
+    const raw = JSON.stringify({ ...answer, kind, mode: 'development' });
+    assert.throws(() => parseDirector(raw, 'chat'));
+    assert.throws(() => parseDirector(raw, 'draft', true));
+    assert.equal(parseDirector(raw, 'chat', true).kind, kind);
+    if (kind !== 'resume') assert.equal(parseDirector(raw, 'chat', true).mode, 'analysis');
+  }
+  assert.match(prompt, /위험.*clarify/);
+  assert.match(prompt, /승인.*대신/);
+});
 test('댓글, 바로 답변, 확인 질문과 실행 제안은 목적에 맞게 엄격히 구분한다', () => {
   assert.equal(directorSchema.additionalProperties, false);
   assert.deepEqual(directorSchema.required, Object.keys(directorSchema.properties));

@@ -2,6 +2,17 @@ import type { Post, Project } from '../../../packages/contracts/index.ts';
 import type { TaskEditor } from './taskPlanning.ts';
 import { boardPath } from './domainView.ts';
 
+// Keep automatic routing independent from the position where the user
+// opened the composer. A location switch must also switch in-memory forms.
+export function editorSlot({
+  projectId,
+  discussion,
+}: Pick<TaskEditor, 'projectId' | 'discussion'>) {
+  if (!discussion?.recovery) return;
+  const board = discussion.recovery.boardId;
+  return JSON.stringify([projectId, board ? '' : (discussion.domainId ?? ''), board ?? '']);
+}
+
 export function taskContext(
   project: string,
   board: string,

@@ -4,6 +4,7 @@ import ts from 'typescript';
 import type { Source } from './analysisPolicy.ts';
 import { sensitive } from './inventory-files.ts';
 import { reject } from './projects.ts';
+import { provesConnection } from './integrationContract.ts';
 import { orderBenchmark, orderPreset, validOrderProbe } from './orderBenchmark.ts';
 
 export type Case = { name: string; expression: string };
@@ -16,10 +17,11 @@ export function parseCases(raw: unknown): Case[] {
       typeof c.name !== 'string' ||
       !c.name.trim() ||
       c.name.length > 80 ||
+      /^(?:실제\s|격리 테스트|두 모듈 연결|브라우저 QA|검사 환경)/.test(c.name.trim()) ||
       /[\r\n\x00-\x1f]/.test(c.name) ||
       typeof c.expression !== 'string' ||
       c.expression.length > 1800 ||
-      !/\b(?:load|text)\s*\(/.test(c.expression) ||
+      !/\b(?:load|text|exists)\s*\(/.test(c.expression) ||
       sensitive(c.name + '\n' + c.expression)
     )
       reject('격리 테스트의 이름과 검사식을 확인해 주세요.');
@@ -60,7 +62,8 @@ function bundle(files: Source[]) {
       ';',
     'const modules={' + code.join(',') + '};',
     'const cache=Object.create(null);',
-    'function text(p){if(!Object.hasOwn(sources,p))throw Error();return sources[p]}',
+    'function exists(p){return Object.hasOwn(sources,p)}',
+    'function text(p){if(!exists(p))throw Error();return sources[p]}',
     'function load(p){',
     ' if(!Object.hasOwn(modules,p))throw Error(); if(cache[p])return cache[p].exports;',
     ' const m=cache[p]={exports:{}};',
@@ -160,9 +163,10 @@ export async function runChecks(
   // Keep all other changes in place so dependent proposals can be checked together.
   if (ok && detectsChange && ownerFiles.length > 1) {
     for (const files of ownerFiles) {
-      const withoutOwner = current.flatMap((s) =>
-        files.includes(s.path) ? original.filter((o) => o.path === s.path) : [s],
-      );
+      const withoutOwner = [
+        ...current.filter((s) => !files.includes(s.path)),
+        ...original.filter((o) => files.includes(o.path)),
+      ];
       let baseline: string;
       try {
         baseline = bundle(withoutOwner);
@@ -174,6 +178,32 @@ export async function runChecks(
         checks.push('실패 · 담당 범위의 변경을 확인할 검사가 필요합니다 · ' + files.join(', '));
         ok = false;
       }
+    }
+  }
+  const required = criteria.some((c) => c.includes('(@contract-v1)'));
+  if (ok && detectsChange && (required || ownerFiles.length > 1)) {
+    const integrationVerified = provesConnection(
+      tests.map((t) => t.expression),
+      original,
+      current,
+      ownerFiles,
+      (control, expression) => {
+        try {
+          return test(bundle(control), expression);
+        } catch {
+          return true;
+        }
+      },
+    );
+    if (integrationVerified) {
+      checks.push('통과 · 두 모듈 연결 · 함수 간 결과 전달 확인 · 양쪽 변경을 각각 제외하면 실패');
+      return { ok: true, checks, integrationVerified };
+    }
+    if (required) {
+      checks.push(
+        '실패 · 두 모듈 연결 · 같은 두 함수를 다른 입력과 기대값 두 쌍으로 연결하고 양쪽 수정이 필요한지 검사하세요.',
+      );
+      ok = false;
     }
   }
   return { ok: ok && detectsChange, checks };

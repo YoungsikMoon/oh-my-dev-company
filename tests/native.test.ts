@@ -153,6 +153,44 @@ async function session(origin: string) {
   return { request, subscribe };
 }
 
+test(
+  '대표 초안 · 네이티브 세션에서 전송 결과 대기와 중복 저장을 구별한다',
+  { skip: !executable && 'OFFICE_NATIVE_EXE 미지정', timeout: 30000 },
+  async (t) => {
+    assert(executable);
+    const { request } = await session(await launch(t, executable));
+    const path = '/projects/p-tools/drafts';
+    const scope = { kind: 'task' };
+    const read = { op: 'read', scope };
+    const save = { op: 'save', scope, text: '  배송 실험\n', revision: 0 };
+    const key = randomUUID();
+    assert.deepEqual(await request(path, read), { revision: 0 });
+    const first = await request<{ text: string; revision: number }>(path, save, 200, key);
+    assert.equal(first.text, save.text);
+    assert.equal(first.revision, 1);
+    assert.deepEqual(await request(path, save, 200, key), first);
+    await request(path, save, 409);
+    for (const text of [
+      'token=example',
+      'Authorization: Basic demo',
+      'Cookie: session=example',
+      'access_key=synthetic',
+      'xoxb-demo',
+    ])
+      await request(path, { ...save, revision: 1, text }, 422);
+    await request(path, { ...read, scope: { kind: 'comment', postId: 'absent' } }, 404);
+    const pending = await request<{ uncertain: boolean }>(path, {
+      ...save,
+      revision: 1,
+      op: 'prepare',
+      requestKey: randomUUID(),
+    });
+    assert.equal(pending.uncertain, true);
+    assert.deepEqual(await request(path, read), pending);
+    assert.deepEqual(await request(path, { op: 'clear', scope, revision: 2 }), { revision: 3 });
+  },
+);
+
 // Read full SSE frames across arbitrary TCP chunk boundaries.
 async function throughClose(stream: Response) {
   assert.equal(stream.status, 200);

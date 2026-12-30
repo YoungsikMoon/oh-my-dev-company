@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   memoryDraft,
+  proposalDraft,
+  canMergeMemory,
+  memorySharingLocked,
+  hideMemory,
   canShareWithAgent,
   memoryAccess,
   moveMemory,
   memoryScope,
   matchesText,
 } from '../apps/web/src/knowledgeView.ts';
-import type { KnowledgeMemory } from '../packages/contracts/knowledge.ts';
+import type { KnowledgeMemory, KnowledgeView } from '../packages/contracts/knowledge.ts';
 
 const owner: KnowledgeMemory = {
   id: 'memory1',
@@ -52,4 +56,66 @@ test('이전 업무에서 직접 남긴 기억은 프로젝트 공통이어도 �
   assert.equal(memoryAccess({ ...owner, stale: true }), '재검토 필요');
   assert(matchesText(' ai ', owner.text, memoryAccess(owner)));
   assert(!matchesText('주문', owner.text, memoryAccess(owner)));
+});
+
+test('AI 제안은 출처 업무와 도메인에 고정하고 승인과 공유는 분리한다', () => {
+  const proposal: NonNullable<KnowledgeView['suggestions']>[number] = {
+    postId: 'order1',
+    title: '주문 합계',
+    domainId: 'orders',
+    text: '취소한 주문은 집계에서 제외합니다.',
+    stamp: 'a'.repeat(64),
+    verifiedAt: owner.updatedAt,
+    files: ['src/rules.ts'],
+    similarIds: [],
+    conflictIds: [],
+  };
+  const draft = proposalDraft(5, proposal);
+  assert.deepEqual(JSON.parse(JSON.stringify(draft)), {
+    revision: 5,
+    op: 'save',
+    sourcePostId: 'order1',
+    domainId: 'orders',
+    text: proposal.text,
+    proposalStamp: proposal.stamp,
+    shareAI: false,
+    shareAgent: false,
+  });
+  assert.equal(canShareWithAgent(draft), false);
+  assert.deepEqual(moveMemory(draft, 'project'), draft);
+  const approved = memoryDraft(6, { ...owner, sourcePostId: 'order1', domainId: 'orders' });
+  assert.deepEqual(moveMemory(approved, 'project'), approved);
+  assert.deepEqual(moveMemory(approved, 'domain:other'), approved);
+});
+
+test('만료 기억은 명시적으로 확인해야 다시 공유할 수 있고, 상충 기억은 재확인만으로 공유할 수 없다', () => {
+  const expired = { ...owner, expired: true, stale: true };
+  assert.match(memoryAccess(expired), /만료/);
+  assert.equal(memorySharingLocked(expired, false), true);
+  assert.equal(memorySharingLocked(expired, true), false);
+  const blocked = { ...expired, conflictIds: ['other'] };
+  assert.match(memoryAccess(blocked), /상충/);
+  assert.equal(memorySharingLocked(blocked, true), true);
+  const revoked = hideMemory(4, { ...blocked, domainId: 'orders', sourcePostId: 'order1' });
+  assert.deepEqual(JSON.parse(JSON.stringify(revoked)), {
+    revision: 4,
+    op: 'save',
+    id: owner.id,
+    text: owner.text,
+    domainId: 'orders',
+    sourcePostId: 'order1',
+    shareAI: false,
+    shareAgent: false,
+  });
+});
+
+test('저장된 유사 기억은 범위와 출처가 모두 일치할 때만 통합할 수 있다', () => {
+  const first = { ...owner, similarIds: ['memory2'] };
+  const other = { ...owner, id: 'memory2' };
+  assert.equal(canMergeMemory(first, other), true);
+  assert.equal(canMergeMemory(first, first), false);
+  assert.equal(canMergeMemory(owner, other), false);
+  for (const scope of [{ domainId: 'orders' }, { postId: 'order1' }, { sourcePostId: 'order1' }])
+    assert.equal(canMergeMemory(first, { ...other, ...scope }), false);
+  assert.equal(canMergeMemory({ ...first, conflictIds: ['memory2'] }, other), false);
 });

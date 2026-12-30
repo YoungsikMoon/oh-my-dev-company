@@ -176,7 +176,107 @@ mod windows {
         }
     }
 
+    // Tool, executable, flags and entry points are fixed together. Test file
+    // names and project instructions never become launcher arguments.
+    fn program(tool: &str, args: &[String]) -> Result<(&'static str, Vec<String>)> {
+        let (file, flags): (_, &[&str]) = match tool {
+            "run" if !args.is_empty() => return Ok(("node.exe", args.to_owned())),
+            "pytest" if args.is_empty() => (
+                "python/python.exe",
+                &[
+                    "-I",
+                    "-B",
+                    "-S",
+                    "-X",
+                    "utf8",
+                    "-c",
+                    "import sys, os, runpy; runpy.run_path(os.path.join(os.path.dirname(sys.executable),'check.py'))",
+                ],
+            ),
+            "cargo-test" if args.is_empty() => (
+                "rust/bin/cargo.exe",
+                &[
+                    "test",
+                    "--manifest-path",
+                    "Cargo.toml",
+                    "--offline",
+                    "--frozen",
+                    "--jobs",
+                    "1",
+                    "--message-format=json",
+                    "--color=never",
+                    "--",
+                    "--test-threads=1",
+                ],
+            ),
+            _ => return Err(INVALID),
+        };
+        Ok((file, flags.iter().map(|s| (*s).to_owned()).collect()))
+    }
+
+    #[test]
+    fn project_tools_do_not_accept_arguments_from_the_caller() {
+        for tool in ["pytest", "cargo-test"] {
+            assert!(program(tool, &[]).is_ok());
+            assert!(program(tool, &["--help".to_owned()]).is_err());
+        }
+        assert!(program("other", &[]).is_err());
+        assert!(program("run", &[]).is_err());
+    }
+
+    // GNU ld uses the legacy Windows code page. Keep compiler inputs and
+    // outputs below the disposable root relative even for Unicode user paths.
+    // This entry point cannot run outside the capability-free AppContainer.
+    fn linker(exe: &Path) -> Result<u32> {
+        use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TokenIsAppContainer};
+        let mut token = null_mut();
+        let mut sandboxed = 0u32;
+        let mut len = 0;
+        unsafe {
+            check(
+                OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token),
+                "token",
+            )?;
+            let token = OwnedHandle::from_raw_handle(token);
+            check(
+                GetTokenInformation(
+                    token.as_raw_handle(),
+                    TokenIsAppContainer,
+                    (&raw mut sandboxed).cast(),
+                    4,
+                    &mut len,
+                ),
+                "isolated",
+            )?;
+        }
+        if sandboxed != 1 || len != 4 {
+            return Err(INVALID);
+        }
+        let root = exe.ancestors().nth(3).ok_or(INVALID)?;
+        let cwd = env::current_dir().map_err(|_| last("link-cwd"))?;
+        let relative = cwd.strip_prefix(root).map_err(|_| INVALID)?;
+        if !relative.starts_with("project") {
+            return Err(INVALID);
+        }
+        let up = r"..\".repeat(relative.components().count());
+        let prefix = format!("{}\\", root.to_str().ok_or(INVALID)?);
+        let args = env::args().skip(1).map(|arg| arg.replace(&prefix, &up));
+        let ld = root.join(r"rust\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained\ld.exe");
+        let status = std::process::Command::new(ld)
+            .args(args)
+            .status()
+            .map_err(|_| last("link"))?;
+        Ok(status.code().unwrap_or(1) as u32)
+    }
+
     pub fn start() -> Result<u32> {
+        let exe = env::current_exe().map_err(|_| last("launcher"))?;
+        if exe
+            .file_name()
+            .is_some_and(|name| name == "omdc-rust-ld.exe")
+        {
+            return linker(&exe);
+        }
         let args: Vec<_> = env::args().skip(1).collect();
         if args == ["codex-location"] {
             return codex_location();
@@ -218,7 +318,8 @@ mod windows {
                 }
                 Ok(0)
             }
-            "run" if args.len() >= 4 => {
+            "run" | "pytest" | "cargo-test" if args.len() >= 3 => {
+                let (file, flags) = program(&args[0], &args[3..])?;
                 let mut profile = null_mut();
                 let hr = unsafe {
                     CreateAppContainerProfile(
@@ -233,7 +334,7 @@ mod windows {
                 if hr < 0 {
                     return Err(("profile", hr));
                 }
-                let result = run(Sid(profile), &args[2], &args[3..]);
+                let result = run(Sid(profile), &args[2], file, &flags);
                 let hr = unsafe { DeleteAppContainerProfile(name.as_ptr()) };
                 if hr < 0 {
                     return Err(("cleanup", hr));
@@ -286,7 +387,7 @@ mod windows {
         }
     }
 
-    fn run(sid: Sid, folder: &str, args: &[String]) -> Result<u32> {
+    fn run(sid: Sid, folder: &str, file: &str, args: &[String]) -> Result<u32> {
         let root = env::current_dir().map_err(|_| last("cwd"))?;
         let relative = Path::new(folder);
         if !relative.starts_with("project")
@@ -297,11 +398,11 @@ mod windows {
             return Err(INVALID);
         }
         let cwd = wide(root.join(relative).to_str().ok_or(INVALID)?);
-        let exe = root.join("node.exe");
-        let node = exe.to_str().ok_or(INVALID)?;
-        let app = wide(node);
+        let exe = root.join(file);
+        let binary = exe.to_str().ok_or(INVALID)?;
+        let app = wide(binary);
         let mut command = wide(
-            &std::iter::once(node)
+            &std::iter::once(binary)
                 .chain(args.iter().map(String::as_str))
                 .map(quote)
                 .collect::<Vec<_>>()

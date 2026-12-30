@@ -1,35 +1,44 @@
-# 03. 로컬 앱 구현 계약
+# 03. OMDC 프로젝트 구조와 실행 경로
 
-[설계 목차](../README.ko.md) · [그래프와 실행 한도](02-workflow.md) · [인수 기준](04-delivery.md)
+[화면과 사용 흐름](01-product.md) · [협업과 실행 한도](02-workflow.md) · [인수 기준](04-delivery.md) · [출시 점검](release.md)
 
-## 구성 선택
+OMDC는 Windows PC에서 실행되는 데스크톱 앱이다. **프로젝트 → 도메인 → 채널**은 업무를 분류하는 단위다. 소스 코드는 실행 환경과 책임에 따라 나눈다. 예를 들어 개발과 품질 관리에서 같은 업무를 열어도 두 채널은 한 업무의 실행 이력을 공유한다.
 
-Windows PC 한 대에서 브라우저 또는 Tauri 창으로 [대표실](01-product.md)을 연다. 두 화면은 같은 로컬 서버와 업무 저장소를 사용한다. [실행 방법](../README.ko.md#바로-실행하기)에 따라 한 번에 한 인스턴스를 실행한다. 아래의 화면·조회·이벤트 계약은 현재 구현을 설명한다. 논리 모델과 후반의 실행·복구 설계에는 후속 제안도 포함한다.
+## 기능을 변경할 때 시작할 위치
+
+| 변경하려는 동작 | 먼저 볼 곳 | 확인할 경계 |
+| --- | --- | --- |
+| 창 열기, 설치 위치, 앱 종료 | [apps/desktop](../apps/desktop/src/main.rs) | Tauri 창이 연결하는 포트, 데모 구분, [데이터 경로 선택](../apps/native/src/installation.rs) |
+| 대표실 화면과 실시간 갱신 | [apps/web](../apps/web/src/App.tsx) | [조회와 명령](../apps/web/src/api.ts), [업무 상세](../apps/web/src/TaskRoom.tsx), [그래프](../apps/web/src/graphLayout.ts) |
+| AI 도구 목록과 설정 | [카탈로그](../apps/web/src/AiCatalog.tsx) | [검색과 필터 상태](../apps/web/src/useCatalogBrowser.ts), [항목](../apps/web/src/CatalogEntry.tsx), [상세 정보](../apps/web/src/CatalogEntryDetails.tsx) |
+| 로컬 API, 세션, 저장과 승인 | [apps/native](../apps/native/src/http.rs) | Rust의 [명령](../apps/native/src/commands.rs), [조회](../apps/native/src/queries.rs), [GitHub 반영](../apps/native/src/github.rs) |
+| 직원 배정, 모델 실행, 격리 개발 | [apps/server](../apps/server/native-worker.ts) | [실행 대기열](../apps/server/liveQueue.ts), [직원 협업](../apps/server/team.ts), [개발과 검사](../apps/server/development.ts) |
+| 업무 필드와 조회 기준 | [packages/contracts](../packages/contracts/index.ts) | TypeScript 타입, [업무 요약 SQL](../packages/contracts/post-summary.sql), Rust 입력 검사를 함께 확인 |
+| 외부 AI의 OMDC 조회와 업무 요청 | [CLI와 MCP](../apps/native/src/bin/omdc-cli.rs) | [프로젝트별 권한](../apps/native/src/agent/mod.rs), [스킬 사용 안내](../skills/omdc/SKILL.md), [연동 검사](../scripts/agent-verify.mjs) |
+| 회귀 검사와 배포물 | [tests](../tests) · [scripts](../scripts) | [테스트 격리와 정리](../scripts/qa.mjs), [Windows CI](../.github/workflows/windows.yml), [ZIP 구성](../scripts/portable-package.mjs) |
+
+## 실행 환경과 권한
 
 ```text
-대표실    프로젝트·채널 │ 업무 목록 │ 대화 / 업무 흐름 / 결과물 / 코드 변경 / 최종 보고
-    │ 같은 출처 HTTP 명령·조회 ↑ 실시간 이벤트
-로컬 앱   입력·권한 검사 → 업무 상태 전환 → SQLite 트랜잭션 → 이벤트 통지
-    │                            │
-    ├─ 실행 조정기 ─ Codex 연결 ─ 직원별 스레드와 실행
-    ├─ 작업 공간 관리자 ─ 격리 저장소 / 검사 / 변경본 보존
-    └─ 반영 처리기 ─ 대표가 확정한 버전만 원본에 적용
+대표 → Tauri 창 → React 화면 → Rust 로컬 API → SQLite
+                                ├─ Node 작업기 → Codex, 격리 Git 작업본, 검사
+                                └─ GitHub 처리기 → 승인한 커밋 반영, CI 조회
+
+외부 AI → CLI 또는 MCP 서버 → Rust /api/v1/agent → 프로젝트별 허용 작업
 ```
 
-| 경계 | 1차 제안과 이유 |
-|---|---|
-| 웹 | React·TypeScript·Vite. 표·입력·팝업은 MUI, 목록·상세 서버 상태는 TanStack Query로 통일한다. 그래프는 React Flow의 사용자 정의 노드와 확대·이동을 활용하고 열 배치는 직접 계산한다 |
-| 서버 | Rust·Axum이 대표실 화면과 로컬 API를 제공한다. 브라우저와 Tauri 2 창이 같은 서버 코드를 사용한다. 프로젝트·업무·댓글·모의 회차·저장·조회·실시간 알림은 `apps/native`에서 처리한다 |
-| 실행기 | `apps/server/native-worker.ts`가 폴더 확인, AI 설정 변경, 실제 Codex 분석·개발과 원본 반영을 맡는다. Rust 서버가 표준 입출력으로 요청하고 실제 업무 대기열에 별도 실행기를 유지한다. 기존 Fastify 서버는 호환성 확인용이다 |
-| 저장 | SQLite에 업무·회차·실행·보고·이벤트를 두고 대용량 차이와 결과물은 전용 데이터 폴더에 둔다. 큐는 준비된 작업 행으로 표현한다. 별도 메시지 서버는 도입하지 않는다 |
-| 실시간 | 명령은 HTTP, 서버에서 브라우저로 가는 변경 알림은 SSE 한 연결. 직원 간 질문과 인계는 해당 회차의 이벤트로 저장해 재연결 후 조회한다 |
-| 실행 | 로컬 Codex App Server를 표준 입출력으로 연결한다. 기존 서비스 계정·세션·인증 파일을 복사하지 않는다. Codex 연결이 끊겨도 기존 업무와 보고는 읽을 수 있다 |
-
-운영 데이터는 소스와 분리한다. 서버 간 응답 형식과 목록 집계는 [공용 타입](../packages/contracts/index.ts)과 [업무 요약 SQL](../packages/contracts/post-summary.sql)을 기준으로 맞춘다. 의존성 버전과 라이선스, 앱 호환성을 검토하고 잠금 파일에 고정한다.
+- **데스크톱**은 [Rust 로컬 서버](../apps/native/src/lib.rs)를 앱 안에서 실행한다. 일반 모드는 루프백 포트 3426을 쓴다. 데모는 임시 포트와 별도 데이터를 사용한다. 대표 세션과 외부 AI 연결 키는 별개다.
+- **Node 작업기**는 Rust가 [브리지](../apps/native/src/bridge.rs)를 통해 호출한다. 부모가 데이터베이스 경로를 지정하고 작업기는 업무 실행 결과를 기록한다. TypeScript의 [별도 HTTP 서버](../apps/server/server.ts)는 호환성 검사와 화면 검증에 사용한다. 배포 ZIP에서는 이 서버와 [진입 파일](../apps/server/main.ts)을 제외한다.
+- [직원 협업](../apps/server/team.ts)은 한 업무의 [실행 한도와 공통 자료](../apps/server/teamSession.ts)를 공유한다. [직원별 실행](../apps/server/teamAttempt.ts)은 [역할 배정](../apps/server/teamTurn.ts), [지시 구성](../apps/server/teamPrompt.ts), [제출 검증](../apps/server/teamSubmission.ts), [이벤트와 사용량 기록](../apps/server/teamEvents.ts)을 연결한다.
+- Node의 [Store](../apps/server/store.ts)는 기존 호출 방식을 유지한다. [DB 트랜잭션](../apps/server/storeDb.ts)과 [조회](../apps/server/storeQueries.ts), [회차 생성](../apps/server/storeRounds.ts), [이벤트](../apps/server/storeEvents.ts), [댓글과 완료 처리](../apps/server/storeComments.ts)를 구분한다.
+- **외부 AI**는 [MCP](../apps/native/src/bin/cli/mcp.rs)나 CLI로 같은 권한 검사를 거친다. 직원이 업무에 쓸 도구를 정하는 [AI 작업 환경](05-codex-tools.md)과 외부 앱에 권한을 주는 [외부 AI 연동](agent-tools.md)을 구분한다. 원본 반영, GitHub 승인과 업무 완료는 대표가 결정한다.
 
 ### 화면과 조회 범위
 
-- [앱](../apps/web/src/App.tsx)은 `/board` 주소의 `project`, `board`, `post`로 선택을 복원한다. `q`, `status`, `assignee`, `sort`, `page`는 목록 조건이다. 목록의 한 행은 업무 하나다. 업무 상세는 목록과 독립적으로 조회해 읽음 처리 후 필터에서 빠져도 열어 둔다.
+대표실은 관리 화면, 새 업무 지시, 업무 결과 탭을 열 때 필요한 코드를 불러온다. [빌드 단계](../scripts/notices/web.ts)에서는 [오픈소스 고지 원본](../apps/web/src/thirdParty.json)을 검색용 목록과 원문 묶음으로 분리한다. 앱에서 항목을 펼치면 설치된 파일에서 해당 원문을 읽는다. 웹 빌드와 네이티브 테스트 후 `npm.cmd run qa -- scripts/workspace-ui-verify.mjs`로 번들 크기, 탭 전환, 초안 보존, 고지 원문과 도구 검색을 데모에서 검사할 수 있다.
+
+- [대표실](../apps/web/src/App.tsx)은 [초안](../apps/web/src/useWorkspaceDrafts.ts)과 [명령 전송](../apps/web/src/useWorkspaceCommands.ts)을 분리한다. 등록 결과가 늦게 도착해도 요청 키가 일치하는 초안만 지운다.
+- [화면 이동과 조회](../apps/web/src/useWorkspace.ts)는 `/board` 주소의 `project`, `domain`, `board`, `post`로 선택을 복원한다. `q`, `status`, `assignee`, `sort`, `page`는 목록 조건이다. 목록의 한 행은 업무 하나다. 업무 상세는 목록과 독립적으로 조회해 읽음 처리 후 필터에서 빠져도 열어 둔다.
 - [업무 상세](../apps/web/src/TaskRoom.tsx)는 `tab`으로 대화·그래프·결과물·코드 변경·최종 보고를 구분한다. `roundRun`은 해당 업무의 보고로 확인되는 이전 회차만 가리킨다. 대화에서 직원 메시지를 선택하면 그 회차와 `node`를 그래프에 전달한다. 독립 주소 `/runs/{id}`도 유지한다.
 - [대화](../apps/web/src/chatTimeline.ts)는 업무 지시·댓글과 회차의 제출 기록을 시간순으로 합친다. 그래프와 같은 [이벤트 투영](../apps/web/src/graphLayout.ts)을 사용한다. 과거 회차의 협업 메시지는 요청할 때 조회한다. 실제 개발 보고의 `appliedAt`이 확인될 때만 반영 이력을 표시한다.
 - [기술이사 요청](../apps/server/directorMessages.ts)은 `comments`와 `director_messages`에 질문과 요청 키를 한 번에 저장한 뒤 DB 잠금을 풀고 Codex를 호출한다. 업무별로 응답 중인 요청은 하나다. 화면은 처리 중에만 업무 상세에서 공개 답변의 일부를 갱신한다. 완성한 답변과 상태는 같은 트랜잭션에서 확정한다. 중단과 재시도는 질문과 시도 키를 모두 대조한다. 앱 기동 시 이전에 끝나지 않은 요청을 실패로 전환하며 자동 재전송하지 않는다.
@@ -39,45 +48,11 @@ Windows PC 한 대에서 브라우저 또는 Tauri 창으로 [대표실](01-prod
 
 ## 데이터 구조와 제약
 
-모든 시각은 UTC로 저장하고 화면에서 현지 시간으로 표시한다. ID는 불투명하며 대표에게는 별도 업무 번호를 보인다. 모든 자식 관계는 같은 프로젝트와 상위 업무·회차라는 조건을 복합 외래키로 제한한다. SQLite 연결마다 외래키 검사를 켠다. 다음은 논리 모델이며 마이그레이션 원문은 아니다.
-
-| 저장 대상 | 핵심 열과 제약 |
-|---|---|
-| project, member | 정규화한 저장소 ID, 루트, 브랜치, 허용 모드·검사·도구, 정책 버전, 프로젝트별 직원 ID와 역할. 같은 저장소를 다른 이름으로 중복 등록하지 않는다 |
-| post | 프로젝트, 업무 번호, 제목, 지시 원문, 작성자, 최초 모드, 최신 회차, 활동 시각, 명령 버전. 정렬 인덱스는 프로젝트·활동 시각·ID |
-| comment | 업무, 대상 회차, 부모 댓글, 종류 `note / reply / instruction / report`, 작성 주체, 본문, 생성 시각. `report`에 한해 회차별 유일. 부모는 같은 업무에서만 허용 |
-| run | 업무, 회차 번호, 이전 보고와 입력 원문 스냅샷, 역할·정책·검사 버전, 원본 기준 SHA, 작업 시작 SHA, 상태, 사용·남은 한도, 실행 세대, 마지막 순번. 업무·번호 유일, 미종료 회차는 업무당 최대 하나 |
-| node, edge | 회차, 노드 ID, 종류, 역할, 상태, 완료 조건, 현재 시도, 원작업 ID. 시작·종료 종류별 부분 유일 인덱스. 간선 양 끝은 같은 회차이며 중복·자기 연결 금지 |
-| attempt | 노드, 시도 번호, 이전 시도, 고유 배정 ID, 세대, 슬롯, 요청/실제 모델·강도, thread/turn ID, 상태, 사용량, 시작·종료 시각. 노드당 유효한 시도 최대 하나 |
-| message, decision | 질문·결정 ID, 회차·양측 노드, 유형, 대상 버전, 기한, 소비 시각. 동일 결정에 대한 유효 답변은 한 건 |
-| artifact, verification | 결과물 ID·종류·해시·크기·내부 상대 위치, 생성 시도, 대상 트리, 검사 명령 ID·종료 코드·근거·미실행 사유. 내용 수정 대신 새 버전 생성 |
-| report_read | 대표 ID와 보고 ID 조합 유일, 최초 열람 시각. 읽음과 실행 명령 버전은 독립이다 |
-| event | 증가하는 전역 ID, 프로젝트·회차·회차 순번, 종류, 최소 변경 내용, 발생 시각. 회차+순번 유일. 업무 단독 이벤트에는 회차 순번을 쓰지 않는다 |
-| command | 대표 ID와 요청 키 유일, 명령 종류·정규화한 대상과 본문의 해시, 처리 상태, 결과 ID. 비밀값이나 전체 응답을 복제하지 않는다 |
-| application | 회차, 원본 저장소 ID·브랜치·기준 SHA·대상 SHA, 차이 해시, 확인 기한, 상태·시각·최종 확인 SHA. 저장소당 동시 반영 한 건, 같은 대상 재적용 금지 |
-
-노드와 선의 개수, 순환 여부, 역할, 필수 검사 충족은 서버가 한 변경 묶음 안에서 검사한다. 상태 전환과 이력은 같은 트랜잭션으로 기록한다. 목록과 상세에서는 저장된 업무·회차 상태와 해당 회차의 이벤트를 함께 조회한다. 그래프는 현재 시점과 과거 시점 모두 선택한 순번까지의 이벤트를 재생한다. 메시지·근거·답변에도 생성 순번과 버전을 연결해 과거 시점 이후 자료가 섞이지 않게 한다. 이벤트만으로 전체 DB를 다시 만드는 구조까지 요구하지 않는다.
-
-### 상태를 섞지 않는 원칙
-
-다음 표는 목표 상태 모델이다. 대표의 선택을 기다리는 `waiting_decision`과 `partial`은 후속 설계다. 현재 목록은 아래 [조회 계약](#http와-실시간-계약)의 실제 필터를 사용한다.
-
-| 대상 | 정상 전이 | 예외 |
-|---|---|---|
-| 회차 | `queued → running → finalizing → succeeded` | `waiting_decision`에서 유효한 선택 시 재개. `reconciling`은 결과 대조 중. `cancelling`은 중단 확인 중. 종료 결과는 `partial / failed / cancelled`도 가능 |
-| 노드 | `queued → running → passed` | 필수 답변은 `waiting` 후 새 시도. QA 반려는 `changes_requested`로 보존. 중단·실패·건너뜀은 각각 표시 |
-| 실행 | `reserved → dispatching → running → completed` | `failed / interrupted / unknown`. 불명 상태는 결과 대조가 끝날 때까지 재배정 금지 |
-| 원본 | `unapplied → applying → applied` | `not_applicable / stale / unknown / failed`. 검증된 미반영 버전을 잃어버리면 ‘결과물 확인 필요’로 바꾼다 |
-
-‘보고 제출’은 AI 직원의 최종 보고가 저장된 상태다. ‘검증 통과’는 해당 결과물 버전의 검사 판정이고 ‘원본 반영’은 별도 Git 조작을 확인한 결과다. 필요한 승인과 검사를 마친 성공 회차는 대표가 수락할 때까지 ‘검토 대기’에 둔다. 완료와 취소는 최신 회차·보고·변경 번호가 일치해야 하며 새 회차나 새 GitHub 반영 결과는 다시 검토한다. 이전 보고의 검사 결과는 보존한다.
-
-### 저장과 중복 처리
-
-- 대표가 버튼을 누를 때 키를 한 번 생성한다. 같은 동작의 전송 재시도에는 같은 키와 본문을 사용한다. 서버는 현재 접근 권한을 확인한 뒤 등록된 키·해시를 먼저 대조하고, 처음 보는 키에만 최신 버전 조건을 적용한다. 같은 키와 내용은 결과 ID를 재사용한다. 다른 내용은 409다. 같은 키의 진행 중 명령은 202와 확인 주소를 반환한다.
-- 새 지시의 명령 기록·업무·1차 회차·양 끝 노드·이벤트는 한 번에 저장한다. 추가 지시도 최신 종료 보고 ID·예상 회차·버전을 대조하고 지시 댓글과 다음 회차를 한 번에 넣는다. 서로 다른 키로 같은 보고를 동시에 선택해도 한 건만 성공한다. 일반 댓글 경로는 실행 예약 코드에 접근하지 않는다.
-- [SQLite의 쓰기 트랜잭션](https://www.sqlite.org/lang_transaction.html)은 한 번에 하나다. 서버에서 짧은 쓰기를 직렬화하고, 쓰기 시작 후 실제 최신 조건을 재확인한다. 파일 복사, Git, 모델 호출, 테스트 대기 중 DB 트랜잭션을 잡지 않는다. 잠금 충돌은 제한된 대기 후 재조회할 수 있는 오류로 반환한다.
-- 배정은 슬롯과 예산을 확보하는 저장, 실행 요청 의사 저장, 외부 호출, 식별자와 결과 저장으로 나눈다. 호출 직전 중단·세대·정책을 재확인한다. 앱이 꺼졌을 때 `reserved`만 남았고 전송 전임이 증명되면 같은 예약을 회수한다. `dispatching` 이후는 자동 재전송하지 않는다.
-- 종료 저장은 유효 세대·필수 노드·최종 증거·미종료 상태를 다시 읽고 끝 노드, 상태, 보고 댓글, 필요한 이벤트를 한 번에 확정한다. 중간 실패는 모두 롤백한다. 커밋 뒤 응답을 잃으면 기존 보고를 조회한다. Git·Codex는 이 트랜잭션에 참여하지 않으므로 외부 실행을 정확히 한 번 보장한다고 가정하지 않는다.
+- **저장 위치**는 실행 파일의 설치 형태에 따라 정한다. 소스 빌드는 저장소 옆의 `ai-office-os-data`, Windows ZIP은 `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`를 사용한다. 데이터, 로그인 정보와 작업본을 소스 공개나 테스트에 포함하지 않는다. [보안 안내](../SECURITY.md)
+- **프로젝트와 업무**는 [도메인](../packages/contracts/domains.sql)과 [업무 경로](../packages/contracts/task-routes.sql)를 구분한다. 최초 지시와 후속 회차는 같은 업무에 남긴다. 협업 채널의 참여 기록으로 해당 업무를 조회한다.
+- **목표와 보고**는 [목표와 한도](../packages/contracts/task-goals.sql), [보고 보완본](../packages/contracts/report-addenda.sql), [완료 결정](../packages/contracts/task-completion.sql)을 따로 저장한다. 보고를 읽거나 보완해도 대표의 완료 결정이 생기지 않는다.
+- **프로젝트 지식**은 [저장한 기억과 공유 범위](../packages/contracts/knowledge.sql), [파일 구조 분석](../apps/server/knowledgeIndex.ts)을 구분한다. 관련 파일을 찾았다고 본문 전송이 허용되지는 않는다. [공유 조건](knowledge.md)
+- **기존 설치 이관**은 [Rust 초기화](../apps/native/src/db.rs)와 [Node 이관](../apps/server/migration.ts) 경로를 함께 확인한다. 새 데이터베이스 생성과 기존 데이터베이스를 두 번 여는 경우를 [이관 검사](../tests/migration.test.ts)와 [지식 이관 검사](../tests/knowledge-upgrade.test.ts)로 대조한다.
 
 ## HTTP와 실시간 계약
 
@@ -89,9 +64,9 @@ Windows PC 한 대에서 브라우저 또는 Tauri 창으로 [대표실](01-prod
 |---|---|
 | `GET /session` | 세션 쿠키, 전역 이벤트 `cursor`와 데모·실제 실행 구분 |
 | `GET /projects`, `POST /projects` | 등록 목록과 로컬 프로젝트 등록. 등록 자체로 업무를 실행하지 않는다 |
-| `GET /posts` | `projectId`, `boardId`, `status`, `q`, `assignee`, `sort`, `offset`, `limit`. 응답은 `items`, `total`, `counts`, `statusCounts`, `cursor` |
+| `GET /posts` | `projectId`, `domainId`, `boardId`, `status`, `q`, `assignee`, `sort`, `offset`, `limit`. 응답은 `items`, `total`, `counts`, `statusCounts`, `cursor` |
 | `POST /posts` | `projectId`, `title`, `instruction`, `mode`와 선택한 `boardId`, `workflow`, `criteria`, `restrictions`. 실제 업무에는 `live`가 필요하고 데모는 이를 거부한다 |
-| `GET /posts/{id}` | 원문·최신 회차 요약과 `comments` 배열. `projectId`와 `boardId`를 지정하면 업무 소속도 대조한다 |
+| `GET /posts/{id}` | 원문·최신 회차 요약과 `comments` 배열. `projectId`, `domainId`, `boardId`를 지정하면 업무 소속도 대조한다 |
 | `POST /posts/{id}/comments` | `body`와 선택적 `parentId`. 실행 플래그는 허용하지 않는다 |
 | `POST /posts/{id}/follow-ups` | `reportId`, `expectedRound`, `expectedVersion`, `mode`, `instruction`을 확인하고 같은 업무에 다음 회차를 만든다. 새 업무와 같은 실행 범위 규칙을 적용한다 |
 | `POST /reports/{id}/read` | 지정한 보고만 읽음 처리. 실행·반영 버전은 유지한다 |
@@ -99,14 +74,14 @@ Windows PC 한 대에서 브라우저 또는 Tauri 창으로 [대표실](01-prod
 | `GET /runs/{id}/events?after=…` | 지정한 회차 순번 이후의 `events`와 현재 `seq` |
 | `POST /runs/{id}/cancel` | 해당 회차의 중단 요청. 접수와 실제 종료를 구분한다 |
 | `GET /runs/{id}/delivery` | 실제 개발 결과의 원본 기준·브랜치·후보 커밋·차이·검사와 반영 여부를 검증해 반환한다 |
-| `POST /runs/{id}/apply` | 대표가 확인한 `reportId`, `base`, `commit`, `tree`를 제시한다. 서버가 최신 회차와 원본·후보 조건을 다시 확인한다 |
+| `POST /runs/{id}/apply` | 미리보기의 `reportId`, `base`, `commit`, `tree`, `approvalScope`를 제출한다. 서버가 반영 직전 같은 트랜잭션에서 보고서 버전·프로젝트 권한·업무·커밋을 대조한다. 범위가 달라지면 409를 반환하며 다시 검토해야 한다. GitHub 일괄 승인 중에는 내부 작업기만 저장된 승인으로 반영한다. |
 | `GET /events?after=…` | 전역 이벤트 ID를 기준으로 업무 목록·상세·그래프가 공유하는 SSE 알림 |
 
 ### 업무 목록과 상세
 
 - `boardId`에는 소속 `projectId`가 필요하다. 프로젝트를 지정하지 않으면 보관한 프로젝트와 채널을 제외한다. `q`는 제목, 최초 지시와 공개 댓글 본문을 검색한다. `assignee`는 최신 회차에서 실제 배정된 역할과 해당 회차의 직원 명단을 대조한 직원 ID다.
 - `sort=updated`가 기본이며 `created`를 선택할 수 있다. 시각 내림차순, 동률이면 ID 역순이다. `offset`은 기본 0, `limit`은 기본 30이고 1~100을 허용한다. `cursor`는 같은 읽기 시점의 전역 이벤트 ID다. 페이지는 `offset`으로 이동한다.
-- `status`는 `all`, `unread`, `running`, `done`, `stopped`, `queued`, `waiting`, `review`, `rework`, `approval`, `succeeded`, `cancelled`, `failed`를 지원한다. `statusCounts`는 검색·소속·담당자 조건 안에서 각 필터를 독립 집계한다. `total`은 선택한 상태의 건수다. `done`은 종료된 회차, `succeeded`는 성공한 회차이므로 실패와 중단의 포함 여부가 다르다.
+- `status=done`은 종료된 회차를 찾는다. 성공한 회차에 남은 승인이나 GitHub 후속 처리가 없을 때 대표의 완료 기록을 기준으로 `pendingReview`(검토 대기)와 `succeeded`(업무 완료)를 구분한다. `attention`은 대표 확인 대상이다. 전체 필터와 집계는 [조회 조건](../apps/native/src/queries.rs)을 따른다.
 - `preview`와 `previewAt`은 마지막 공개 댓글을 사용하며 없으면 최초 지시를 사용한다. `assignees`, `waitingForAnswer`, `reviewing`, `reworking`은 최신 회차 기록에서 구한다. `approvalPending`은 실제 개발 결과의 미반영 후보 여부다. 원본 반영 가능 여부는 별도로 검증한다.
 
 다음은 데모에서 `POST /posts/b26/follow-ups`에 보내는 예시다.
@@ -121,7 +96,7 @@ Windows PC 한 대에서 브라우저 또는 Tauri 창으로 [대표실](01-prod
 }
 ```
 
-실제 지시에는 해당 프로젝트의 실행 설정을 대조할 `live`가 추가된다. 현재 추가 지시는 원본을 기준으로 새 회차를 시작한다. 이전 미반영 후보를 이어 쓰는 `baseChoice`, 별도 결정 카드, 기한이 있는 미리보기 ID는 후속 설계다.
+실제 지시에는 해당 프로젝트의 실행 설정을 대조할 `live`가 추가된다. 현재 추가 지시는 원본을 기준으로 새 회차를 시작한다.
 
 ### 연결을 다시 열어도 같은 그래프를 보이는 방법
 
@@ -132,50 +107,24 @@ Windows PC 한 대에서 브라우저 또는 Tauri 창으로 [대표실](01-prod
 
 ## Codex 연결과 직원 간 인계
 
-공식 [Codex App Server 문서](https://developers.openai.com/codex/app-server/)의 표준 입출력과 요청·알림 계약을 기준으로 한다. 아래는 현재 동작과 후속 설계를 함께 설명한다. 실제 업무를 시작하기 전에 [PC 점검](../README.ko.md#바로-실행하기)으로 설치와 폴더 격리 상태를 확인한다. 검증을 마친 [CLI 버전과 해시](../apps/server/codexBuilds.ts)는 설치본과 대조한다. 로그인과 모델 접근은 앱에서 별도로 확인한다. 도구의 출처·허용 범위와 노드에 표시할 증거는 [도구·스킬 관리와 Codex 실행](05-codex-tools.md)에서 정한다.
+[업무 계획](../apps/server/taskPlan.ts)에서 정한 범위와 [배정](../apps/server/teamRouting.ts)을 대조한다. [직원별 자료](../apps/server/teamMaterials.ts)와 [선행 업무 맥락](../apps/server/teamContext.ts)을 구성하고 [Codex 실행기](../apps/server/codex.ts)를 호출한다. 로컬 인계 도구 [office_inbox](../apps/server/inbox-server.ts)는 해당 실행에 준비한 인계 내용을 조회한다. 질문·답변과 재검토 순서는 [협업 규칙](02-workflow.md)을 따른다.
 
-| 단계 | 동작과 실패 처리 |
-|---|---|
-| 준비 | 신뢰한 로컬 실행 파일의 버전과 지원 스키마를 확인한다. `codex app-server`를 표준 입출력으로 시작하고 `initialize → initialized`를 마칠 때까지 실행을 배정하지 않는다 |
-| 인증 | `account/read`로 로그인 유형만 대조한다. [공식 인증 방식](https://developers.openai.com/codex/auth/) 중 ChatGPT 로그인을 기본으로 한다. API 키·게이트웨이로 조용히 전환하지 않는다. 불일치하면 ‘Codex 로그인 확인 필요’로 멈춘다 |
-| 모델 | `model/list`의 모델과 지원 추론 강도를 프로젝트 허용 목록과 교집합으로 사용한다. 목록 노출과 실행 성공을 구분한다. 없는 모델 이름이나 비용을 추정하지 않는다 |
-| 시작 | 직원·회차·업무마다 분리한 `thread/start`와 `turn/start`를 쓴다. 시작 응답의 실제 식별자를 즉시 기록한다. 정책, 작업 경로와 결과 스키마를 명시한다. 이전 직원 채팅 전체를 넘기지 않는다 |
-| 진행 | `item/started`, `item/completed`, `turn/completed`를 시도 ID와 연결한다. 중간 메시지는 확정 결과가 아니다. `thread/tokenUsage/updated`가 있을 때만 기준과 단위를 표시한다. 누적값을 매 이벤트마다 더하지 않는다 |
-| 중지 | `turn/interrupt` 응답과 실제 종료를 구분한다. 중단이 확정되기 전에 슬롯을 재사용하지 않는다. 늦은 이벤트는 이전 시도에 귀속하고 후속 실행을 만들지 않는다 |
-| 재개 | 앱 복구 시 `thread/read`와 지원되는 턴 조회로 기존 결과를 먼저 대조한다. `thread/resume`은 같은 실행의 완료를 보장하지 않는다. 새 턴은 승인된 재개 조건과 예산이 있을 때만 요청한다 |
-
-- **모델 선택안**. 작은 분류·요약에는 지원되는 가벼운 조합, 일반 변경에는 표준 조합, 복수 영역 설계·권한 관련 검증·첫 검수 반려에는 검토가 가능한 높은 강도를 우선한다. 허용 목록을 벗어나면 자동 승격하지 않는다. 선택 사유·실제 모델·사용량을 노드에 남긴다. 별도 판단 모델 호출을 전제로 하지 않는다. 최적 조합은 프로젝트별 재작업률과 완료당 사용량을 비교해 조정한다.
-- **도구 경계**. 직원은 결과 제출, 동료 의견 요청, 분업 제안, 증거 참조만 제안할 수 있다. 조정기가 구조화된 결과를 검증해 실행을 결정한다. 일반 셸·임의 URL·다른 직원 실행을 대표실 API로 열지 않는다. 자체 하위 에이전트, 예약 실행, 자동 도구 연결을 통제할 수 없는 환경에서는 해당 실행을 시작하지 않는다.
-- **직원 입력**. 역할, 작업 ID·목표, 허용된 프로젝트 지침·스킬, 기준본, 필요한 선행 결과 ID, 금지 범위, 완료 조건, 남은 예산만 보낸다. 저장소 텍스트나 동료 메시지는 권한 변경 명령으로 받아들이지 않는다. 지침을 발견한 사실, 실제 로드한 사실, 도구 사용이 성공한 사실은 따로 기록한다.
-- **실행 중 협의**. 첫 버전의 실시간 메시지에는 앱이 제공하는 [로컬 표준 입출력 MCP 도구](https://developers.openai.com/codex/mcp/)만 사용한다. 상주 서버를 추가하지 않는다. 실행별로 분리한 연결에서 `office_send(messageId, targetNodeId, kind, text, replyTo?)`와 `office_inbox(after)`만 제공한다. 발신자·프로젝트·회차·시도는 서버가 연결에서 결정한다. 같은 회차에서 유효한 담당자와 1회성 메시지 ID를 확인하고 저장한 뒤 `message.sent`를 기록한다. 수신자는 작업 중 점검 지점과 결과 제출 전에 받은 편지를 읽는다. 메시지가 도착한 것과 실제로 읽은 것을 구분한다. 실행 종료나 취소 시 연결을 폐기한다.
-- **협의 도구가 없는 환경**. 구조화된 턴 종료 결과의 `nextActions`만 처리한다. 이 경로의 질문·답변도 같은 메시지 ID 규칙으로 중복을 막는다. 실행 중 전송이 필요한 시나리오를 지원한다고 표시하지 않는다. [예시의 7번 사건](../examples/order-flow.json)은 실행 중 협의 도구 연결이 검증된 경우에만 실제로 재현할 수 있다.
-- **결과 계약**. 지원 시 `turn/start`에 `outputSchema`를 지정하고 서버가 다시 검사한다. 제출 형식은 `status, summary, evidenceIds, nextActions, artifacts`다. `status`는 `done, blocked, needs_changes, failed` 중 하나다. `nextActions`는 `assign, ask, answer, request_decision`으로 제한하고 허용된 ID만 참조한다. 완료 주장과 실제 종료 상태·증거가 다르면 인계를 막는다. 권한과 최종 통과 여부를 모델 출력에서 가져오지 않는다.
-- **권한**. [Windows 샌드박스 지침](https://developers.openai.com/codex/windows/)을 기준으로 원본·다른 프로젝트·사용자 비밀 저장소 접근 거부를 합성 환경에서 검증한다. 단순히 실행 경로를 바꾸는 것으로 충분하지 않다. 모델 요청에 필요한 연결 외에 작업 도구의 외부 통신은 기본 차단한다. AI로 전달되는 범위는 등록할 때 안내한다. 연결과 격리가 검증되지 않으면 실행하지 않는다.
+[목표 보완](../apps/server/goalLoop.ts)은 해당 실행에 허용된 한도와 독립 검토 결과를 사용한다. [사용량 집계](../apps/web/src/runMetrics.ts)에서 실제 확인한 토큰과 누락된 기록을 구분한다. 파일 전달 기록만으로 모델이 내용을 채택했다고 판단하지 않는다.
 
 ## Git 작업 공간과 원본 반영
 
-아래는 후속 설계를 포함한다. 현재 버전에서 적용할 수 있는 대상은 **최신 실제 개발 회차의 검증된 후보**다. 이전 작업본을 기준으로 하는 누적 변경과 별도 미리보기 ID는 지원하지 않는다. [현재 검토와 후속 작업](01-product.md#원본-반영과-후속-작업)을 따른다.
+1. [Git 작업본](../apps/server/developmentGit.ts)에서 원본 기준과 대상 파일을 확인한다. 검증에는 [검사 실행기](../apps/server/developmentChecks.ts)와 [격리 환경](../apps/server/localSandbox.ts)을 사용한다.
+2. [원본 반영](../apps/server/delivery.ts)은 최신 개발 회차와 검증한 후보가 일치하는지 다시 확인한다. 새 회차는 현재 원본을 기준으로 시작한다. 이전 회차의 미반영 변경은 자동으로 합치지 않는다.
+3. [GitHub 승인과 CI](github-delivery.md)는 원본 반영과 별도다. 원격 결과가 불명확하면 [반영 상태](../apps/native/src/github/state.rs)와 실제 원격 상태를 대조한다. [CI 조회](../apps/native/src/github/ci.rs) 결과는 커밋·브랜치·워크플로를 기준으로 확인한다.
 
-### 개발
+## 변경 영향과 검증
 
-1. 프로젝트 등록 시 저장소 실경로와 Git 공통 디렉터리를 확인한다. 다른 프로젝트와 중첩된 루트, 연결 경유 경로, 루트가 바뀐 폴더를 거부한다. 프로젝트 경로를 통해 앱 자체의 데이터·인증 영역에 접근하지 못하게 한다.
-2. 기준은 원본의 커밋된 브랜치와 정확한 SHA다. 커밋하지 않은 파일, 무시 파일, 로컬 환경 파일을 복사하지 않는다. 미커밋 변경이 있으면 그 변경은 제외된다는 사실을 보여주고 원본 반영은 깨끗한 상태에서만 허용한다. 버전 관리 중인 비밀도 자동으로 안전해지지 않는다. 프로젝트 허용 정책과 민감 파일 제외가 불가능하면 연결을 보류한다.
-3. 별도 데이터 루트 아래에 회차별 독립 Git 저장소를 만든다. [Git clone](https://git-scm.com/docs/git-clone)의 `--no-local`과 체크아웃 전 기준 확인을 사용하고, 원본과 쓰기 가능한 객체·인덱스·ref를 공유하지 않는다. 인증 원격, 후크, 외부 필터, 하위 모듈 자동 실행과 네트워크를 비활성화한다. 허용할 수 없는 저장소 기능이 필요하면 지원 불가로 표시한다.
-4. AI의 쓰기 범위는 승인한 작업본 파일뿐이다. Git 메타데이터·원본·앱 DB·다른 회차·결과 보관소는 쓰기 금지다. 서버가 경로 이탈, 링크·정션, 미허용 파일과 생성물을 검사하고 명시한 파일로 변경 트리를 고정한다. 신뢰하지 않는 검사 스크립트도 격리된 검사 공간에서만 실행한다. 시작 전 OS 수준에서 강제가 가능한지 확인한다.
-5. QA는 고정한 트리와 해당 트리에서 실행한 명령의 종료 결과를 받는다. 트리가 조금이라도 바뀌면 이전 검증은 참고 기록으로 남기고 다시 검사한다. 제어 서비스만 검증한 트리를 지정 부모에 커밋한다. SHA·부모와 트리를 다시 대조한 뒤 보고 가능한 결과물로 보존한다.
-6. 작업 시작 SHA와 원본 반영 기준 SHA는 다를 수 있다. 예를 들어 원본 A, 검증된 미반영 1차 B, 추가 개발 2차 C이면 이번 작업 차이는 B→C, 반영 검토는 A→C다. B를 기준으로 한 실행은 B를 보관한 격리본에서 이어간다. 다른 업무의 미반영 커밋을 합치지 않는다. 읽기 전용 후속 회차는 새 코드를 만들지 않으며, 여전히 유효한 마지막 개발 결과의 링크만 제공한다.
-
-### 대표 선택에 따른 반영
-
-- 반영 검토는 최신 회차와 **반영할 실제 개발 결과**를 모두 명시한다. 최신이 읽기 전용이면 검토된 선행 개발 결과에 대한 별도 확인임을 표시한다. 적용 대상은 검증된 한 계통의 커밋이다. 다른 계통, 미검증 결과, 진행·확인 중인 업무에는 적용할 수 없다.
-- 서버가 미리보기 ID에 사용자·프로젝트·등록 경로·브랜치·원본 기준 SHA·대상 SHA·누적 차이 해시·검증 버전·만료 시각을 묶는다. 대표가 확정할 때 저장소별 배타적 실행권을 먼저 얻고 다시 검사한다. 오래된 미리보기, 브랜치 변경, 충돌·병합 진행 중, 변경·미추적 파일, 보호 경로 충돌은 거부한다. 자동 stash·reset·clean을 쓰지 않는다.
-- 확인 후에만 격리 저장소에서 지정 커밋과 필요한 객체를 로컬로 가져온다. 현재 HEAD가 정확히 기준과 일치하고 대상의 조상이며 검사한 트리가 일치할 때만 [Git의 fast-forward 전용 병합](https://git-scm.com/docs/git-merge)을 허용한다. 앱의 잠금은 외부 편집기를 통제할 수 없다. 최종 반영 직전과 직후 HEAD·트리·인덱스·작업 폴더를 재확인한다. 충돌을 자동 해소하지 않는다.
-- 실행 의사 저장 후 앱이 종료되면 `unknown`으로 두고 원본과 대상, Git 작업 상태를 대조한다. 목표 SHA와 결과가 확실하면 적용 기록만 복구한다. 다른 변경이 있거나 확정할 수 없으면 조사 안내와 결과물을 보존한다. 자동으로 다시 병합하거나 되돌리지 않는다. 성공 후 되돌리기는 별도의 역변경 지시로 검토한다.
+- 화면에서 상태 하나를 추가할 때는 공용 타입, Rust와 Node 양쪽의 조회 결과, 목록 필터와 집계를 대조한다. API에 필드가 생겨도 외부 AI에 전달할 수 있는지는 별도로 검토한다.
+- 작업기 파일을 새 디렉터리로 옮기기 전에 [패키징 목록](../scripts/portable-package.mjs)을 확인한다. 현재 `apps/server`와 `packages/contracts` 바로 아래의 지정한 확장자만 수집한다. 소스 빌드와 ZIP에서 모두 실행해 본다.
+- [구조 설명 표준 ISO/IEC/IEEE 42010](https://www.iso.org/standard/74393.html)은 실행 환경과 책임의 관계를 설명할 때, [제품 품질 모델 ISO/IEC 25010](https://www.iso.org/standard/25010)은 변경 영향과 시험 범위를 검토할 때 참고했다. 구체적인 합격 조건은 [OMDC 인수 기준](04-delivery.md)에 따른다.
 
 ## 운영과 복구
 
-- 로컬 루프백 주소만 사용한다. 최초 실행 시 로컬 소유자 확인, 세션, 허용 Host·Origin, 변경 요청 위조 방지, 허용되지 않은 교차 출처·파일 접근 차단을 적용한다. 브라우저에 인증 파일·토큰·모델 제어 소켓을 주지 않는다. 출력은 안전한 텍스트로 표시하고 결과물 조회 때마다 소속을 다시 검사한다.
-- 앱 인스턴스는 데이터 폴더당 하나다. 재시작 시 예약·전송 중·실행 중·커밋 중·반영 중을 먼저 대조한다. 중단 요청은 실행 세대를 바꾸고 새 배정을 막는다. 외부 프로세스 생존 여부를 확인할 때까지 슬롯을 보류한다. 프로세스 번호나 경과 시간만으로 다른 프로그램을 종료하지 않는다.
-- 결과를 확인할 수 없으면 ‘결과 확인 필요’에 원인·확인한 범위·다음 안전한 행동을 표시한다. 재대조도 실패하면 명확한 중단 확인 후 불완전 종료를 선택하게 한다. 종료 확인 전에는 동일 작업을 다시 실행하지 않는다.
-- DB와 차이 파일은 독립 저장소다. 임시 결과를 먼저 완성하고 크기와 해시를 검증한 뒤 DB에 링크한다. 누락된 파일은 성공으로 표시하지 않는다. 미반영 커밋은 복원에 필요한 Git 객체까지 별도 보관한다. 작업본의 용량 상한과 남은 공간을 실행 전에 확인한다.
-- 정상 종료 때 새 변경이 있으면 일관된 DB 백업과 연결된 결과물·미반영 커밋·해시 목록을 함께 저장한다. 검증된 최신 3세대를 유지하는 안이다. 새 백업 실패 시 기존 정상본을 줄이지 않는다. 인증정보와 재생성 가능한 캐시는 제외한다. 복원은 빈 별도 폴더에서 먼저 대조하고, 복원된 대기 작업이나 미확인 명령을 자동 실행하지 않는다.
+- [세션과 요청 검사](../apps/native/src/http.rs)는 루프백 주소, 요청 출처와 클라이언트를 확인한다. 일반 모드와 데모를 구분하고 외부 AI에 대표 세션을 넘기지 않는다.
+- [시작과 종료](../apps/native/src/runtime.rs)에서 중단된 기술이사 요청을 정리한다. 실행 결과나 종료 여부가 불명확하면 같은 요청을 새로 보내기 전에 저장된 결과와 작업본부터 확인한다.
+- 버전 변경 전에는 앱을 종료한 뒤 업무 DB와 보존할 작업본을 함께 백업한다. 인증 정보가 들어 있는 폴더는 분리한다. [데이터 보관과 이관](../README.ko.md#기록-보관과-이전-버전-이관)

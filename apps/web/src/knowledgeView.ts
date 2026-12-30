@@ -1,4 +1,8 @@
-import type { KnowledgeInput, KnowledgeMemory } from '../../../packages/contracts/knowledge.ts';
+import type {
+  KnowledgeInput,
+  KnowledgeMemory,
+  MemorySuggestion,
+} from '../../../packages/contracts/knowledge.ts';
 
 type Submit = Extract<KnowledgeInput, { op: 'save' }>;
 export function memoryDraft(
@@ -29,7 +33,18 @@ export function memoryScope(item: Submit) {
       ? 'domain:' + item.domainId
       : 'project';
 }
-export function moveMemory(item: Submit, scope: string): Submit {
+export function scopeLocked(
+  item: Submit,
+  original: Pick<Submit, 'id' | 'sourcePostId' | 'domainId'> = item,
+) {
+  return !!(
+    item.proposalStamp ||
+    item.mergeId ||
+    (original.id && original.sourcePostId && original.domainId)
+  );
+}
+export function moveMemory(item: Submit, scope: string, original?: KnowledgeMemory): Submit {
+  if (scopeLocked(item, original)) return item;
   return {
     ...item,
     domainId: scope.startsWith('domain:') ? scope.slice(7) : undefined,
@@ -40,6 +55,8 @@ export function moveMemory(item: Submit, scope: string): Submit {
 }
 
 export function memoryAccess(m: KnowledgeMemory) {
+  if (m.conflictIds?.length) return '상충 · 공유 중지';
+  if (m.expired) return '만료 · 공유 중지';
   if (m.stale) return '재검토 필요';
   const audiences = [m.shareAI && 'AI 직원', m.shareAgent && '외부 AI'].filter(Boolean);
   return audiences.length ? audiences.join(' · ') : '이 PC만';
@@ -48,4 +65,38 @@ export function memoryAccess(m: KnowledgeMemory) {
 export function matchesText(query: string, ...fields: string[]) {
   const search = query.toLowerCase().trim();
   return !search || fields.some((item) => item.toLowerCase().includes(search));
+}
+
+export function proposalDraft(revision: number, proposal: MemorySuggestion): Submit {
+  return {
+    ...memoryDraft(revision, undefined, proposal.postId),
+    proposalStamp: proposal.stamp,
+    text: proposal.text,
+    domainId: proposal.domainId,
+  };
+}
+
+export function hideMemory(revision: number, memory: KnowledgeMemory): Submit {
+  return { ...memoryDraft(revision, memory), shareAI: false, shareAgent: false };
+}
+
+export function memorySharingLocked(
+  item: KnowledgeMemory | MemorySuggestion | undefined,
+  renew: boolean,
+) {
+  return !!item && (!!item.conflictIds?.length || ('expired' in item && !!item.expired && !renew));
+}
+
+export function canMergeMemory(a: KnowledgeMemory, b: KnowledgeMemory) {
+  return (
+    a.id !== b.id &&
+    !a.stale &&
+    !b.stale &&
+    !a.conflictIds?.length &&
+    !b.conflictIds?.length &&
+    !!a.similarIds?.includes(b.id) &&
+    a.domainId === b.domainId &&
+    a.postId === b.postId &&
+    a.sourcePostId === b.sourcePostId
+  );
 }

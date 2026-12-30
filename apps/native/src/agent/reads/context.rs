@@ -78,6 +78,107 @@ pub(super) fn search(
     }))
 }
 
+// Match Date.toISOString() exactly. SQLite's permissive date conversions can
+// accept offsets, invalid days and rounded fractions. Invalid values must not
+// be discoverable, even indirectly through a search count or cursor.
+fn note_millis(stamp: &str) -> Option<i128> {
+    let canonical = b"0000-00-00T00:00:00.000Z";
+    if stamp.len() != canonical.len()
+        || !stamp.bytes().zip(canonical).all(|(byte, &part)| {
+            if part == b'0' {
+                byte.is_ascii_digit()
+            } else {
+                byte == part
+            }
+        })
+    {
+        return None;
+    }
+    let date = time::Date::from_calendar_date(
+        stamp[..4].parse().ok()?,
+        time::Month::try_from(stamp[5..7].parse::<u8>().ok()?).ok()?,
+        stamp[8..10].parse().ok()?,
+    )
+    .ok()?;
+    let instant = date
+        .with_hms_milli(
+            stamp[11..13].parse().ok()?,
+            stamp[14..16].parse().ok()?,
+            stamp[17..19].parse().ok()?,
+            stamp[20..23].parse().ok()?,
+        )
+        .ok()?
+        .assume_utc();
+    Some(instant.unix_timestamp_nanos() / 1_000_000)
+}
+
+fn recent_note(stamp: &str, now_ms: i128) -> bool {
+    note_millis(stamp).is_some_and(|updated| (0..=90 * 86_400_000).contains(&(now_ms - updated)))
+}
+
+#[test]
+fn note_window_is_inclusive_to_the_millisecond_and_rejects_ambiguous_dates() {
+    const VALID: &str = "2024-02-29T23:59:59.999Z";
+    let now = note_millis(VALID).unwrap();
+    assert!(recent_note(VALID, now));
+    assert!(!recent_note(VALID, now - 1));
+    assert!(recent_note(VALID, now + 90 * 86_400_000));
+    assert!(!recent_note(VALID, now + 90 * 86_400_000 + 1));
+    for bad in [
+        "2025-02-29T23:59:59.999Z",
+        "2024-02-29T24:00:00.000Z",
+        "2024-02-29T23:59:60.000Z",
+        "2024-02-29T23:59:59Z",
+        "2024-02-29T23:59:59.999+00:00",
+        "2024-02-29 23:59:59.999Z",
+        "2024-02-29T23:59:59.999z",
+        "2024-02-29T23:59:59.+99Z",
+        "2024-02-29T23:59:59.한Z",
+    ] {
+        assert!(note_millis(bad).is_none());
+    }
+}
+
+// Match server memoryPolicy.ts's narrow opposing-directive vocabulary. Build
+// the index from eligible *public* notes only, before query and pagination.
+// A private note must never make an otherwise visible item disappear.
+type Directive = (usize, String);
+fn directives(raw: &str, seen: &mut BTreeMap<Directive, u8>) -> Vec<Directive> {
+    let plain: String = raw
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect();
+    let mut keys = vec![];
+    for (pair, (a, b)) in [
+        ("제외", "포함"),
+        ("허용", "금지"),
+        ("비활성화", "활성화"),
+        ("필수", "선택"),
+        ("include", "exclude"),
+        ("allow", "deny"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (hit, side) = if plain.contains(a) {
+            (a, 1)
+        } else if plain.contains(b) {
+            (b, 2)
+        } else {
+            continue;
+        };
+        let subject = plain.replacen(hit, "_", 1);
+        if subject.contains(a) || subject.contains(b) || subject.encode_utf16().count() <= 4 {
+            continue;
+        }
+        let key = (pair, subject);
+        *seen.entry(key.clone()).or_default() |= side;
+        keys.push(key);
+    }
+    keys
+}
+
 pub(super) fn workspace(
     db: &Connection,
     project: &str,
@@ -97,8 +198,41 @@ pub(super) fn workspace(
     )?;
     let mut rows = stmt.query([project])?;
     let mut items = Vec::new();
+    let now_ms = time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000;
+    let mut eligible = vec![];
+    let mut seen = BTreeMap::new();
     while let Some(row) = rows.next()? {
-        let raw: String = row.get(1)?;
+        let Ok(stamp) = row.get_ref(2)?.as_str() else {
+            continue;
+        };
+        if !recent_note(stamp, now_ms) {
+            continue;
+        }
+        let (Ok(id), Ok(raw)) = (row.get_ref(0)?.as_str(), row.get_ref(1)?.as_str()) else {
+            continue;
+        };
+        if id.is_empty()
+            || id.len() > 128
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            || raw.trim().is_empty()
+            || raw.encode_utf16().count() > 420
+            || text(raw, 420) != raw
+        {
+            continue;
+        }
+        eligible.push((
+            id.to_owned(),
+            raw.to_owned(),
+            stamp.to_owned(),
+            directives(raw, &mut seen),
+        ));
+    }
+    for (id, raw, stamp, keys) in eligible {
+        if keys.iter().any(|key| seen.get(key) == Some(&3)) {
+            continue;
+        }
         let note = text(&raw, if page.full { 420 } else { 120 });
         if term
             .as_ref()
@@ -106,10 +240,8 @@ pub(super) fn workspace(
         {
             continue;
         }
-        items.push(
-            json!({"id":row.get::<_,String>(0)?,"source":"owner","text":note,
-            "updatedAt":row.get::<_,String>(2)?,"redactedOrShortened":note!=raw}),
-        );
+        items.push(json!({"id":id,"source":"owner","text":note,
+            "updatedAt":stamp,"redactedOrShortened":note!=raw}));
     }
     let mut result = page.page(items);
     result["projectId"] = project.into();

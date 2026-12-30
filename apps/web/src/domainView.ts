@@ -117,3 +117,22 @@ export function treeMove(project: Project, source: Moving, target: Destination) 
     ...(beforeId ? { beforeId } : {}),
   };
 }
+
+export const movedDraftNotice =
+  '이 채널의 미전송 지시·댓글·답글 초안은 삭제됩니다. 필요한 글은 먼저 복사하세요.';
+
+// Dragging across domains bypasses the channel editor. Reordering in place
+// preserves all drafts and does not need a destructive confirmation.
+export function moveDraftNotice(project: Project, action: ReturnType<typeof treeMove>) {
+  if (action?.op !== 'move') return;
+  const board = project.boards.find((b) => b.id === action.boardId);
+  if (!board || board.domainId === action.targetId) return;
+  const target = byDomain(project, action.targetId);
+  return [
+    '‘' + board.name + '’ 채널을 ‘' + target?.name + '’ 도메인으로 옮길까요?',
+    movedDraftNotice,
+    target?.share ? '이동 후 새 도메인의 AI 맥락 공유 설정이 적용됩니다.' : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}

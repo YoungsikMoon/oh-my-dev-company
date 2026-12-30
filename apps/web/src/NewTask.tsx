@@ -5,7 +5,7 @@ import { workflows, type PolicyInput, type Project } from '../../../packages/con
 import { defaultMode, type Execution } from './execution';
 import { useAiChoice } from './AiChoice';
 import { useTaskFrames } from './TaskFrames';
-import { WorkflowSelect, ModeSelect } from './Conversation';
+import { WorkflowSelect, ModeSelect } from './WorkOptions';
 import { startForm, taskTargets, type TaskForm } from './newTaskForm';
 import { channelLabel, boardPath } from './domainView';
 import { TaskDiscussion } from './TaskDiscussion';
@@ -13,6 +13,8 @@ import { promptText, resumeDiscussion, type TaskEditor } from './taskPlanning';
 import type { GoalInput } from '../../../packages/contracts/goal.ts';
 import { draftGoal } from './goalView';
 import { GoalFields, GoalConsent, useGoalConsent } from './GoalFields';
+import { useOwnerDraft, DraftNotice } from './DraftRecovery';
+import { taskScope } from './ownerDraft';
 import './newTask.css';
 
 type Props = {
@@ -30,6 +32,7 @@ type Props = {
       connect: () => void;
       submit: (
         body: Omit<TaskForm, 'omitted'> & Pick<PolicyInput, 'live'> & { goal?: GoalInput },
+        key?: string,
       ) => void;
     }
 );
@@ -37,8 +40,23 @@ type Props = {
 export function NewTask(props: Props) {
   const { form, busy, close } = props;
   const reviewing = !form.discussion || !!form.discussion.view;
+  const d = form.discussion;
+  const project = props.projects.find((p) => p.id === form.projectId);
+  const recovery = useOwnerDraft(
+    form.projectId,
+    !props.practice && project && !project.archived && d?.recovery && d.view !== 'draft'
+      ? taskScope(project.boards, d.domainId, d.recovery.boardId)
+      : undefined,
+    reviewing ? form.instruction : (d?.input ?? ''),
+    (text) =>
+      props.edit(
+        reviewing
+          ? { ...form, instruction: text }
+          : { ...form, discussion: { ...d!, input: text } },
+      ),
+  );
   const [uploading, setUploading] = useState(false);
-  const locked = busy || uploading;
+  const locked = busy || uploading || recovery.preparing;
   return (
     <Dialog
       open
@@ -59,9 +77,9 @@ export function NewTask(props: Props) {
       </DialogTitle>
       <DialogContent key={reviewing ? 'review' : 'chat'}>
         {reviewing ? (
-          <TaskReview {...props} uploading={setUploading} />
+          <TaskReview {...props} recovery={recovery} uploading={setUploading} />
         ) : (
-          <TaskDiscussion {...props} />
+          <TaskDiscussion {...props} recovery={recovery} />
         )}
       </DialogContent>
     </Dialog>
@@ -78,7 +96,8 @@ function TaskReview({
   blocked,
   busy,
   uploading,
-}: Props & { uploading: (state: boolean) => void }) {
+  recovery,
+}: Props & { uploading: (state: boolean) => void; recovery: ReturnType<typeof useOwnerDraft> }) {
   const targets = taskTargets(projects);
   const { project, boards = [] } = targets.find((t) => t.project.id === form.projectId) ?? {};
   const board = boards.find((b) => b.id === form.boardId);
@@ -116,13 +135,14 @@ function TaskReview({
   );
   const valid =
     !!board &&
+    !recovery.locked &&
     !blocked &&
     !choice.invalid &&
     (!track || !!goal?.input) &&
     !frames.invalid &&
     !!form.title.trim() &&
     !!form.instruction.trim();
-  const locked = busy || frames.uploading;
+  const locked = busy || frames.uploading || recovery.preparing;
   function target(projectId: string, boardId?: string) {
     const next = startForm(projects, projectId, boardId);
     edit({
@@ -132,7 +152,14 @@ function TaskReview({
       workflow: next.workflow,
       mode: next.mode,
       ...(discussion &&
-        !fromAI && { discussion: { ...discussion, boardId: next.boardId, domainId: undefined } }),
+        !fromAI && {
+          discussion: {
+            ...discussion,
+            boardId: next.boardId,
+            domainId: undefined,
+            ...(discussion.recovery && { recovery: { boardId: next.boardId } }),
+          },
+        }),
     });
   }
   async function confirm() {
@@ -140,7 +167,11 @@ function TaskReview({
     if (practice) return close();
     uploading(true);
     try {
-      await frames.send(choice.live, (live) => submit(live ? { ...request, live } : request));
+      const key = crypto.randomUUID();
+      if (await recovery.prepare(key))
+        await frames.send(choice.live, (live) =>
+          submit(live ? { ...request, live } : request, key),
+        );
     } finally {
       uploading(false);
     }
@@ -191,12 +222,15 @@ function TaskReview({
           required
           maxLength={3000}
           placeholder="목표와 원하는 결과를 적어 주세요."
+          onBlur={recovery.flush}
           onChange={(e) => {
             setCopied('');
+            recovery.edit(e.target.value);
             edit({ ...form, instruction: e.target.value });
           }}
         />
       </label>
+      <DraftNotice draft={recovery} disabled={locked} />
       {!practice && (
         <label className="goal-toggle">
           <input
@@ -348,6 +382,11 @@ function TaskReview({
             </span>
             {!choice.invalid && <span>{transfer ? '접기' : '자세히'}</span>}
           </button>
+          {!transfer && !choice.invalid && choice.dailyWarning && (
+            <div role="alert" className="ai-warn">
+              {choice.dailyWarning}
+            </div>
+          )}
           <div hidden={!transfer && !choice.invalid}>{choice.control}</div>
         </div>
       )}

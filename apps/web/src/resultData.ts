@@ -85,6 +85,7 @@ export function canApprove(scope: WorkScope, review: Delivery | undefined) {
     !deliveryReason(scope) &&
     matchesDelivery(scope, review) &&
     review.applied === false &&
+    /^[a-f0-9]{64}$/.test(review.approvalScope) &&
     !!review.diff.trim() &&
     !!review.branch &&
     [review.base, review.commit, review.tree].every((hash) => /^[a-f0-9]{40}$/.test(hash))

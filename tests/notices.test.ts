@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { groupNotices } from '../scripts/notices/web.ts';
 import { dependencyDigest } from '../scripts/notices/lock.ts';
 
 type Entry = {
@@ -26,6 +27,19 @@ const entry = (name: string) => {
   assert.ok(item, name);
   return item;
 };
+
+test('분리된 웹 고지문은 전체 원문과 참조 순서를 보존하고 긴 원문을 단독으로 제공한다', () => {
+  const { groups, locations } = groupNotices(data.texts);
+  assert.ok(groups.length > 1);
+  assert.deepEqual(
+    locations.map(([batch, slot]) => groups[batch][slot]),
+    data.texts,
+  );
+  assert.deepEqual(groups.flat(), data.texts);
+  for (const group of groups) {
+    if (Buffer.byteLength(JSON.stringify(group)) > 128 * 1024 + 2) assert.equal(group.length, 1);
+  }
+});
 
 test('오픈소스 고지는 잠금 파일과 일치하고 Windows x64의 npm 의존성을 모두 포함한다', () => {
   assert.equal(

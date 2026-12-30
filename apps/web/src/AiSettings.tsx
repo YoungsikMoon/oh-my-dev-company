@@ -37,6 +37,7 @@ import {
 } from './aiWorkspace';
 import type { GlobalPage } from './GlobalSettings';
 import './aiSettings.css';
+import { DailyTeamLimit, dailyProblem } from './DailyTeamLimit';
 import './aiWorkspace.css';
 
 const GlobalSettings = lazy(() => import('./GlobalSettings'));
@@ -48,6 +49,8 @@ const scopes = { project: '이 프로젝트', member: '직원별' };
 type Scope = keyof typeof scopes;
 
 function sourceProblem(policy: AiSettingsData['project']) {
+  const limitError = dailyProblem(policy.dailyTeamCalls);
+  if (limitError) return limitError;
   const files = sourcesOf(policy.sources);
   const folders = sourcesOf(policy.discoveryFolders ?? []);
   if (folders.length > 8) return '자동 탐색할 폴더는 8개까지 지정할 수 있습니다.';
@@ -70,7 +73,7 @@ function sourceProblem(policy: AiSettingsData['project']) {
 }
 
 function SharedSources({
-  data: { project, inventory, connection },
+  data: { project, inventory, connection, teamUsage },
   projectInfo,
   demo,
   change,
@@ -159,6 +162,37 @@ function SharedSources({
           타입 검사는 tsconfig.app.json을 우선 사용하고 없으면 tsconfig.json을 사용합니다. 검사에
           실패하거나 실행하지 못하면 커밋하지 않습니다.
         </p>
+        <label className="ai-check">
+          <input
+            type="checkbox"
+            checked={project.languageChecks === true}
+            disabled={!hasFolder}
+            aria-describedby="ai-language-checks"
+            onChange={(e) => change({ languageChecks: e.target.checked })}
+          />
+          개발 시 Python·Rust 언어별 테스트 허용 (Windows)
+        </label>
+        <p id="ai-language-checks" className="mg-text">
+          신뢰하는 프로젝트의 테스트와 빌드 코드를 격리 사본에서 실행합니다. 변경한 패키지에 맞춰
+          pytest 또는 Cargo test를 사용합니다. 도구가 없거나 검증할 수 없으면 커밋을 멈춥니다.
+        </p>
+        <label className="ai-check">
+          <input
+            type="checkbox"
+            checked={project.browserChecks === true}
+            disabled={!hasFolder}
+            aria-describedby="browser-qa-info"
+            onChange={(e) => change({ browserChecks: e.target.checked })}
+          />
+          격리된 브라우저에서 화면 검사 (Windows)
+        </label>
+        {project.browserChecks && (
+          <p className="mg-text" id="browser-qa-info">
+            신뢰하는 테스트 화면만 허용하세요. 루트 HTML과 필요한 JS·CSS를 아래에서 지정합니다. 임시
+            프로필과 가상 API로 모바일·데스크톱 화면을 검사합니다. 저장소 루트의 omdc.qa.json에 조작
+            순서를 정할 수 있습니다. 내용을 가린 화면 기록은 이 PC의 업무에 남습니다.
+          </p>
+        )}
         <label>
           업무 한 건당 Codex 호출 한도
           <select
@@ -178,6 +212,11 @@ function SharedSources({
             일은 순서대로 진행합니다.
           </small>
         </label>
+        <DailyTeamLimit
+          value={project.dailyTeamCalls}
+          usage={teamUsage}
+          change={(dailyTeamCalls) => change({ dailyTeamCalls })}
+        />
       </fieldset>
       <fieldset disabled={!hasFolder}>
         <label>
@@ -202,10 +241,25 @@ function SharedSources({
             <input
               type="checkbox"
               checked={!!project.createFiles}
-              onChange={(e) => change({ createFiles: e.target.checked })}
+              onChange={(e) =>
+                change({
+                  createFiles: e.target.checked,
+                  ...(!e.target.checked && { fileOperations: false }),
+                })
+              }
             />
             개발 시 탐색 범위 안에서 선택한 파일과 같은 폴더에 JS·TS 소스와 테스트 추가 허용 (최대
             4개)
+          </label>
+        )}
+        {!!sourcesOf(project.discoveryFolders ?? []).length && project.createFiles && (
+          <label className="ai-check">
+            <input
+              type="checkbox"
+              checked={project.fileOperations === true}
+              onChange={(e) => change({ fileOperations: e.target.checked })}
+            />
+            탐색 폴더 내 파일 이동·삭제 및 하위 폴더와 스키마·마이그레이션 파일 추가 허용
           </label>
         )}
         <SourceFiles
@@ -380,6 +434,10 @@ export default function AiSettings({
           turnBudget: local.turnBudget ?? defaultTurnBudget,
           sources: sourcesOf(local.sources),
           discoveryFolders: sourcesOf(local.discoveryFolders ?? []),
+          fileOperations:
+            !!local.fileOperations &&
+            !!local.createFiles &&
+            !!sourcesOf(local.discoveryFolders ?? []).length,
           createFiles: !!local.createFiles && !!sourcesOf(local.discoveryFolders ?? []).length,
         },
         members,

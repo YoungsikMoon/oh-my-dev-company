@@ -50,7 +50,7 @@ fn context_reads_only_explicitly_shared_owner_memory() -> Result<()> {
     let db = fixture()?;
     db.execute_batch(r#"
        INSERT INTO project_memory(id,projectId,text,source,shareAI,shareAgent,updatedAt,evidence) VALUES
-         ('shared','p-demo','지표 수집 기준','owner',0,1,'4','private evidence'),
+         ('shared','p-demo','지표 수집 기준','owner',0,1,strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 minute'),'private evidence'),
          ('a','p-demo','private model only','verified',1,0,'3',NULL),
          ('b','p-demo','private inference','inferred',0,0,'2',NULL),
          ('c','p-demo','private local','owner',0,0,'1',NULL);
@@ -71,6 +71,125 @@ fn context_reads_only_explicitly_shared_owner_memory() -> Result<()> {
         read(&db, "project.knowledge", &args, &grants())?["total"],
         0
     );
+    Ok(())
+}
+
+#[test]
+fn context_reads_only_fresh_notes_before_search_and_pagination() -> Result<()> {
+    let db = fixture()?;
+    db.execute_batch(r#"
+       INSERT INTO project_memory(id,projectId,text,source,shareAI,shareAgent,updatedAt) VALUES
+         ('recent','p-demo','newest','owner',0,1,strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 minute')),
+         ('valid','p-demo','older','owner',1,1,strftime('%Y-%m-%dT%H:%M:%fZ','now','-89 days')),
+         ('old','p-demo','hidden old','owner',1,1,strftime('%Y-%m-%dT%H:%M:%fZ','now','-91 days')),
+         ('future','p-demo','hidden future','owner',0,1,strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day')),
+         ('offset','p-demo','hidden offset','owner',0,1,strftime('%Y-%m-%dT%H:%M:%f+00:00','now','-1 day')),
+         ('invalid','p-demo','hidden malformed','owner',0,1,'not a date');
+    "#)?;
+    let lookup = |args: Value| read(&db, "project.knowledge", &args, &grants());
+    let first = lookup(json!({"project":"p-demo","limit":1,"full":true}))?;
+    assert_eq!(first["total"], 2);
+    assert_eq!(first["items"][0]["id"], "recent");
+    assert_eq!(first["nextCursor"], 1);
+    let next = lookup(json!({"project":"p-demo","limit":1,"cursor":1}))?;
+    assert_eq!(next["items"][0]["id"], "valid");
+    assert!(next["nextCursor"].is_null());
+    assert_eq!(
+        lookup(json!({"project":"p-demo","query":"hidden"}))?["total"],
+        0
+    );
+    db.execute(
+        "UPDATE project_memory SET shareAgent=0 WHERE id='recent'",
+        [],
+    )?;
+    db.execute("DELETE FROM project_memory WHERE id='valid'", [])?;
+    assert_eq!(lookup(json!({"project":"p-demo","full":true}))?["total"], 0);
+    db.execute("UPDATE project_memory SET updatedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 second') WHERE id='old'",[])?;
+    assert_eq!(
+        lookup(json!({"project":"p-demo","query":"hidden"}))?["total"],
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn context_reads_hide_legacy_conflicts_without_revealing_private_notes() -> Result<()> {
+    let db = fixture()?;
+    let add = |id: &str, note: &str, shared: bool, when: &str| -> Result<()> {
+        db.execute(
+            "INSERT INTO project_memory(id,projectId,text,source,shareAI,shareAgent,updatedAt)
+             VALUES(?1,'p-demo',?2,'owner',0,?3,strftime('%Y-%m-%dT%H:%M:%fZ','now',?4))",
+            params![id, note, shared, when],
+        )?;
+        Ok(())
+    };
+    for (i, (a, b)) in [
+        ("제외", "포함"),
+        ("허용", "금지"),
+        ("활성화", "비활성화"),
+        ("필수", "선택"),
+        ("Include", "Exclude"),
+        ("ALLOW", "deny"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(
+            &format!("a{i}"),
+            &format!("배포 작업 {i} {a}."),
+            true,
+            "-1 minute",
+        )?;
+        add(
+            &format!("b{i}"),
+            &format!("배포-작업{i} {b}"),
+            true,
+            "-2 minutes",
+        )?;
+    }
+    add("public", "외부 검사 허용", true, "-1 minute")?;
+    add("private", "외부 검사 금지", false, "-1 minute")?;
+    add("old", "외부 검사 금지", true, "-120 days")?;
+    add("secret", "secret = synthetic-value", true, "-1 minute")?;
+    add("large", &"🧪".repeat(211), true, "-1 minute")?;
+    add(
+        "arbitrary",
+        "quoted\"},\"shareAgent\":true,\"x\":\"",
+        true,
+        "-1 minute",
+    )?;
+    let lookup = |query: &str| {
+        read(
+            &db,
+            "project.knowledge",
+            &json!({"project":"p-demo","query":query,"full":true}),
+            &grants(),
+        )
+    };
+    for term in [
+        "배포",
+        "허용.\n",
+        "ALLOW",
+        "비활성화",
+        "synthetic-value",
+        "' OR 1=1 --",
+    ] {
+        assert_eq!(lookup(term)?["total"], 0);
+    }
+    let public = lookup("외부")?;
+    assert_eq!(public["total"], 1);
+    assert_eq!(public["items"][0]["id"], "public");
+    let arbitrary = lookup("quoted")?;
+    assert!(arbitrary["items"][0].get("shareAgent").is_none());
+    let all = read(
+        &db,
+        "project.knowledge",
+        &json!({"project":"p-demo"}),
+        &grants(),
+    )?;
+    assert_eq!(all["total"], 2);
+    db.execute("UPDATE project_memory SET shareAgent=0 WHERE id='b0'", [])?;
+    assert_eq!(lookup("배포")?["items"][0]["id"], "a0");
     Ok(())
 }
 
@@ -526,6 +645,27 @@ fn pages_and_events_are_bounded_and_resume_after_last_returned_item() -> Result<
     )?;
     assert_eq!(report["nextCursor"], 1);
     assert_eq!(report["items"][0]["version"], 2);
+    Ok(())
+}
+
+#[test]
+fn file_projection_links_only_reviewed_safe_moves() -> Result<()> {
+    let db = fixture()?;
+    db.execute_batch(r#"
+        UPDATE runs SET mode='development', plan='{"delivery":{
+          "added":["src/new.rs"],"removed":["old.rs","legacy.py","test.py"],
+          "moved":[{"from":"old.rs","to":"src/new.rs"},{"from":"legacy.py","to":"unrelated.py"},{"from":"test.py","to":".hidden"}]}}';
+        UPDATE events SET payload=json_set(payload,'$.changedFiles',json('["old.rs","src/new.rs","legacy.py","test.py",".hidden"]')) WHERE kind='round.closed';
+    "#)?;
+    let result = read(&db, "task.files", &json!({"task":1}), &grants())?;
+    let files = &result["files"]["items"];
+    assert_eq!(files[0]["deleted"], true);
+    assert_eq!(files[0]["movedTo"], "src/new.rs");
+    assert_eq!(files[1]["created"], true);
+    assert_eq!(files[1]["movedFrom"], "old.rs");
+    assert_eq!(result["omitted"], 1);
+    assert!(!result.to_string().contains("unrelated.py"));
+    assert!(!result.to_string().contains(".hidden"));
     Ok(())
 }
 

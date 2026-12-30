@@ -67,6 +67,7 @@ struct Target {
     ai_version: i64,
     auto: bool,
     turns: u64,
+    daily_warning: Option<(bool, &'static str)>,
     draft: Value,
 }
 fn key(id: &str) -> String {
@@ -189,25 +190,33 @@ fn reserve(
         {
             let replay = match (status, result) {
                 _ if fp != prior => Err(Error::new(409, "이미 다른 요청에 사용한 요청 ID입니다.")),
-                (Some(s), _) if s != 200 => Err(Error::new(
+                // A worker can commit its command just before its pipe closes or
+                // the native deadline expires. Only a matching command receipt
+                // can resolve that uncertainty. Never re-run the operation.
+                (Some(s), _) if s != 200 && s < 500 => Err(Error::new(
                     s,
                     "이미 처리한 요청입니다. 업무 상태와 오류를 확인하세요.",
                 )),
-                (_, Some(body)) => Ok(Reservation::Replay(serde_json::from_str(&body)?)),
+                (Some(200), Some(body)) => Ok(Reservation::Replay(serde_json::from_str(&body)?)),
                 _ => tx
                     .query_row(
-                        "SELECT postId,runId,commentId FROM commands WHERE key=?",
-                        [&id],
+                        "SELECT c.postId,c.runId,c.commentId FROM commands c
+                         JOIN posts p ON p.id=c.postId
+                         WHERE c.key=?1 AND p.projectId=?2 AND (?3 IS NULL OR c.postId=?3)",
+                        params![id,project,task],
                         |r| Ok(json!({"postId":r.get::<_,String>(0)?,
                             "runId":r.get::<_,Option<String>>(1)?,
                             "commentId":r.get::<_,Option<String>>(2)?,"recovered":true})),
                     )
                     .optional()?
                     .map(Reservation::Replay)
-                    .ok_or_else(|| Error::new(
-                        409,
-                        "처리 중이거나 결과를 확인할 수 없습니다. 실행을 반복하지 말고 기존 업무를 확인하세요.",
-                    )),
+                    .ok_or_else(|| match status {
+                        Some(s) if s >= 500 => Error::new(s, crate::UNKNOWN),
+                        _ => Error::new(
+                            409,
+                            "처리 중이거나 결과를 확인할 수 없습니다. 실행을 반복하지 말고 기존 업무를 확인하세요.",
+                        ),
+                    }),
             };
             // Only cache expiry has written to this transaction. Keep it even on conflict.
             tx.commit()?;
@@ -225,16 +234,47 @@ fn reserve(
         [],
         |r| r.get(0),
     )?;
-    let (auto, turns) = tx
+    let (auto, turns, daily_cap): (bool, u64, u64) = tx
         .query_row(
             "SELECT coalesce(json_array_length(data,'$.project.discoveryFolders'),0)>0,
-                coalesce(json_extract(data,'$.project.turnBudget'),12)
+                coalesce(json_extract(data,'$.project.turnBudget'),12),
+                coalesce(json_extract(data,'$.project.dailyTeamCalls'),0)
            FROM ai_profiles WHERE projectId=?",
             [&project],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?
-        .unwrap_or((false, 12));
+        .unwrap_or((false, 12, 0));
+    // Never return a project's token counts or other jobs to an external client.
+    // The worker rechecks the actual allowance atomically when work starts.
+    let daily_warning = if level == "work"
+        && daily_cap > 0
+        && matches!(op, "task.preview" | "task.submit")
+    {
+        let usage = crate::queries::team_usage(&tx, &project)?;
+        let calls = usage["calls"].as_u64().ok_or_else(invalid)?;
+        let held = usage["held"].as_u64().ok_or_else(invalid)?;
+        if daily_cap.saturating_sub(calls).saturating_sub(held) < 3 {
+            Some((
+                true,
+                "일일 팀 호출 한도에서 독립 QA까지 필요한 3회가 부족합니다. 앱에서 남은 한도와 진행 중인 업무를 확인하세요.",
+            ))
+        } else if daily_cap.saturating_sub(calls).saturating_sub(held) < turns {
+            Some((
+                false,
+                "일일 팀 호출 잔량으로 이번 업무의 호출 한도가 줄어들 수 있습니다. 앱에서 남은 한도를 확인하세요.",
+            ))
+        } else if calls.saturating_mul(5) >= daily_cap.saturating_mul(4) {
+            Some((
+                false,
+                "일일 팀 호출 한도의 80% 이상을 사용했습니다. 한국 시간 0시에 초기화합니다.",
+            ))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let brief = if task.is_some() {
         let brief = reads::read(&tx, "task.brief", args, &a.grants)?;
         if !preview && args["revision"].as_i64() != brief["revision"].as_i64() {
@@ -325,6 +365,7 @@ fn reserve(
         ai_version,
         auto,
         turns,
+        daily_warning,
         draft,
     })))
 }
@@ -418,6 +459,15 @@ async fn run(
             meta["title"] = body["title"].clone();
             meta["instruction"] = body["instruction"].clone();
             meta["callLimit"] = body["live"]["turns"].clone();
+            if !o.demo
+                && let Some((blocked, warning)) = t.daily_warning
+            {
+                if blocked && !preview {
+                    return Err(Error::new(409, warning));
+                }
+                meta["dailyWarning"] = warning.into();
+                meta["dailyBlocked"] = blocked.into();
+            }
             if t.auto && !o.demo && auth.grants[&t.project] == "work" {
                 let title = body["title"]
                     .as_str()

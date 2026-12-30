@@ -126,7 +126,30 @@ pub(super) fn delivery(
                 let values: Value = serde_json::from_str(&raw)?;
                 for value in array(&values) {
                     if let Some(path) = value.as_str().filter(|s| safe::file(s)) {
-                        items.push(json!({"file":path,"created":array(&snapshot["added"]).contains(value)}));
+                        let created = array(&snapshot["added"]).contains(value);
+                        let deleted = array(&snapshot["removed"]).contains(value);
+                        let mut entry = json!({"file":path,"created":created,"deleted":deleted});
+                        for mv in array(&snapshot["moved"]) {
+                            let (from, to) = (&mv["from"], &mv["to"]);
+                            if !array(&snapshot["added"]).contains(to)
+                                || !array(&snapshot["removed"]).contains(from)
+                            {
+                                continue;
+                            }
+                            if from == value
+                                && to.as_str().is_some_and(safe::file)
+                                && array(&values).contains(to)
+                            {
+                                entry["movedTo"] = to.clone();
+                            }
+                            if to == value
+                                && from.as_str().is_some_and(safe::file)
+                                && array(&values).contains(from)
+                            {
+                                entry["movedFrom"] = from.clone();
+                            }
+                        }
+                        items.push(entry);
                     } else {
                         omitted += 1;
                     }

@@ -112,6 +112,58 @@ function fixture(t: TestContext) {
   };
 }
 
+test('개발 환경은 허용된 패키지의 고정된 도구 이름만 보관하고 설정이 바뀌면 숨긴다', (t) => {
+  const f = fixture(t);
+  mkdirSync(join(f.root, 'src/api'));
+  mkdirSync(join(f.root, 'src/core'));
+  f.write(
+    'src/package.json',
+    JSON.stringify({
+      dependencies: { react: '1', 'unknown-private': '2' },
+      scripts: { build: 'arbitrary-private-command', test: 'private-test' },
+    }),
+  );
+  f.write('src/package-lock.json', '{}');
+  f.write('src/tsconfig.json', '{}');
+  f.write(
+    'src/api/pyproject.toml',
+    '[tool.pytest.ini_options]\n[project]\ndependencies=["fastapi"]',
+  );
+  f.write('src/core/Cargo.toml', '[package]\nname="hidden-project"\n[dependencies]\naxum="0.7"');
+  f.write('Cargo.toml', '[workspace]');
+  f.commit();
+  f.write('src/api/Cargo.toml', '[workspace]');
+  const v = f.call({ op: 'refresh', revision: 0 });
+  assert.deepEqual(
+    v.structure?.packages.map((p) => p.path),
+    ['src', 'src/api', 'src/core'],
+  );
+  for (const [idx, names] of [
+    ['React', 'npm', 'TypeScript', 'build', 'test'],
+    ['Python', 'pytest', 'FastAPI'],
+    ['Rust', 'Axum'],
+  ].entries())
+    for (const name of names) assert(v.structure?.packages[idx].tools.includes(name), name);
+  assert(!JSON.stringify(v).includes('workspace'));
+  const snapshot = String(
+    f.db.prepare('SELECT snapshot FROM project_knowledge WHERE projectId=?').get(f.projectId)
+      ?.snapshot,
+  );
+  assert.doesNotMatch(snapshot, /private|hidden-project|arbitrary/);
+  f.write('src/package.json', '{}');
+  const stale = f.read();
+  assert(stale.stale && !stale.structure);
+  const newer = f.call({ op: 'refresh', revision: v.revision });
+  assert(!newer.structure?.packages[0].tools.includes('React'));
+  f.configure({ ...f.policy, discoveryFolders: ['src/core'] });
+  assert(!f.read().structure);
+  const small = f.call({ op: 'refresh', revision: newer.revision });
+  assert.deepEqual(
+    small.structure?.packages.map((p) => p.path),
+    ['src/core'],
+  );
+});
+
 test('프로젝트 색인 · 허용된 Git 파일의 심볼·호출·테스트만 보존, 같은 시각의 파일 수정과 이름 변경 감지', (t) => {
   const f = fixture(t);
   const initial = f.call({ op: 'refresh', revision: 0 });
@@ -269,6 +321,61 @@ test('저장 이관 · 보고 보완 후 오래된 근거 제외, 업무 삭제 
   assert(f.read().memories[0].shareAgent);
   assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(), []);
 });
+test('만료된 기억을 양쪽 공유에서 제외하고 재확인·삭제 이력에는 본문을 남기지 않는다', (t) => {
+  const f = fixture(t),
+    post = f.task().postId;
+  const { id } = f.call({ ...base, shareAI: true, shareAgent: true }).memories[0];
+  const notes = () => advisoryMemory(f.db, f.projectId, post, '주문 정산', ['src/rules.ts']);
+  assert.equal(notes().length, 1);
+  const expired = new Date(Date.now() - 91 * 86400000).toISOString();
+  f.db.prepare('UPDATE project_memory SET updatedAt=? WHERE id=?').run(expired, id);
+  assert.equal(notes().length, 0);
+  assert(f.read().memories[0].expired);
+  assert.throws(() => f.call({ ...base, id, revision: 1, shareAI: true }), /재확인/);
+  const hidden = f.call({ ...base, id, revision: 1 });
+  assert(hidden.memories[0].expired);
+  const next = f.call({ ...base, id, revision: 2, shareAI: true, renew: true });
+  assert(!next.memories[0].stale);
+  assert.equal(notes().length, 1);
+  const end = f.call({ op: 'delete', revision: 3, id });
+  assert.deepEqual(
+    end.changes?.map((c) => c.action),
+    ['deleted', 'renewed', 'hidden', 'added'],
+  );
+  assert(!JSON.stringify(end.changes).includes('주문'));
+});
+
+test('상충하는 지식의 공유를 중지하고 동일 범위의 중복만 명시적으로 병합한다', (t) => {
+  const f = fixture(t),
+    post = f.task().postId;
+  const notes = () => advisoryMemory(f.db, f.projectId, post, '주문 정산', ['src/rules.ts']);
+  const a = f.call({ ...base, shareAgent: true, shareAI: true }).memories[0];
+  const x = f.call({ ...base, revision: 1, text: '주문 정산의 합계는 취소 건을 포함한다.' });
+  assert(x.memories.every((n) => n.conflictIds?.length === 1 && !n.shareAI && !n.shareAgent));
+  assert.deepEqual(notes(), []);
+  const b = x.memories.find((n) => n.id !== a.id)!;
+  assert.throws(() => f.call({ ...base, id: a.id, revision: 2, shareAI: true }), /상충/);
+  assert.throws(() => f.call({ ...base, id: a.id, revision: 2, mergeId: b.id }), /병합/);
+  const y = f.call({
+    ...base,
+    id: b.id,
+    revision: 2,
+    text: '주문 정산의 합계는 취소 건을 제외한다!',
+  });
+  assert(y.memories.every((n) => n.similarIds?.length === 1));
+  assert.throws(
+    () => f.call({ ...base, id: a.id, revision: 3, mergeId: b.id, domainId: f.domainId }),
+    /병합/,
+  );
+  const z = f.call({ ...base, id: a.id, revision: 3, mergeId: b.id, shareAI: true });
+  assert.deepEqual(
+    z.memories.map((m) => m.id),
+    [a.id],
+  );
+  assert.equal(notes().length, 1);
+  assert.equal(z.changes?.[0].action, 'merged');
+});
+
 test('동시 쓰기 실패는 지식, 재시도 키와 업무 승인 버전을 함께 롤백한다', (t) => {
   const f = fixture(t);
   const prior = f.project().version;

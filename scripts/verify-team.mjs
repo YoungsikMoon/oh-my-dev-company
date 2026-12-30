@@ -93,6 +93,7 @@ try {
     members: {},
     project: { ...ai.project, sources: files, enabled: true, turnBudget: turns },
   });
+  const contract = process.argv[3] === '--with-contract';
   const task = {
     projectId,
     boardId,
@@ -100,7 +101,10 @@ try {
     instruction:
       '서버 price.js의 due(amount)는 음수만 0으로 바꾸세요. 화면 label.js의 priceLabel(amount)는 금액 뒤에 공백 없이 원을 붙이세요. 두 모듈은 서로 참조하지 않고 각 전문 담당자가 독립적으로 병렬 개발한 뒤 통합 검사와 독립 QA를 거쳐 보고해 주세요.',
     criteria:
-      '입력은 유한한 숫자입니다. due(-2)는 0, due(7)은 7, priceLabel(8)은 "8원"입니다. 모듈마다 기존 실패와 개선 후 성공을 재현하는 검사식을 작성하세요.',
+      '입력은 유한한 숫자입니다. due(-2)는 0, due(7)은 7, priceLabel(8)은 "8원"입니다. 모듈마다 기존 실패와 개선 후 성공을 재현하는 검사식을 작성하세요.' +
+      (contract
+        ? ' 화면 담당자는 서버와 화면을 연결하는 검사식 두 개도 제출하세요. load("label.js").priceLabel(load("price.js").due(-2))==="0원" 과 같은 식으로 7은 "7원"도 확인하세요.'
+        : ''),
     restrictions: '함수명과 모듈 구성을 유지하세요. 원본 반영과 외부 푸시 금지.',
     mode: 'development',
     live: { auto: true, turns, version, projectVersion: current().version },
@@ -124,6 +128,9 @@ try {
       criteria: [
         'price.js에서 due(-2)는 0이고 due(7)은 7이다.',
         'label.js에서 priceLabel(8)은 "8원"이다.',
+        ...(contract
+          ? ['(@contract-v1) due(-2)와 due(7)의 결과를 priceLabel에 넘기면 각각 "0원", "7원"이다.']
+          : []),
       ],
       budget: 1,
     });
@@ -140,7 +147,7 @@ try {
       restrictions: task.restrictions,
     });
   }
-  const withGoal = process.argv[3] === '--with-goal';
+  const withGoal = contract || process.argv[3] === '--with-goal';
   const { postId, runId } = withGoal ? goalRound() : store.create(randomUUID(), task);
   const deadline = Date.now() + 480000;
   let seen = 0;
@@ -186,7 +193,8 @@ try {
         assert.equal(post.goal.id, report.goalReview?.id);
         const verdicts = report.goalReview.checks.map((c) => c.verdict);
         console.log('QA', verdicts);
-        assert.deepEqual(verdicts, ['verified', 'verified']);
+        assert.deepEqual(verdicts, Array(contract ? 3 : 2).fill('verified'));
+        if (contract) assert(delivery.checks.some((s) => s.startsWith('통과 · 두 모듈 연결')));
         assert.ok(report.goalReview.checks.every((check) => check.source));
       }
       assert.equal(delivery.applied, false);

@@ -47,6 +47,12 @@ test('일반 프로젝트에서 루트 지침과 프로젝트 스킬 파일의 �
     guides: ['AGENTS.md'],
     skills: ['.agents/skills/기획/SKILL.md', '.codex/skills/검토/SKILL.md'],
   });
+  writeFileSync(join(root, 'Cargo.toml'), 'excluded-manifest-values');
+  writeFileSync(join(root, 'package.json'), 'excluded-manifest-values');
+  writeFileSync(join(root, '.env'), 'do-not-open');
+  const detected = inspectFolder(root);
+  assert.deepEqual(detected.markers, ['package.json', 'Cargo.toml']);
+  assert.doesNotMatch(JSON.stringify(detected), /excluded-manifest-values|do-not-open/);
   const child = inspectFolder(make('주문 목록', 'src'));
   assert.throws(() => assertDistinct(info, [child]), { statusCode: 409 });
   assert.throws(() => assertDistinct(child, [info]), { statusCode: 409 });

@@ -12,6 +12,7 @@ import {
 } from './execution';
 import { useSourcePreview } from './useSourcePreview';
 import './aiSettings.css';
+import { dailyStatus } from './dailyStatus';
 
 export function useAiChoice(
   execution: Execution,
@@ -75,12 +76,17 @@ export function useAiChoice(
     version: number;
     projectVersion?: number;
   }>();
+  const daily = data?.project.dailyTeamCalls
+    ? dailyStatus(data.teamUsage, data.project.dailyTeamCalls, team.turns)
+    : undefined;
   const reason =
     canCheck && query.isError
       ? 'AI 작업 환경을 확인할 수 없습니다.'
       : checkGit && git.isError
         ? 'Git 작업 폴더를 확인할 수 없습니다.'
-        : unavailableReason(execution, project, mode, data, currentFolder);
+        : daily?.blocked
+          ? '일일 팀 호출 한도를 확인한 뒤 다시 시도하세요.'
+          : unavailableReason(execution, project, mode, data, currentFolder);
   const projectId = project?.id;
   const projectVersion = project?.version;
   const domainId = project?.boards.find((board) => board.id === boardId)?.domainId;
@@ -125,6 +131,7 @@ export function useAiChoice(
   const demo = execution === 'demo';
   return {
     live,
+    dailyWarning: daily?.warning ? daily.text : undefined,
     sharedFiles: data && instructionOnly(data.project) ? 0 : preview.count,
     externalTools: lookups.length,
     mediaVersion:
@@ -140,6 +147,19 @@ export function useAiChoice(
     ) : (
       <div className="ai-choice">
         <strong>{executionLabel(true, mode)}</strong>
+        {daily && (
+          <div role={daily.warning ? 'alert' : 'status'}>
+            {daily.text} · 한국 시간 0시 초기화{' '}
+            <button
+              disabled={query.isFetching}
+              type="button"
+              className="link"
+              onClick={() => void query.refetch()}
+            >
+              사용량 새로고침
+            </button>
+          </div>
+        )}
         {reason ? (
           <div role="status">{reason}</div>
         ) : (
@@ -162,7 +182,25 @@ export function useAiChoice(
                   코드와 설치된 패키지를 실행합니다. 두 검사를 모두 통과해야 커밋합니다.
                 </div>
               )}
-              {development && data.project.createFiles && (
+              {development && data.project.browserChecks && (
+                <div>
+                  <strong>브라우저 QA 켜짐</strong> · 선택한 정적 화면을 임시 프로필과 가상 데이터로
+                  검사하고, 내용을 가린 레이아웃을 이 PC에 보관합니다.
+                </div>
+              )}
+              {development && data.project.languageChecks && (
+                <div>
+                  <strong>언어별 테스트 켜짐</strong> · Python·Rust 변경 시 격리 사본에서 프로젝트
+                  테스트 및 빌드 코드를 실행합니다.
+                </div>
+              )}
+              {development && data.project.fileOperations && (
+                <div>
+                  <strong>파일 이동·삭제 허용</strong> · 탐색 범위 안에서 하위 폴더와
+                  소스·스키마·마이그레이션 파일을 추가할 수 있습니다. 원본은 승인 후 바뀝니다.
+                </div>
+              )}
+              {development && data.project.createFiles && !data.project.fileOperations && (
                 <div>
                   탐색 범위 안에서 선택한 파일 옆에 새 JS·TS 파일을 최대 4개 추가할 수 있습니다.
                   삭제와 덮어쓰기는 허용하지 않습니다.

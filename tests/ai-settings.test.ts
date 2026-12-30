@@ -230,6 +230,55 @@ test('설치된 도구 실행은 프로젝트별 명시적 동의가 필요하�
   assert.equal(aiSettings(db, 'x').project.localChecks, false);
 });
 
+test('언어별 검사와 파일 이동·삭제는 서로 독립적인 프로젝트 권한이며 탐색 범위를 벗어날 수 없다', async (t) => {
+  const dir = mkdtempDisposableSync(join(tmpdir(), 'opt-in-'));
+  t.after(() => dir.remove());
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(schema);
+  db.exec("INSERT INTO projects VALUES('x','예시'),('y','다른 프로젝트')");
+  migrateWorkspace(db);
+  db.prepare("UPDATE projects SET folder=? WHERE id='x'").run(JSON.stringify({ path: dir.path }));
+  const providers: Providers = { scan: () => assert.fail(), connect: async () => assert.fail() };
+  let request = 0;
+  function save(p: Record<string, unknown>, id = 'x') {
+    const { version, project } = aiSettings(db, id);
+    return configureAi(db, (fn) => fn(), providers, id, 'policy-' + ++request, 'save', {
+      version,
+      project: { ...project, ...p },
+      members: {},
+    });
+  }
+  await save({ localChecks: true });
+  const read = () => aiSettings(db, 'x').project;
+  assert(!read().languageChecks && !read().fileOperations);
+  for (const key of ['languageChecks', 'fileOperations', 'browserChecks']) {
+    for (const v of [null, 'true', 1])
+      await assert.rejects(save({ [key]: v }), { statusCode: 422 });
+  }
+  await assert.rejects(save({ languageChecks: true }, 'y'), /프로젝트 폴더/);
+  await assert.rejects(save({ browserChecks: true }, 'y'), /프로젝트 폴더/);
+  await assert.rejects(save({ browserChecks: true }), /HTML/);
+  await save({ browserChecks: true, sources: ['index.html'] });
+  assert(read().browserChecks && !read().languageChecks && !read().fileOperations);
+  await save({ browserChecks: false, sources: [] });
+  assert(!read().browserChecks);
+  await assert.rejects(save({ fileOperations: true, discoveryFolders: ['.'] }), /파일 추가/);
+  await assert.rejects(save({ fileOperations: true, createFiles: true }), /탐색 폴더/);
+  await save({ languageChecks: true, localChecks: false });
+  assert(read().languageChecks && !read().fileOperations && !read().localChecks);
+  await save({ fileOperations: true, createFiles: true, discoveryFolders: ['.'] });
+  assert(read().fileOperations && read().languageChecks);
+  assert(!aiSettings(db, 'y').project.fileOperations);
+  await save({
+    fileOperations: false,
+    createFiles: false,
+    languageChecks: false,
+    discoveryFolders: [],
+  });
+  assert(!read().languageChecks && !read().fileOperations);
+});
+
 test('프로젝트 호출 한도는 정수 3~14회만 저장하고 이전 설정을 다시 저장해도 한도를 유지한다', async (t) => {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());

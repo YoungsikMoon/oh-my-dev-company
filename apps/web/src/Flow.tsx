@@ -1,5 +1,6 @@
 import { executionLabel } from './execution';
-import { useEffect, useRef, useState } from 'react';
+import { indexGraph } from './graphIndex';
+import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import {
   Background,
   Handle,
@@ -164,8 +165,9 @@ function TaskCard({ data }: NodeProps<CardNode>) {
 const nodeTypes = { task: TaskCard };
 
 function plot(view: Snapshot, chosen: TaskView | undefined, open: (id: string) => void) {
+  const { heights, byId, pair: orderedPair } = indexGraph(view.nodes);
   const nodes: CardNode[] = view.nodes.map((task) => {
-    const count = view.nodes.filter((n) => n.column === task.column).length;
+    const count = heights.get(task.column)!;
     return {
       id: task.id,
       type: 'task',
@@ -176,7 +178,7 @@ function plot(view: Snapshot, chosen: TaskView | undefined, open: (id: string) =
     };
   });
   const edges: Edge[] = view.edges.map(({ source, target, temporary, transfer }) => {
-    const state = view.nodes.find((n) => n.id === target)?.state;
+    const state = byId.get(target)?.state;
     const active = state === 'running';
     const color = active
       ? 'var(--accent)'
@@ -198,15 +200,20 @@ function plot(view: Snapshot, chosen: TaskView | undefined, open: (id: string) =
       },
     };
   });
-  for (const { from, to } of chosen?.messages ?? []) {
-    const handoff = edges.find((edge) => edge.source === from && edge.target === to);
+  if (!chosen?.messages.length) return { nodes, edges };
+  const direct = new Map(edges.map((edge) => [JSON.stringify([edge.source, edge.target]), edge]));
+  const links = new Set(edges.map((e) => e.id));
+  for (const { from, to } of chosen.messages) {
+    const handoff = direct.get(JSON.stringify([from, to]));
     if (handoff) {
       handoff.style = { stroke: 'var(--flow-dialogue)', strokeWidth: 3 };
       continue;
     }
-    const pair = view.nodes.filter((task) => task.id === from || task.id === to);
+    const pair = orderedPair(from, to);
+    if (!pair) continue;
     const id = 'chat-' + pair.map((task) => task.id).join('-');
-    if (pair.length === 2 && !edges.some((edge) => edge.id === id)) {
+    if (!links.has(id)) {
+      links.add(id);
       edges.push({
         id,
         source: pair[0].id,
@@ -529,7 +536,7 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
       ? run.id
       : undefined,
   );
-  const delivery = deliveryHistory(run, post, remote);
+  const delivery = useMemo(() => deliveryHistory(run, post, remote), [run, post, remote]);
   const length = timelineLength(run, delivery);
   const [initial] = useState(() => {
     const params = new URLSearchParams(location.search);
@@ -548,8 +555,8 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
   const [playing, setPlaying] = useState(false);
   const end = cursor && cursor.end >= cursor.at ? Math.min(length, cursor.end) : length;
   const at = cursor && cursor.at <= end ? cursor.at : end;
-  const view = projectFlow(run, at, delivery);
-  const compact = foldRepairs(view);
+  const view = useMemo(() => projectFlow(run, at, delivery), [run, at, delivery]);
+  const compact = useMemo(() => foldRepairs(view), [view]);
   const canvas = folded && !list ? compact : view;
   const chosen = view.nodes.find((n) => n.id === selected);
   useEffect(() => {
@@ -574,7 +581,7 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
       ? undefined
       : (active.at(-1) ?? canvas.nodes.at(-2));
   const rows = Math.max(1, ...view.nodes.map((n) => n.row + 1));
-  function open(id: string) {
+  const open = useCallback((id: string) => {
     setFolded(false);
     setPlaying(false);
     setFollow(false);
@@ -586,7 +593,21 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
           ?.focus({ preventScroll: true }),
       );
     }
-  }
+  }, []);
+  const chart = useMemo(
+    () =>
+      list
+        ? undefined
+        : plot(canvas, chosen, (id) => {
+            if (folded && canvas.nodes.find((n) => n.id === id)?.folded) {
+              setFolded(false);
+              setFollow(true);
+              return;
+            }
+            open(id);
+          }),
+    [list, canvas, chosen, open, folded],
+  );
   function closeDetail() {
     const trigger = workspace.current?.querySelector<HTMLButtonElement>(
       '.flow-task[aria-pressed="true"], .flow-list button[aria-pressed="true"]',
@@ -618,7 +639,11 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
       className="flow-root"
       aria-label="업무 흐름"
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && chosen) closeDetail();
+        if (event.key === 'Escape' && chosen && !event.defaultPrevented) {
+          // The enclosing workspace handles Escape to exit full screen.
+          event.preventDefault();
+          closeDetail();
+        }
       }}
     >
       <div className="flow-heading">
@@ -629,6 +654,11 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
         )}
         <div className="flow-heading-title">
           <small>
+            {cursor && (
+              <span className="flow-history">
+                {playing ? '기록 재생 중' : '기록 보기'} · {at}/{end}
+              </span>
+            )}
             {run.settings && workflows[run.settings.workflow] + ' · '}
             {run.round}차 업무 흐름 · {executionLabel(!!run.settings?.live, run.mode)}
           </small>
@@ -695,14 +725,7 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
           ) : (
             <div className="flow-canvas">
               <ReactFlow<CardNode>
-                {...plot(canvas, chosen, (id) => {
-                  if (canvas.nodes.find((n) => n.id === id)?.folded) {
-                    setFolded(false);
-                    setFollow(true);
-                    return;
-                  }
-                  open(id);
-                })}
+                {...chart}
                 nodeTypes={nodeTypes}
                 nodesDraggable={false}
                 nodesConnectable={false}
@@ -784,6 +807,7 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
             max={end}
             value={at}
             aria-label="활동 시점"
+            aria-valuetext={`${end}개 중 ${at}번째 · ${clock(view.step?.time ?? view.last.createdAt)} · ${activity(view)}`}
             onChange={(event) => seek(event.target.valueAsNumber)}
           />
         </div>

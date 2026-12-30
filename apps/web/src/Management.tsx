@@ -23,7 +23,7 @@ import { Editor, IconPicker, projectPath, type Actions, type Area } from './Mana
 import { channelExamples, channelPresets, toggleChannel, workflowOptions } from './channelPresets';
 import ManageBoards from './ManageBoards';
 import ManageMembers from './ManageMembers';
-import './management.css';
+import { managementSection } from './Navigation';
 import AiSettings from './AiSettings';
 import type { AiDrafts } from './aiWorkspace';
 import type { StartActions } from './AiStart';
@@ -34,10 +34,6 @@ export type Panel = {
   projectId?: string;
   boardId?: string;
 };
-
-export function managementSection(kind: Exclude<Panel['kind'], 'new'>) {
-  return kind === 'ai' || kind === 'knowledge' ? 'settings' : kind;
-}
 
 interface Props extends Actions {
   aiDrafts: AiDrafts;
@@ -227,6 +223,12 @@ function FolderDetails({ info }: { info: FolderInfo }) {
       <dl>
         <dt>등록 경로</dt>
         <dd>{info.path}</dd>
+        {!!info.markers?.length && (
+          <>
+            <dt>루트 설정</dt>
+            <dd>{info.markers.join(' · ')}</dd>
+          </>
+        )}
         <dt>Git 저장소</dt>
         <dd>{info.gitRoot || '확인되지 않음'}</dd>
         {info.branch && (
@@ -568,7 +570,12 @@ function Settings({
             프로젝트 폴더
           </h2>
           {project.folder ? (
-            <FolderDetails info={project.folder} />
+            <>
+              <FolderDetails info={project.folder} />
+              <small className="mg-text">
+                폴더 연결 정보가 바뀌면 이 프로젝트의 미전송 지시·댓글·답글 초안이 모두 삭제됩니다.
+              </small>
+            </>
           ) : (
             <p className="mg-text">로컬 폴더를 연결하지 않은 예시 프로젝트입니다.</p>
           )}

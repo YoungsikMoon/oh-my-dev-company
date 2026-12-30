@@ -1999,7 +1999,7 @@ dependencies = [
 
 [[package]]
 name = "oh-my-dev-company"
-version = "0.9.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "async-stream",
  "axum",
@@ -2016,7 +2016,7 @@ dependencies = [
 
 [[package]]
 name = "oh-my-dev-company-desktop"
-version = "0.9.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "oh-my-dev-company",
  "tauri",

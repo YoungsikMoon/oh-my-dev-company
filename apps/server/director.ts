@@ -196,6 +196,9 @@ export async function director(
       },
     });
     const outcome = parseDirector(result.text, req.purpose, !!req.durable);
+    // A proposal to continue read-only work cannot silently request edit access.
+    if (outcome.kind === 'resume' && (run.mode ?? post.mode) !== 'development')
+      outcome.mode = 'analysis';
     if (
       outcome.kind === 'supplement' &&
       !post.comments.some((c) => c.kind === 'report' && c.runId === post.runId)

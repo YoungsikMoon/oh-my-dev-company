@@ -20,16 +20,8 @@ type Request = {
   images?: string[];
   durable?: true;
 };
-const kinds = [
-  'comment',
-  'answer',
-  'clarify',
-  'follow',
-  'revise',
-  'draft',
-  'supplement',
-  'separate',
-] as const;
+const legacyKinds = ['comment', 'answer', 'clarify', 'follow', 'revise', 'draft'] as const;
+const kinds = [...legacyKinds, 'supplement', 'separate', 'opinion', 'resume', 'review'] as const;
 type Decision = { kind: (typeof kinds)[number]; text: string; mode: Mode; workflow: Workflow };
 
 export const directorSchema = {
@@ -39,7 +31,7 @@ export const directorSchema = {
   properties: {
     kind: {
       type: 'string',
-      enum: kinds.filter((kind) => kind !== 'supplement' && kind !== 'separate'),
+      enum: legacyKinds,
     },
     text: { type: 'string' },
     mode: { type: 'string', enum: ['analysis', 'development'] },
@@ -282,7 +274,11 @@ const chatGuidance = [
   'answer와 clarify는 모두 2,000자 이내입니다. 후속 작업은 사용자가 별도로 검토한 뒤 시작합니다.',
 ];
 const discussionGuidance = [
-  '현재 업무를 이어가는 지시는 follow 또는 revise입니다. 독립된 목표를 별도 업무로 진행하라는 요청은 separate로 분리하고, 새 업무에서 바로 의논할 수 있는 목표·제약·검증 방법만 정리하세요. 별도 업무를 이미 생성하거나 실행했다고 말하지 마세요.',
+  '기록으로 설명할 수 있는 질문은 answer, 실행 요청 없는 감상·의견은 opinion으로 짧게 응답하세요. “복잡해 보여요”를 수정 지시로 확대하지 마세요.',
+  '현재 업무에 새 범위를 더하면 follow, 결과 자체를 바로잡으면 revise, 기존 범위에서 중단한 일을 이어가면 resume입니다. resume은 남은 작업과 중복 실행 전 대조할 사항을 적고 전송·배포를 재시도하지 마세요.',
+  '새 근거를 읽고 점검만 하라는 요청은 review입니다. mode와 workflow는 analysis, 수정 없이 대조할 대상과 판정 기준을 적으세요. 의견을 묻는 “어때?”에는 바로 답하세요.',
+  '독립된 목표를 새 업무로 제안하면 separate로 분리하고, 별도 업무에서 의논할 목표·제약·검증 방법만 정리하세요. 별도 업무를 생성하거나 실행했다고 말하지 마세요.',
+  '모호한 요청이나 위험한 변경은 clarify로 필요한 질문 하나만 하세요. 원본 반영·외부 게시·업무 완료 등 대표 승인을 대신할 수 없습니다. 승인을 요청받으면 실제 확인 화면을 안내하세요.',
   '프롬프트나 지시문 작성을 원하면 draft입니다. 합의한 요구사항과 제약을 반영해 바로 사용할 수 있는 문안만 쓰세요. 의논이나 방법 질문은 실행 제안으로 확대하지 마세요.',
   '확인된 문제가 있어도 수정 지시가 없으면 원인 후보와 필요한 검토를 설명하세요. 전문 작업이 필요하면 적합한 역할과 검증 방법, 기존 업무 보완인지 별도 업무인지 제안하세요. 이미 배정하거나 실행했다고 말하지 마세요.',
   '최신 보고 후 새 결과를 공유하거나 보고서 추가를 요청하면 supplement로 기존 미확인 사항과 비교해 달라진 결론과 새 근거, 남은 확인 사항만 2,000자 이내로 작성하세요. 기존 보고가 없으면 answer입니다. 보고서는 대표가 확인하고 별도로 반영합니다.',
@@ -334,7 +330,10 @@ export function buildDirectorPrompt(
             ? discussionGuidance
             : ['사용자가 다음 작업용 문안을 요청하면 answer로 문안만 답하세요.']),
         ]),
-    'follow, revise, draft의 text는 담당자가 이전 대화 없이 이해할 수 있는 대표의 지시문입니다. 2,600자 이내로 구체적 목표, 대상, 제약, 검증 방법과 완료 기준을 담고 불필요한 머리말과 [보완 요청] 표식은 생략하세요.',
+    (request.durable
+      ? 'follow, revise, resume, review, separate, draft'
+      : 'follow, revise, draft') +
+      '의 text는 담당자가 이전 대화 없이 이해할 수 있는 대표의 지시문입니다. 2,600자 이내로 구체적 목표, 대상, 제약, 검증 방법과 완료 기준을 담고 불필요한 머리말과 [보완 요청] 표식은 생략하세요.',
     '이전 요청의 제한사항을 지키고 새 권한, 원본 반영, 외부 전송을 임의로 추가하지 마세요. 작업 범위와 확인된 상대 경로를 유지하고 민감값이나 내부 식별값은 쓰지 마세요.',
     'mode는 실제 코드 변경이 필요한 작업에만 development이고 나머지는 analysis입니다. workflow는 general(일반), development(기능), bug(결함), analysis(분석), design(디자인), idea(아이디어) 중 하나입니다.',
     JSON.stringify({ ...data, domain: domain?.context, ...facts }),
@@ -363,14 +362,14 @@ export function parseDirector(raw: string, purpose: Purpose, durable = false): D
     !Object.hasOwn(workflows, workflow)
   )
     return bad();
-  const work = kind === 'draft' || kind === 'revise' || kind === 'follow' || kind === 'separate';
+  const work = ['draft', 'revise', 'follow', 'separate', 'resume', 'review'].includes(kind);
   const result = kind === 'comment' ? '' : cleanMessage(text);
   if (privateText(text) || result.length > (work ? 2600 : 2000) || (kind !== 'comment' && !result))
     return bad();
   return {
     kind: kind as Decision['kind'],
     text: result,
-    mode: work ? mode : 'analysis',
-    workflow: workflow as Workflow,
+    mode: work && kind !== 'review' ? mode : 'analysis',
+    workflow: kind === 'review' ? 'analysis' : (workflow as Workflow),
   };
 }

@@ -3,10 +3,19 @@ import { randomUUID } from 'node:crypto';
 import { constants, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, rm, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localRoot } from './inventory-files.ts';
+import { checkedPath, localRoot } from './inventory-files.ts';
 import { runtime } from './runtimePaths.ts';
+import {
+  CheckFailure,
+  CheckExecutionFailure,
+  installRuntime,
+  cargoPasses,
+  pytestPasses,
+} from './languageRuntimes.ts';
+export { CheckFailure };
+export type { CheckBox };
 
 const helper = runtime.helper;
 const system = 'C:\\Windows';
@@ -15,8 +24,9 @@ const minFree = 256 * 1024 * 1024;
 const maxOutput = 8 * 1024 * 1024;
 const maxTime = 5 * 60_000;
 
-export class CheckFailure extends Error {}
 export interface CheckPermission {
+  localChecks?: boolean;
+  languageChecks?: boolean;
   signal: AbortSignal;
   exclude?: string[];
   check: () => void;
@@ -142,19 +152,123 @@ class CheckBox {
   }
 
   async installCopy(source: string, cwd: string) {
+    if (this.permission.localChecks === false)
+      throw new CheckFailure('미검증 · JavaScript·TypeScript 검사를 별도로 허용해 주세요.');
     const target = join(cwd, 'node_modules');
     mkdirSync(target);
     await dependencies(source, target, this.permission.signal);
     for (const cache of ['.vite', '.vite-temp', '.tmp']) this.writable(target, cache);
   }
 
-  async run(cwd: string, args: string[]) {
-    const { signal, check } = this.permission;
+  private readonly installed = new Set<'python' | 'rust'>();
+
+  private async prepare(tool: 'python' | 'rust') {
+    const { check, signal, exclude, languageChecks } = this.permission;
     check();
     signal.throwIfAborted();
+    if (languageChecks !== true) throw new CheckFailure('Python·Rust 검사를 별도로 허용해 주세요.');
+    if (!this.installed.has(tool)) {
+      await installRuntime(tool, this.root, exclude ?? [], signal);
+      if (tool === 'rust')
+        await copyFile(
+          helper,
+          join(this.root, 'rust', 'bin', 'omdc-rust-ld.exe'),
+          constants.COPYFILE_EXCL,
+        );
+      this.installed.add(tool);
+    }
+  }
+
+  private checkedDirectory(cwd: string) {
     const rel = relative(this.root, cwd);
     if (rel !== 'project' && !rel.startsWith('project' + sep))
       throw new CheckFailure('잘못된 검사 폴더입니다.');
+    if (!checkedPath(this.root, rel.split(sep).join('/'), true))
+      throw new CheckFailure('검사 폴더가 없습니다.');
+    return rel;
+  }
+
+  async pytest(cwd: string, tests: string[] = [], changed: string[] = []) {
+    await this.prepare('python');
+    this.checkedDirectory(cwd);
+    if (changed.some((file) => !/\.pyi?$/i.test(file) || !checkedPath(cwd, file)))
+      throw new CheckFailure('변경된 Python 파일을 확인할 수 없습니다.');
+    // The launcher only reads this host-written list from its read-only SDK.
+    writeFileSync(join(this.root, 'python', 'checkedPaths.json'), JSON.stringify(changed));
+    const { code, stdout } = await this.launch(cwd, 'pytest', [], {
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1',
+    });
+    const result = stdout.trimEnd().split(/\r?\n/).at(-1);
+    if (code === 91)
+      throw new CheckExecutionFailure(
+        'pytest 실행 전 변경된 Python 파일의 구문 검사에 실패했습니다.',
+      );
+    if (code !== 0 || !result?.startsWith('OMDC_PYTEST='))
+      throw new CheckExecutionFailure('pytest 검사 실패 또는 미실행입니다.');
+    return pytestPasses(result.slice('OMDC_PYTEST='.length), tests);
+  }
+
+  async cargoTest(cwd: string, tests: string[] = [], inlineTests: string[] = []) {
+    await this.prepare('rust');
+    // Reject Cargo config overrides for runners, credential helpers and wrappers
+    // anywhere between the verified package and its Git snapshot root.
+    const rel = this.checkedDirectory(cwd);
+    for (let dir = join(this.root, rel); ; dir = dirname(dir)) {
+      if (checkedPath(dir, '.cargo/config.toml') || checkedPath(dir, '.cargo/config'))
+        throw new CheckFailure('미검증 · 사용자 지정 Cargo 실행 설정은 지원하지 않습니다.');
+      if (dir === this.project) break;
+    }
+    // Never reuse a previous test's build products, wrappers or package cache.
+    const bin = join(this.root, 'rust', 'bin');
+    const dir = join(this.scratch, randomUUID());
+    const flags = [
+      '-C',
+      'link-self-contained=yes',
+      '-C',
+      'linker=' + join(bin, 'omdc-rust-ld.exe'),
+      '-C',
+      'linker-flavor=ld',
+    ].join('\x1f');
+    const { code, stdout } = await this.launch(cwd, 'cargo-test', [], {
+      PATH: bin + ';' + system32,
+      CARGO_HOME: join(dir, 'home'),
+      CARGO_TARGET_DIR: join(dir, 't'),
+      CARGO_NET_OFFLINE: 'true',
+      CARGO_INCREMENTAL: '0',
+      RUSTC: join(bin, 'rustc.exe'),
+      RUSTDOC: join(bin, 'rustdoc.exe'),
+      CARGO_ENCODED_RUSTFLAGS: flags,
+      CARGO_ENCODED_RUSTDOCFLAGS: flags,
+    });
+    if (code !== 0) {
+      if (stdout.includes('"reason":"build-finished"'))
+        throw new CheckExecutionFailure('Cargo 빌드 또는 테스트 실패입니다.');
+      throw new CheckFailure('미검증 · Cargo.lock과 오프라인 의존성을 확인하세요.');
+    }
+    return cargoPasses(stdout, cwd, tests, inlineTests);
+  }
+
+  async run(cwd: string, args: string[]) {
+    if (this.permission.localChecks === false)
+      throw new CheckFailure('미검증 · JavaScript·TypeScript 검사를 별도로 허용해 주세요.');
+    return this.launch(
+      cwd,
+      'run',
+      ['--preserve-symlinks', '--preserve-symlinks-main', ...args],
+      {},
+    );
+  }
+
+  private async launch(
+    cwd: string,
+    operation: 'run' | 'pytest' | 'cargo-test',
+    args: string[],
+    toolEnv: Record<string, string>,
+  ) {
+    const { signal, check } = this.permission;
+    check();
+    signal.throwIfAborted();
+    const rel = this.checkedDirectory(cwd);
     const env = {
       SystemRoot: system,
       windir: system,
@@ -168,13 +282,15 @@ class CheckBox {
       CI: 'true',
       NODE_ENV: 'test',
       NO_COLOR: '1',
+      ...toolEnv,
     };
     const result = await new Promise<{ code: number | null; stdout: string }>((resolve, reject) => {
-      const p = spawn(
-        helper,
-        ['run', this.id, rel, '--preserve-symlinks', '--preserve-symlinks-main', ...args],
-        { cwd: this.root, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
-      );
+      const p = spawn(helper, [operation, this.id, rel, ...args], {
+        cwd: this.root,
+        env,
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
       let problem = '',
         size = 0;
       const output: Buffer[] = [];

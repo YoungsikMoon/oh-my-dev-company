@@ -79,14 +79,25 @@ fn show(db: &Connection, id: &str, access: &Value, page: &Page) -> Result<Value>
     })))?;
     let query="SELECT json_extract(a.data,'$.project.enabled'),json_extract(a.data,'$.project.directorEnabled'),
             json_extract(a.data,'$.project.autoSkills'),json_extract(a.data,'$.project.instructions'),
-            json_extract(a.data,'$.project.localChecks') FROM ai_profiles a WHERE a.projectId=?";
-    let policy=db.query_row(query,[id],|row|{
-        let mut policy=json!({"sourcesEnabled":row.get::<_,Option<bool>>(0)?.unwrap_or(false),
+            json_extract(a.data,'$.project.localChecks'),json_extract(a.data,'$.project.languageChecks'),
+            json_extract(a.data,'$.project.fileOperations'),json_extract(a.data,'$.project.createFiles'),json_extract(a.data,'$.project.browserChecks') FROM ai_profiles a WHERE a.projectId=?";
+    let policy = db
+        .query_row(query, [id], |row| {
+            let mut policy = json!({"sourcesEnabled":row.get::<_,Option<bool>>(0)?.unwrap_or(false),
             "directorEnabled":row.get::<_,Option<bool>>(1)?.unwrap_or(false),
-            "autoSkills":row.get::<_,Option<bool>>(2)?,"localChecks":row.get::<_,Option<bool>>(4)?});
-        if page.full{policy["instructions"]=text(&row.get::<_,Option<String>>(3)?.unwrap_or_default(),1800).into();}
-        Ok(policy)
-    }).optional()?.unwrap_or_else(||json!({"sourcesEnabled":false,"directorEnabled":false}));
+            "autoSkills":row.get::<_,Option<bool>>(2)?,"localChecks":row.get::<_,Option<bool>>(4)?,
+            "languageChecks":row.get::<_,Option<bool>>(5)?.unwrap_or(false),
+            "fileOperations":row.get::<_,Option<bool>>(6)?.unwrap_or(false),
+            "browserChecks":row.get::<_,Option<bool>>(8)?.unwrap_or(false),
+            "createFiles":row.get::<_,Option<bool>>(7)?.unwrap_or(false)});
+            if page.full {
+                policy["instructions"] =
+                    text(&row.get::<_, Option<String>>(3)?.unwrap_or_default(), 1800).into();
+            }
+            Ok(policy)
+        })
+        .optional()?
+        .unwrap_or_else(|| json!({"sourcesEnabled":false,"directorEnabled":false}));
     overview["policy"] = policy;
     if page.full {
         // Only explicitly shared names. No endpoints, MCP values, skills'

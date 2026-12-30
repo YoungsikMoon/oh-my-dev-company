@@ -6,6 +6,8 @@ type Lookup = { name: string; state: string; at: string };
 export function executionLog(events: FlowEvent[], node: string) {
   let sentAt: string | undefined;
   const calls: Lookup[] = [];
+  // Keep pre-0.15 name-only events and new correlated calls separate.
+  const pending = new Map<string, number[]>();
   for (const event of events) {
     const activity = event.activity;
     if (activity?.node !== node) continue;
@@ -13,9 +15,17 @@ export function executionLog(events: FlowEvent[], node: string) {
     if (event.kind !== 'tool.observed' || !activity.state.startsWith('호출')) continue;
     for (const name of activity.names) {
       const entry = { name, state: activity.state, at: event.createdAt };
-      const pending = calls.findLastIndex((c) => c.name === name && c.state === '호출 중');
-      if (pending === -1 || entry.state === '호출 중') calls.push(entry);
-      else calls[pending] = entry;
+      const key = JSON.stringify([name, activity.callRef]);
+      const indices = pending.get(key) ?? [];
+      if (entry.state === '호출 중') {
+        indices.push(calls.length);
+        pending.set(key, indices);
+        calls.push(entry);
+      } else {
+        const index = indices.pop();
+        if (index === undefined) calls.push(entry);
+        else calls[index] = entry;
+      }
     }
   }
   return { sentAt, calls };

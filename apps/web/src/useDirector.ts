@@ -79,10 +79,9 @@ function useChatDispatch(post: PostDetail, online: boolean) {
       refresh(id);
     }
   }
-  function send(body: DirectorRequest) {
+  function send(body: DirectorRequest, key: string = crypto.randomUUID()) {
     const existing = client.getQueryData<Dispatch | null>(slot);
     if (!online || progress || (existing && (!existing.problem || existing.uncertain))) return;
-    const key = crypto.randomUUID();
     void dispatch({ key, body });
     return key;
   }
@@ -241,10 +240,10 @@ export function useDirector(
     change,
     draft,
     chat,
-    sendChat(input: ChatInput) {
+    sendChat(input: ChatInput, key?: string) {
       if (!data || !ready || active.current) return;
       setError('');
-      return chat.send(durableRequest(post, data.version, projectVersion, input));
+      return chat.send(durableRequest(post, data.version, projectVersion, input), key);
     },
     retry: () => void query.refetch(),
     dismiss: () => {

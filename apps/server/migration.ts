@@ -76,6 +76,8 @@ export function migrateWorkspace(db: DatabaseSync) {
     'report-addenda',
     'task-goals',
     'knowledge',
+    'drafts',
+    'team-usage',
   ]
     .map((name) =>
       readFileSync(new URL(`../../packages/contracts/${name}.sql`, import.meta.url), 'utf8'),

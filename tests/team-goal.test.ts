@@ -22,6 +22,8 @@ const objective = '청구액의 최솟값은 0원이다';
 
 type Scenario = {
   independent?: boolean;
+  protectedFile?: boolean;
+  constraint?: string;
   advisory?: boolean;
   advisoryRace?: 'deleted' | 'changed';
   automatic?: boolean;
@@ -91,7 +93,8 @@ async function run(t: TestContext, opts: Scenario = {}) {
       workflow: 'development',
       collaboration: '',
       criteria: opts.advisory ? '양수 유지\n음수 제외' : '',
-      restrictions: '',
+      restrictions:
+        opts.constraint ?? (opts.protectedFile ? 'calendar.ts와 대조하되 이 파일은 수정 금지' : ''),
       boardId: 'b',
       boardName: '계산',
       live: { stamp: 'x', version: 1, auto: true, turns: opts.turns ?? 12 },
@@ -367,10 +370,18 @@ async function run(t: TestContext, opts: Scenario = {}) {
 
 // UTF-8 bytes captured from these same scripted responses on the public
 // 0.8.0 tree c8d0c188e28e73131a591023ffa57ddb3df6153d. Not API token counts.
-function checkBudget(t: TestContext, prompts: string[], baseline: number) {
+function checkBudget(t: TestContext, prompts: string[], baseline: number, previous: number) {
   const bytes = prompts.reduce((n, p) => n + Buffer.byteLength(p), 0);
-  t.diagnostic('모의 실행 입력 UTF-8 바이트 · 0.8.0 ' + baseline + ' → 현재 ' + bytes);
+  t.diagnostic(
+    '모의 실행 입력 UTF-8 바이트 · 0.8.0 ' +
+      baseline +
+      ' → 0.13.0 ' +
+      previous +
+      ' → 현재 ' +
+      bytes,
+  );
   assert.ok(bytes < baseline);
+  assert.ok(bytes <= previous * 0.9);
 }
 
 test('명시한 모듈 개발과 독립 QA는 전체 수정본·검사·diff를 받고 독립 자료 본문은 제외한다', async (t) => {
@@ -396,7 +407,7 @@ test('명시한 모듈 개발과 독립 QA는 전체 수정본·검사·diff를 
 
 test('자동 보완은 같은 격리 작업본에서 목표 미달 원인을 기술이사가 재계획하고 QA가 모든 기준을 재검증한다', async (t) => {
   const { result, history, reserved, events, changed, prompts } = await run(t);
-  checkBudget(t, prompts, 24634);
+  checkBudget(t, prompts, 24634, 18605);
   assert.equal(result.ok, true);
   assert.ok(result.delivery);
   assert.equal(changed, fixed);
@@ -422,12 +433,38 @@ test('자동 보완은 같은 격리 작업본에서 목표 미달 원인을 기
   assert.ok(result.goalReview?.checks.every((c) => c.verdict === 'verified'));
 });
 
+test('대표의 추가 제한사항에서만 언급한 파일도 담당자와 QA에게 전달한다', async (t) => {
+  const { prompts } = await run(t, { firstSuccess: true, independent: true, protectedFile: true });
+  assert.equal(prompts.length, 3);
+  for (const prompt of prompts.slice(1)) {
+    assert.ok(prompt.includes('// calendar data'));
+    assert.ok(!prompt.includes('"omittedReadOnly"'));
+  }
+});
+
+test('독립 모듈에 대한 단순 쓰기 제한은 지시 원문과 경로를 유지하고 본문 재전송만 피한다', async (t) => {
+  const constraint =
+    '변경 범위는 유지. 지정한 파일만 수정하고 calendar.ts는 읽기 전용입니다. 배포 금지.';
+  const { prompts } = await run(t, { firstSuccess: true, independent: true, constraint });
+  assert.equal(prompts.length, 3);
+  for (const p of prompts.slice(1)) {
+    assert.ok(p.includes(constraint));
+    assert.ok(p.includes('"omittedReadOnly":["calendar.ts"]'));
+    assert.ok(!p.includes('// calendar data'));
+  }
+});
+
 test('잘 해결된 업무는 여유가 있어도 추가 호출하지 않는다', async (t) => {
   const { result, reserved, prompts, history } = await run(t, { firstSuccess: true });
-  checkBudget(t, prompts, 12222);
+  checkBudget(t, prompts, 12222, 8900);
   assert.ok(result.delivery);
   assert.deepEqual(reserved, []);
   assert.equal(prompts.length, 3);
+  assert.match(prompts[0], /기본 1명/);
+  assert.deepEqual(
+    prompts.map((p) => JSON.parse(p.split('\n').find((line) => line.startsWith('{'))!).role),
+    ['lead', 'dev', 'qa'],
+  );
   assert.equal(history.at(-1)?.outcome, 'verified');
 });
 
@@ -525,7 +562,7 @@ test('미달 항목이 줄면 기존 담당자 중에서 다시 배정하고 보
     analysis: true,
     peers: true,
   });
-  checkBudget(t, prompts, 31080);
+  checkBudget(t, prompts, 31080, 24707);
   assert.equal(result.ok, true);
   assert.deepEqual(reserved, [1, 2]);
   assert.deepEqual(

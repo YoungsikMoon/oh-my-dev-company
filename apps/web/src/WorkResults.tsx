@@ -15,6 +15,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import type { Comment } from '../../../packages/contracts/index.ts';
+import { BrowserReview } from './BrowserReview';
 import { Avatar } from './Avatar';
 import { domainOf } from './domainView';
 import { Seen } from './Conversation';
@@ -127,6 +128,14 @@ function Results({ props, data, delivery }: Context) {
           모의 실행에서 만든 예시입니다. 실제 프로젝트의 파일이나 테스트 결과가 아닙니다.
         </p>
       )}
+      {props.visible &&
+        props.execution === 'codex' &&
+        matchesRound(props) &&
+        actual &&
+        (run.mode ?? report?.mode) === 'development' &&
+        ['succeeded', 'failed', 'cancelled'].includes(run.status) && (
+          <BrowserReview key={run.id + '-' + props.project?.version} run={run} />
+        )}
       <RecordedFiles {...context} />
       {data.documents.length > 0 && (
         <section className="wr-section">
@@ -406,93 +415,102 @@ function FinalReport({
         post={post}
         report={report}
         run={run}
+        scope={props}
+        delivery={delivery}
         disabled={props.blocked || !visible}
         verify={isCurrent(props) ? (seed) => props.follow(report, 'follow', seed) : undefined}
       />
-      <GoalReport run={run} />
-      <dl className="wr-recap">
-        <dt>최초 업무 지시</dt>
-        <dd>
-          <Markdown text={post.instruction} />
-        </dd>
-        {run.round > 1 && (
-          <>
-            <dt>{run.round}차 추가 지시</dt>
-            <dd>
-              <Markdown text={run.instruction} />
-            </dd>
-          </>
-        )}
-        {run.settings?.criteria &&
-          run.settings.criteria !== run.settings.goal?.criteria?.join('\n') && (
+      <details className="report-records">
+        <summary>업무 지시와 검증 기록{report.actual ? ' · 사용량' : ''}</summary>
+        <GoalReport run={run} />
+        <dl className="wr-recap">
+          <dt>최초 업무 지시</dt>
+          <dd>
+            <Markdown text={post.instruction} />
+          </dd>
+          {run.round > 1 && (
             <>
-              <dt>완료 기준</dt>
-              <dd>{run.settings.criteria}</dd>
+              <dt>{run.round}차 추가 지시</dt>
+              <dd>
+                <Markdown text={run.instruction} />
+              </dd>
             </>
           )}
-        {routes.length > 0 && (
-          <>
-            <dt>참여 채널</dt>
-            <dd>{routes.join(' · ')}</dd>
-          </>
+          {run.settings?.criteria &&
+            run.settings.criteria !== run.settings.goal?.criteria?.join('\n') && (
+              <>
+                <dt>완료 기준</dt>
+                <dd>{run.settings.criteria}</dd>
+              </>
+            )}
+          {routes.length > 0 && (
+            <>
+              <dt>참여 채널</dt>
+              <dd>{routes.join(' · ')}</dd>
+            </>
+          )}
+          <dt>참여 직원</dt>
+          <dd className="wr-staff">
+            {data.people.length
+              ? data.people.map((m) => (
+                  <span key={m.role}>
+                    <Avatar name={m.name} role={m.role} size={23} />
+                    {m.name}
+                    <span className="wr-secondary">{m.position}</span>
+                  </span>
+                ))
+              : '참여 기록 없음'}
+          </dd>
+          <dt>실행 시간</dt>
+          <dd>
+            <Duration elapsed={usage.elapsed} />{' '}
+            {usage.elapsed !== undefined && (
+              <span className="wr-secondary">이번 회차의 로컬 실행부터 보고까지</span>
+            )}
+            {elapsed >= 0 && (
+              <p>
+                최초 지시부터 원격 결과까지 <Duration elapsed={elapsed} /> · 승인 대기 포함
+              </p>
+            )}
+          </dd>
+          <dt>사용량</dt>
+          <dd>
+            {report.actual ? (
+              <UsageReport metrics={data.metrics} />
+            ) : (
+              '모의 실행 · 실제 사용량 없음'
+            )}
+          </dd>
+        </dl>
+        {!!work.length && (
+          <section className="wr-section">
+            <h3>주요 작업</h3>
+            <ul className="wr-work">
+              {work.map((doc) => (
+                <li key={doc.id}>
+                  <b>{documentTitle(doc)}</b>
+                  <span>{doc.text.split('\n', 1)[0]}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
-        <dt>참여 직원</dt>
-        <dd className="wr-staff">
-          {data.people.length
-            ? data.people.map((m) => (
-                <span key={m.role}>
-                  <Avatar name={m.name} role={m.role} size={23} />
-                  {m.name}
-                  <span className="wr-secondary">{m.position}</span>
-                </span>
-              ))
-            : '참여 기록 없음'}
-        </dd>
-        <dt>실행 시간</dt>
-        <dd>
-          <Duration elapsed={usage.elapsed} />{' '}
-          {usage.elapsed !== undefined && (
-            <span className="wr-secondary">이번 회차의 로컬 실행부터 보고까지</span>
-          )}
-          {elapsed >= 0 && (
-            <p>
-              최초 지시부터 원격 결과까지 <Duration elapsed={elapsed} /> · 승인 대기 포함
-            </p>
-          )}
-        </dd>
-        <dt>사용량</dt>
-        <dd>
-          {report.actual ? <UsageReport metrics={data.metrics} /> : '모의 실행 · 실제 사용량 없음'}
-        </dd>
-      </dl>
-      {!!work.length && (
+        <RecordedFiles {...context} />
         <section className="wr-section">
-          <h3>주요 작업</h3>
-          <ul className="wr-work">
-            {work.map((doc) => (
-              <li key={doc.id}>
-                <b>{documentTitle(doc)}</b>
-                <span>{doc.text.split('\n', 1)[0]}</span>
-              </li>
-            ))}
-          </ul>
+          <h3>검증 결과</h3>
+          {reviews.map(({ id, task, text }) => (
+            <div className="wr-qa" key={id}>
+              <b>{task.title}</b>
+              <Markdown text={text} />
+            </div>
+          ))}
+          <Checks {...context} />
+          {!delivery.review && !data.checks && (
+            <p className="rd-note">별도로 확인할 수 있는 자동 검사 내역이 없습니다.</p>
+          )}
         </section>
-      )}
-      <RecordedFiles {...context} />
-      <section className="wr-section">
-        <h3>검증 결과</h3>
-        {reviews.map(({ id, task, text }) => (
-          <div className="wr-qa" key={id}>
-            <b>{task.title}</b>
-            <Markdown text={text} />
-          </div>
-        ))}
-        <Checks {...context} />
-        {!delivery.review && !data.checks && (
-          <p className="rd-note">별도로 확인할 수 있는 자동 검사 내역이 없습니다.</p>
-        )}
-      </section>
-      <Attention {...context} />
+        <Attention {...context} />
+      </details>
       {!!report.actual && report.mode === 'development' && (
         <GitHubDelivery
           key={run.id}

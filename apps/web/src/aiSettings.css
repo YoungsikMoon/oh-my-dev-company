@@ -340,3 +340,22 @@
     scroll-margin-bottom: 135px;
   }
 }
+
+.daily-team-limit {
+  display: grid;
+  gap: 8px;
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.daily-team-limit input[type='number'] {
+  max-width: 12em;
+}
+.daily-team-limit small,
+.daily-team-limit details {
+  color: var(--muted);
+}
+.daily-team-limit summary {
+  color: var(--text);
+  cursor: pointer;
+}

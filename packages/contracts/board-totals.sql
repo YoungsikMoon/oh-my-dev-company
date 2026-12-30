@@ -2,7 +2,8 @@
 WITH reports AS (
     SELECT postId, count(*) unreadReports
     FROM comments WHERE kind='report' AND readAt IS NULL GROUP BY postId
-), tasks AS (
+), tasks AS MATERIALIZED (
+    -- Freeze just the counters so channel, domain and project totals share one scan.
     SELECT p.id,p.projectId,p.boardId,
            (r.closedAt IS NULL OR coalesce(g.state NOT IN ('succeeded','failed','cancelled'),0)) running,
            reports.postId IS NOT NULL unread,coalesce(reports.unreadReports,0) unreadReports
@@ -10,7 +11,7 @@ WITH reports AS (
     JOIN runs r ON r.postId=p.id AND r.round=(SELECT MAX(round) FROM runs WHERE postId=p.id)
     LEFT JOIN github_runs g ON g.runId=r.id AND g.projectId=p.projectId
     LEFT JOIN reports ON reports.postId=p.id
-), participation AS (
+), participation AS MATERIALIZED (
     SELECT b.id channelId,b.domainId,t.*
     FROM task_channels c JOIN tasks t ON t.id=c.postId
     JOIN boards b ON b.id=c.boardId AND b.projectId=t.projectId

@@ -2,21 +2,18 @@ import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { BookPlus, ChevronDown, FileSearch, Plus, RefreshCw } from 'lucide-react';
 import type { Project } from '../../../packages/contracts/index.ts';
-import type {
-  KnowledgeInput,
-  KnowledgeMemory,
-  KnowledgeView,
-} from '../../../packages/contracts/knowledge.ts';
+import type { KnowledgeMemory, KnowledgeView } from '../../../packages/contracts/knowledge.ts';
 import { api, client, explain } from './api';
-import { Editor, projectPath } from './ManagementForms';
+import { projectPath } from './ManagementForms';
+import { hideMemory, matchesText, memoryAccess } from './knowledgeView';
+import { KnowledgeEditor, type Save, type Write, type Edit } from './KnowledgeEditor';
 import {
-  canShareWithAgent,
-  matchesText,
-  memoryAccess,
-  memoryDraft,
-  memoryScope,
-  moveMemory,
-} from './knowledgeView';
+  date,
+  MemoryComparison,
+  MemoryEvidence,
+  MemoryHistory,
+  MemorySuggestions,
+} from './MemoryReview';
 import './projectKnowledge.css';
 
 type Props = {
@@ -27,25 +24,7 @@ type Props = {
   openEditor?: (edit: string) => void;
   openAi: () => void;
 };
-type Write = Exclude<KnowledgeInput, { op: 'read' }>;
-type Save = (input: Write) => Promise<boolean>;
-type Actions = { busy: boolean; disabled: boolean; close: () => void; save: Save; error: string };
-type Edit = {
-  op: 'save' | 'delete' | 'reset';
-  memory?: KnowledgeMemory;
-  sourcePostId?: string;
-  revision: number;
-};
 const kinds = { owner: '대표 확인', verified: '검증 기록', inferred: 'AI 추정' };
-const date = (iso: string) =>
-  new Date(iso).toLocaleString('ko-KR', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
 export function ProjectKnowledge(props: Props) {
   const { project, demo, blocked, openPost, openEditor, openAi } = props;
   const path = projectPath(project) + '/knowledge';
@@ -106,6 +85,7 @@ export function ProjectKnowledge(props: Props) {
         {
           save: '기억을 저장했습니다.',
           delete: '기억을 삭제했습니다.',
+          dismiss: '제안을 거절했습니다.',
           reset: '파일 분석 기록을 초기화했습니다.',
           refresh: '파일 구조를 확인했습니다.',
         }[input.op],
@@ -154,6 +134,7 @@ export function ProjectKnowledge(props: Props) {
     notify('');
     edit({ ...entry, revision: data.revision });
   };
+  const actions = { data, locked, scope, begin };
   return (
     <section className="know">
       <header className="know-head">
@@ -194,6 +175,7 @@ export function ProjectKnowledge(props: Props) {
           {notice}
         </p>
       )}
+      <MemorySuggestions {...actions} domain={domain} openPost={openPost} />
       <div className="know-columns">
         <div>
           {!!data.memories.length && (
@@ -223,6 +205,7 @@ export function ProjectKnowledge(props: Props) {
                   <span className={m.stale ? 'know-stale' : ''}>{memoryAccess(m)}</span>
                 </div>
                 <p>{m.text}</p>
+                <MemoryComparison {...actions} item={m} />
                 {m.sourcePostId && openPost && (
                   <button
                     type="button"
@@ -232,11 +215,22 @@ export function ProjectKnowledge(props: Props) {
                     근거 업무 · {title(m.sourcePostId)}
                   </button>
                 )}
+                <MemoryEvidence item={m} />
                 <div className="know-meta">
                   <span>
                     {kinds[m.source]} · <time dateTime={m.updatedAt}>{date(m.updatedAt)}</time>
                   </span>
                   <div className="know-controls">
+                    {(m.shareAI || m.shareAgent) && (
+                      <button
+                        type="button"
+                        className="link"
+                        disabled={locked}
+                        onClick={() => void save(hideMemory(data.revision, m))}
+                      >
+                        비공개 전환
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="link"
@@ -263,6 +257,7 @@ export function ProjectKnowledge(props: Props) {
               {all ? '접기' : '검색 결과 ' + memories.length + '건 모두 보기'}
             </button>
           )}
+          <MemoryHistory changes={data.changes} memories={data.memories} />
           {openEditor && project.domains?.some((d) => !d.archived && d.memories.length > 0) && (
             <details className="know-more">
               <summary>도메인에 따로 저장한 업무 지식</summary>
@@ -387,6 +382,35 @@ export function ProjectKnowledge(props: Props) {
             {data.truncated && (
               <p className="know-stale">분석 한도 안에서 확인한 파일만 표시합니다.</p>
             )}
+            {!data.stale && data.structure && (
+              <details className="know-environment">
+                <summary>
+                  개발 환경 · 설정 폴더 {data.structure.packages.length}개
+                  {data.structure.workflows > 0 &&
+                    ' · GitHub Actions ' + data.structure.workflows + '개'}
+                </summary>
+                <p className="mg-text">
+                  허용된 설정 파일에서 찾은 단서입니다. 명령은 실행하지 않았습니다.
+                </p>
+                {data.structure.packages.map((pkg) => (
+                  <p className="mg-text" key={pkg.path}>
+                    <strong>
+                      <bdi>{pkg.path === '.' ? '프로젝트 루트' : pkg.path}</bdi>
+                    </strong>{' '}
+                    · {pkg.tools.join(' · ')}
+                  </p>
+                ))}
+                {data.runtimes && (
+                  <p className="mg-text">
+                    이 PC의 도구 파일 · pytest {data.runtimes.python ? '발견' : '미확인'} · Rust{' '}
+                    {data.runtimes.rust ? '발견' : '미확인'}
+                  </p>
+                )}
+                {data.structure.partial && (
+                  <p className="know-stale">읽기 제한 또는 형식 오류로 일부 설정을 생략했습니다.</p>
+                )}
+              </details>
+            )}
             {!data.stale && <FileList data={data} />}
             <button
               type="button"
@@ -468,191 +492,5 @@ function FileList({ data }: { data: KnowledgeView }) {
         </button>
       )}
     </details>
-  );
-}
-
-function KnowledgeEditor({
-  project,
-  data,
-  editing,
-  busy,
-  disabled,
-  close,
-  save,
-  error,
-}: Actions & { project: Project; data: KnowledgeView; editing: Edit }) {
-  const { memory, revision, op } = editing;
-  const [draft, update] = useState(() => memoryDraft(revision, memory, editing.sourcePostId));
-  const selectedDomain = project.domains?.find((d) => d.id === draft.domainId && !d.archived);
-  const histories = data.history;
-  const source = histories.find((item) => item.postId === draft.sourcePostId);
-  const current = histories.find((item) => item.postId === draft.postId);
-  const stale =
-    revision !== data.revision ||
-    (!!memory && data.memories.find((m) => m.id === memory.id)?.stale !== memory.stale);
-  const invalid = !!draft.domainId && !selectedDomain;
-  const needsRefresh = !!draft.sourcePostId && data.stale;
-  const sourceLocked = !!draft.sourcePostId && (!source?.verified || !source.covered);
-  const shareAI = draft.shareAI && !sourceLocked && !needsRefresh;
-  const submit = () => {
-    if (op === 'delete' && memory) return save({ op, id: memory.id, revision });
-    if (op === 'reset') return save({ op, revision });
-    return save({
-      ...draft,
-      text: draft.text.trim(),
-      shareAI,
-      shareAgent: draft.shareAgent && canShareWithAgent(draft),
-    });
-  };
-  return (
-    <Editor
-      title={
-        op === 'reset'
-          ? '파일 분석 기록을 초기화할까요?'
-          : op === 'delete'
-            ? '기억을 삭제할까요?'
-            : memory
-              ? '기억 수정'
-              : '기억 추가'
-      }
-      label={op === 'reset' ? '초기화' : op === 'delete' ? '기억 삭제' : '기억 저장'}
-      close={close}
-      busy={busy}
-      submit={submit}
-      error={error}
-      destructive={op !== 'save'}
-      disabled={
-        disabled ||
-        stale ||
-        (op === 'save' &&
-          (invalid || needsRefresh || !draft.text.trim() || draft.text.length > 420))
-      }
-    >
-      {stale && (
-        <p role="alert">
-          기록이 변경되었습니다. 작성 중인 내용은 복사한 뒤 창을 닫고 다시 확인해 주세요.
-        </p>
-      )}
-      {op === 'reset' ? (
-        <p>
-          <strong>{project.name}</strong>의 파일 분석 기록을 삭제하고 근거 업무에 연결된 기억은 AI
-          공유를 끕니다. 기억 내용과 업무, 원본 파일은 유지됩니다.
-        </p>
-      ) : op === 'delete' ? (
-        <>
-          <p>
-            <strong>{project.name}</strong>에 저장한 아래 기억을 삭제합니다. 이전 업무의 보고와
-            대화는 남습니다.
-          </p>
-          <p className="know-copy">{memory?.text}</p>
-        </>
-      ) : (
-        <>
-          {draft.sourcePostId && (
-            <p className="know-copy">
-              <b>근거 업무</b>　{source?.title ?? '이전 업무'}
-              <br />
-              <small>
-                다음 업무에 필요한 내용만 직접 적어 주세요. 보고서 전체를 복사하지 않습니다.
-              </small>
-            </p>
-          )}
-          {needsRefresh && <p role="alert">파일 구조를 다시 분석한 뒤 근거를 확인하세요.</p>}
-          {memory?.stale && !needsRefresh && (
-            <p role="alert">
-              근거가 바뀌었거나 오래된 기억입니다. 내용을 확인한 뒤 다시 공유할 대상을 선택하세요.
-            </p>
-          )}
-          <label>
-            적용 범위
-            <select
-              value={memoryScope(draft)}
-              onChange={(e) => update(moveMemory(draft, e.target.value))}
-            >
-              <option value="project">프로젝트 전체</option>
-              {!!draft.domainId && !selectedDomain && (
-                <option value={'domain:' + draft.domainId} disabled>
-                  사용할 수 없는 도메인
-                </option>
-              )}
-              <optgroup label="도메인">
-                {project.domains
-                  ?.filter((d) => !d.archived)
-                  .map((d) => (
-                    <option key={d.id} value={'domain:' + d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-              </optgroup>
-              {!!draft.postId && !current && (
-                <option value={'post:' + draft.postId}>기존 업무에만 적용</option>
-              )}
-              {!!histories.length && (
-                <optgroup label="개별 업무">
-                  {histories.map((p) => (
-                    <option key={p.postId} value={'post:' + p.postId}>
-                      {p.title}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-            {invalid && <small role="alert">새 적용 범위를 선택하세요.</small>}
-          </label>
-          <label>
-            기억할 내용
-            <textarea
-              value={draft.text}
-              rows={4}
-              maxLength={420}
-              placeholder="예) 주문 취소 후 목록으로 돌아갈 때 검색 조건과 페이지를 유지합니다."
-              onChange={(e) => update({ ...draft, text: e.target.value })}
-            />
-            <small>암호, 인증 키, 개인정보는 적지 마세요. · {draft.text.length}/420</small>
-          </label>
-          <fieldset className="know-access">
-            <legend>공유 대상</legend>
-            <label className="mg-toggle">
-              <input
-                type="checkbox"
-                disabled={sourceLocked || needsRefresh}
-                checked={shareAI}
-                onChange={(e) => update({ ...draft, shareAI: e.target.checked })}
-              />
-              AI 직원이 관련 업무에서 참고
-            </label>
-            <p className="mg-text">
-              {sourceLocked
-                ? source?.verified
-                  ? '근거 업무의 참고·변경 파일이 모두 분석된 경우에만 공유할 수 있습니다.'
-                  : '검증을 마친 실제 업무만 AI에 공유할 수 있습니다. 개발 업무는 원본 반영도 필요합니다.'
-                : '선택하면 자료 전송과 공유가 허용된 관련 업무에서 이 내용을 OpenAI로 보낼 수 있습니다.'}
-            </p>
-            {canShareWithAgent(draft) ? (
-              <>
-                <label className="mg-toggle">
-                  <input
-                    type="checkbox"
-                    checked={draft.shareAgent}
-                    onChange={(e) => update({ ...draft, shareAgent: e.target.checked })}
-                  />
-                  외부 AI 조회 허용
-                </label>
-                <p className="mg-text">
-                  이 프로젝트에 연결한 외부 AI가 CLI·MCP를 통해 읽을 수 있습니다.
-                </p>
-              </>
-            ) : (
-              <p className="mg-text">
-                외부 AI에는 근거 업무가 없는 프로젝트 전체 기억만 공유할 수 있습니다.
-              </p>
-            )}
-            {!draft.shareAgent && !shareAI && (
-              <p className="know-local">현재 이 PC에만 저장합니다.</p>
-            )}
-          </fieldset>
-        </>
-      )}
-    </Editor>
   );
 }

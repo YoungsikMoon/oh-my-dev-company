@@ -1,18 +1,51 @@
 # Oh My Dev Company
 
-[한국어 안내](README.ko.md) · [Windows x64 v0.9.0 download](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.9.0) · [Screenshot tour](docs/tour.md) · Korean interface · [MIT](LICENSE)
+[한국어 안내](README.ko.md) · [Screenshot tour](docs/tour.md) · Windows x64 · Korean interface · [MIT](LICENSE)
 
-**Oh My Dev Company (OMDC) is a Windows app for running an AI development team from one task thread.**
+**Oh My Dev Company (OMDC) lets you direct an AI development team from a single task thread.** Describe a problem, agree on a plan with the AI director and review the results before changing your repository.
 
 > When I cancel an order and go back to the list, my search disappears. Keep the status filter and page number, too.
 
-Describe the problem, review the director’s draft, then follow the team as developers work in an isolated Git copy and a separate reviewer checks the result. Find the task under **Project → Domain → Channel**. You approve changes to the original repository and any push to GitHub.
+The team works in an isolated Git copy. Follow each handoff in **Project → Domain → Channel**, inspect the independent review and decide when the task is complete. You control whether to apply changes locally or push them to GitHub.
 
-[![OMDC 0.9.0 showing the sample store, its order management domain and a team discussion about restoring search filters](docs/images/domain-workspace-090.jpg)](docs/tour.md)
+**[Download v1.0.0-rc.1 for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.1/OMDC-1.0.0-rc.1-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.1/OMDC-1.0.0-rc.1-windows-x64.zip.sha256) · [Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.1) · [Stable v0.9.0](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.9.0)
 
-In the sample store, the team checks whether search filters survive a return to the order list. Review the evidence for each criterion and prepare a follow-up for any gaps.
+This is a **release candidate**. The app’s update check skips prereleases. [Back up existing data](#run-on-windows) before opening this build in normal mode.
 
-## What’s new in v0.9.0
+[![OMDC workflow in a sample project with the replay position and the team’s recorded steps](docs/images/replay-rc1.jpg)](docs/images/replay-rc1.jpg)
+
+In this simulated task, the reviewer requested a revision, the developer fixed the issue and the reviewer checked it again. Replay the handoff in **업무 흐름** (workflow). Choose **현재로** to return to the latest step. In full screen, Esc closes the details panel first. Press it again to exit full screen.
+
+## Run on Windows
+
+1. **Upgrading from a ZIP?** Close OMDC first. Back up the database, its companion files and any work copies you need under `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. Exclude the `codex-home` credential folder. The new ZIP uses the same data in normal mode. [Backup and recovery](README.ko.md#기록-보관과-이전-버전-이관)
+2. Verify the [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.1/OMDC-1.0.0-rc.1-windows-x64.zip) against its [SHA-256 file](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.1/OMDC-1.0.0-rc.1-windows-x64.zip.sha256). Extract the **entire archive** to a new local folder. The executable is unsigned and Windows may display a warning. Keep all files together. Node.js is included. The app requires [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+3. **Try the demo** without an account by running `.\omdc.exe --demo` in the extracted folder. Explore a sample project from the original request to the final report. [Follow the sample task](#3-follow-a-sample-task).
+4. **For real work**, double-click **omdc.exe**. AI tasks require a supported Microsoft Store Codex app and sign-in. Instructions and authorized materials go to OpenAI and may count toward your account quota. Development tasks also require Git.
+
+[![First-run practice screen in an empty workspace with Windows startup instructions](docs/images/first-run-rc1.jpg)](docs/tour.md)
+
+If your workspace has no projects, choose **업무 지시 연습** (practice a request). You can review a draft and close it without creating a task.
+
+Click the version beside the app name to see [release history](CHANGELOG.md), check for stable updates or open the download page. Normal mode checks GitHub on startup, when connectivity returns and every six hours while online. The demo checks only on request. Installation is manual.
+
+Source builds use a separate data location. When upgrading from 0.5, OMDC verifies a database backup before migrating to schema v4. Reports awaiting your completion decision appear under **검토 대기**. Existing local notes stay private until you choose to share them.
+
+## What changed since v0.9.0
+
+- **Find decisions faster.** The [owner dashboard](docs/images/owner-013.jpg) groups approvals, stalled runs and CI issues by project. Open a finished project to see its [completed tasks](docs/images/owner-rc1.jpg). [Recover unsent drafts](docs/owner.md) after a restart and decide whether to send them.
+- **Keep useful project rules.** Review [AI suggestions](docs/images/memory-012.jpg) with their evidence. Decide which notes to save or share in [Project knowledge](docs/knowledge.md). OMDC flags older notes and some conflicting rules for review.
+- **Check the proposed changes.** Inspect [package settings](docs/images/environment-010.jpg). In trusted projects, enable local [Python and Rust checks](docs/development-checks.md) or [browser QA](docs/browser-qa.md) for selected static pages with simulated APIs. Compare [masked layouts](docs/images/browser-011.jpg) locally. Moving or removing source files requires separate permission.
+- **Limit team calls.** Set a [daily limit per project](docs/images/usage-014.jpg) and get a warning at 80%. OMDC reserves calls for independent QA. Director chat, planning and standalone skills fall outside this limit. [How calls are counted](docs/team-usage.md)
+- **Review the exact change.** OMDC rechecks the approved report and target before applying or pushing. If a CLI or MCP response is lost, check the task before retrying. A recovered receipt confirms that OMDC saved the request. Check the task for its outcome. [Integration guide](docs/agent-tools.md)
+
+**What we tested.** In a [three-task Codex comparison](docs/verification-0-15-0.md), the 0.15.0 build used 32.4% fewer total tokens than 0.14.0. Each task ran once per version. A separate two-module trial stopped at its call limit after the first review. Billing was not measured.
+
+## Follow a sample task
+
+[![Team discussion about restoring order search filters in the sample store](docs/images/domain-workspace-090.jpg)](docs/tour.md)
+
+The following v0.9.0 examples show how to keep a rule and inspect what the team received.
 
 ### Keep a rule for the next task
 
@@ -26,9 +59,7 @@ Expand **직원별 사용량과 전달 자료** in the final report to see file,
 
 [![Sample token counts and materials for assignment, development and independent review](docs/images/usage-090.jpg)](docs/tour.md)
 
-In a live Codex comparison of three tasks run once per version, total tokens fell **29.21%** from 148,753 in v0.8.0 to 105,309 in v0.9.0. The parallel task took longer. We did not measure billing. [Method and limitations (Korean)](docs/verification-0-9-0.md)
-
-[Knowledge and sharing (Korean)](docs/knowledge.md) · [CLI and MCP queries](docs/agent-tools.md) · [Version and changelog](docs/images/version-090.jpg)
+[Knowledge and sharing (Korean)](docs/knowledge.md) · [CLI and MCP queries](docs/agent-tools.md) · [Version and changelog in v0.9.0](docs/images/version-090.jpg)
 
 ## Set a goal and review the evidence
 
@@ -53,23 +84,13 @@ The director reviews the failed criteria, the assigned developer revises the pat
 
 [Try the demo](#try-the-demo) · [Set up domains](#how-it-works) · [Connect a project](#use-a-real-project) · [GitHub and Actions](#optional-github-delivery) · [Privacy](SECURITY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
-## Run on Windows
-
-1. Get the [Windows x64 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.9.0/OMDC-0.9.0-windows-x64.zip) and its [SHA-256 checksum](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v0.9.0/OMDC-0.9.0-windows-x64.zip.sha256) from [v0.9.0](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.9.0). Verify the download before opening it. The executable is unsigned and Windows may display a warning.
-2. Extract the **entire ZIP** to a new local folder and double-click **omdc.exe**. Keep its companion files together. The ZIP includes Node.js. You need [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), Git for development and a compatible Microsoft Store Codex app for live AI work.
-3. For a simulated workspace without sign-in, run `.\omdc.exe --demo` from that folder. [See the demo screens](docs/tour.md).
-
-Select the version beside the app name for release notes, **업데이트 확인** (check for updates) and **다운로드 페이지** (open the latest release). The Windows app checks GitHub on startup, when connectivity returns and every six hours while online. The demo checks only on request. To update, close the app, extract the new ZIP into a fresh folder and launch it. Updates are manual.
-
-**Upgrading a ZIP installation?** Close OMDC and back up `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. The new ZIP uses the same data directory. When upgrading from 0.5, OMDC verifies a database backup before moving to schema v4. Previously reported tasks without a completion decision appear under **검토 대기**. Existing local notes stay private until you select one to share. Keep credentials and work databases out of shared archives. Source builds use a separate data location.
-
 ## Ask your AI about work in OMDC
 
 In the desktop app, go to **전역 설정 → 외부 AI 연동** (Global Settings → External AI). Grant **조회만** (read only) to one project. Register the bundled skill and MCP server, reopen Codex and try this request.
 
 > Which OMDC tasks need my review? For each one, list only the remaining uncertainty and the decision I need to make.
 
-The v0.9.0 CLI and MCP can look up **shared project notes, historical file paths, recorded changes and token usage** separately. Verify historical paths against the current checkout. If you already use the integration, update the skill and MCP executable path, then restart Codex.
+Use the CLI or MCP to look up **shared project notes, historical file paths, test results and token usage** separately. Check `task files` for moved and deleted paths. Verify historical paths against the current checkout. If you already use the integration, update the skill and MCP executable path, then restart Codex.
 
 External access starts off. Work management permission also allows a client to submit and cancel tasks. Only the desktop owner can authorize automatic repairs, complete or reopen tasks, apply changes or approve a push. If you move the ZIP installation, check the connection key and registered paths. [CLI examples and permission levels](docs/agent-tools.md)
 
@@ -86,7 +107,7 @@ The correction uses one extra Codex call. The [earlier survey review example](do
 
 [![Details of the missing file assignment and the director's correction](docs/images/workflow-detail.jpg)](docs/tour.md)
 
-To reorganize a project, drag a channel into another domain or choose **⋯ → 채널 이동** (move channel). Tasks and their conversations, attachments and reports move together. With **AI 추천으로 구성하기**, review the materials before sending them to OpenAI, then edit and apply the suggestions you want.
+To reorganize a project, drag a channel into another domain or choose **⋯ → 채널 이동** (move channel). Tasks and their conversations, attachments and reports move together. Copy unsent drafts first. They are deleted when the channel changes domains. With **AI 추천으로 구성하기**, review the materials before sending them to OpenAI, then edit and apply the suggestions you want.
 
 Permitted work can use domain guidance, role and skill preferences and up to three relevant, reviewed notes. Path hints never grant access. A director can draft a note from the latest completed report after you review what will be sent. Review the draft before saving. See the [domain guide and database migration notes](docs/domains.md) and [demo workspace](docs/images/domain-workspace-090.jpg).
 
@@ -167,7 +188,7 @@ npm.cmd start
 
 The native build prepares the Windows helper. The second check verifies the Codex installation and isolation settings. Open [the local board](http://127.0.0.1:3426/board). For the desktop window, stop the server with Ctrl+C and run `npm.cmd run desktop`. Both source modes need the checkout, web assets and Node worker. Run only one live instance at a time.
 
-**Codex compatibility.** OMDC supports the reviewed CLI `0.180.0-alpha.5.1` shipped with the Windows x64 Microsoft Store Codex app `26.1218.6710.0`. The compatibility review covers the signature and protocol. At runtime, OMDC checks the Store installation path and matches the executable's SHA-256 to a [reviewed CLI build](apps/server/codexBuilds.ts). A Store update can temporarily block live AI until the new build is reviewed.
+**Codex compatibility.** OMDC supports reviewed builds of CLI `0.180.0-alpha.5.1` bundled with Microsoft Store Codex for Windows x64 (`26.1218.6710.0` and `26.1218.14179.0`). The compatibility review covers the signature and protocol. At runtime, OMDC checks the Store installation path and matches the executable's SHA-256 to a [reviewed CLI build](apps/server/codexBuilds.ts). A Store update can temporarily block live AI until the new build is reviewed.
 
 1. In **전역 설정 → AI 연동** (global settings → AI connection), review **외부로 보내는 정보** (outbound data). Choose **ChatGPT로 로그인** (sign in), authenticate in your browser and return to the app. The app checks the account and available models. Account changes and sign-out apply across projects.
 2. Select **프로젝트 → ＋ 추가** (add project), choose a small local folder, verify its path and pick channels. In **조직도** (organization), you can rename the fictional team members. Use **AI 직원 관리** (AI staff) to review roles, models and access.
@@ -232,6 +253,6 @@ GitHub delivery is **off by default**. It requires a local Git repository and an
 
 ## Development and license
 
-See [Contributing](CONTRIBUTING.md) for Windows tests and cleanup, [Security](SECURITY.md) for private reporting and [Release checks](docs/release.md) for maintainers. [Design notes in Korean](README.ko.md#문서-읽는-순서) · [Example task](examples/order-flow.json)
+See [Contributing](CONTRIBUTING.md) for Windows tests and cleanup, [Security](SECURITY.md) for private reporting and [Release checks](docs/release.md) for maintainers. [Architecture and source map (Korean)](docs/03-architecture.md) · [Guides (Korean)](README.ko.md#문서-읽는-순서) · [Example task](examples/order-flow.json)
 
 Project source is licensed under [MIT](LICENSE). Open **전역 설정 → 앱 정보** to see the version, [Korean changelog](CHANGELOG.md) and searchable [third-party notices](THIRD_PARTY_NOTICES.md). Third-party components retain their own licenses.

@@ -39,7 +39,15 @@ function ContextLine({ attempt }: { attempt: Attempt }) {
       </span>
       <span>
         기억 전달 {format(context.memoryCount)}건{origins && ' (' + origins + ')'}
+        {!!context.memoryReasons?.length && ' · ' + context.memoryReasons.join(' · ')}
       </span>
+      {!!context.excludedMemoryCount && (
+        <span>
+          기억 제외 {format(context.excludedMemoryCount)}건
+          {context.excludedMemoryBytes !== undefined &&
+            ' (본문 ' + format(context.excludedMemoryBytes) + '바이트 제외)'}
+        </span>
+      )}
       <span>인계 {format(context.handoffCount)}건</span>
       {!!context.excludedSourceCount && (
         <span>

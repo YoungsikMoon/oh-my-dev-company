@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { briefReport } from '../apps/web/src/reportBrief.ts';
 import type {
   Delivery,
   FlowEvent,
@@ -29,6 +30,7 @@ function event(seq: number, fields: Partial<FlowEvent>): FlowEvent {
   };
 }
 const delivery: Delivery = {
+  approvalScope: 'd'.repeat(64),
   runId: 'r',
   postId: 'p',
   projectId: 'project',
@@ -88,6 +90,88 @@ function sample(): WorkScope {
   };
 }
 
+test('결론부터 대표 결정까지 검증 기록으로 요약하고 경로·식별자·사용량과 과거 승인을 섞지 않는다', () => {
+  const s = sample();
+  s.run.events = [
+    event(1, { attempt: { id: 'qa', node: 'Q', role: 'qa' } }),
+    event(2, {
+      kind: 'attempt.finished',
+      finish: 'qa',
+      changes: { Q: 'passed' },
+      verifiedTree: delivery.tree,
+    }),
+    { ...s.run.events[0], seq: 3, changedFiles: ['src/hidden.ts'] },
+  ];
+  s.run.seq = 3;
+  s.report!.body =
+    '[Codex 격리 개발 · 검토 완료] 검토\n취소 주문을 합계에서 제외했습니다.\nsrc/hidden.ts:7 · 0111222333\n\n### 실행 기록\n3턴 · 410 토큰';
+  const parsed = { files: [{ path: 'src/hidden.ts' }], added: 8, removed: 2 };
+  const summary = briefReport(s, { review: delivery, parsed });
+  assert(summary);
+  assert.deepEqual(Object.keys(summary), [
+    'conclusion',
+    'changes',
+    'checks',
+    'files',
+    'risk',
+    'decision',
+  ]);
+  assert.match(summary.changes, /취소 주문/);
+  assert.match(summary.checks, /독립 QA 통과/);
+  assert.match(summary.files, /1개.*8줄.*2줄/);
+  assert.match(summary.decision, /원본 반영/);
+  assert.doesNotMatch(JSON.stringify(summary), /hidden|토큰|0111222333|aaaaaaaa/);
+  assert.doesNotMatch(
+    briefReport(s, { review: { ...delivery, commit: 'x' }, parsed })!.files,
+    /8줄/,
+  );
+  s.run.events[1].verifiedTree = 'other';
+  assert.doesNotMatch(briefReport(s)!.checks, /통과/);
+  s.post.githubState = 'waiting';
+  assert.match(briefReport(s)!.conclusion, /승인/);
+  assert.match(briefReport(s)!.decision, /GitHub.*승인 범위/);
+  assert.doesNotMatch(JSON.stringify(briefReport(s)), /진행 중|기다리세요/);
+  s.post.githubState = 'checking';
+  assert.match(briefReport(s)!.conclusion, /진행 중/);
+  assert.match(briefReport(s)!.decision, /기다리세요/);
+  s.post.githubState = 'failed';
+  assert.match(briefReport(s)!.risk, /GitHub|CI/);
+  assert.doesNotMatch(briefReport(s)!.decision, /업무 완료/);
+  s.post.runId = 'new';
+  assert.match(briefReport(s)!.decision, /최신 회차/);
+  assert.doesNotMatch(briefReport(s)!.checks, /GitHub|CI/);
+  s.run.seq = 2;
+  assert.equal(briefReport(s), undefined);
+});
+
+test('실패·모의·혼합 이력을 성공 판단에 쓰지 않고, 대표 보완 결과는 직접 검증과 구분한다', () => {
+  const s = sample();
+  s.report!.body = '실행했습니다.\n경로 D:\\secret\\hide.ts';
+  s.report!.actual = 0;
+  assert.match(briefReport(s)!.conclusion, /모의/);
+  assert.doesNotMatch(briefReport(s)!.checks, /통과/);
+  assert.doesNotMatch(JSON.stringify(briefReport(s)), /secret/);
+  s.report!.actual = 1;
+  s.run.status = s.run.events[0].status = s.post.status = 'failed';
+  assert.match(briefReport(s)!.conclusion, /실패|완료하지 못/);
+  assert.doesNotMatch(briefReport(s)!.decision, /원본 반영|업무 완료/);
+  s.post.addenda = [
+    {
+      id: 'a',
+      runId: 'r',
+      reportId: 'c',
+      version: 2,
+      answerId: 'a',
+      commentId: 'b',
+      createdAt: '',
+      body: '대표가 결과를 제공했습니다.',
+    },
+  ];
+  assert.match(briefReport(s)!.changes, /보완.*대표/);
+  assert.doesNotMatch(briefReport(s)!.checks, /통과/);
+  assert.equal(briefReport({ ...s, report: { ...s.report!, runId: 'other' } }), undefined);
+});
+
 test('현재 회차에 속하는 실제 개발 결과만 승인하고 원본 반영 후에만 완료 표시한다', () => {
   const s = sample();
   assert.equal(deliveryReason(s), '');
@@ -105,6 +189,7 @@ test('현재 회차에 속하는 실제 개발 결과만 승인하고 원본 반
   assert.ok(canComplete(s, { ...delivery, applied: true }));
   assert.ok(!canApprove(s, { ...delivery, applied: true }));
   assert.ok(!canApprove(s, { ...delivery, diff: '' }));
+  assert.ok(!canApprove(s, { ...delivery, approvalScope: '' }));
   assert.ok(!canApprove(s, { ...delivery, base: 'not-a-commit' }));
   assert.ok(!canApprove({ ...s, execution: 'demo' }, delivery));
   assert.ok(!canApprove({ ...s, report: undefined }, delivery));

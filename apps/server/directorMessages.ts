@@ -273,7 +273,7 @@ export function failTurn(
 // untrusted keys, a split escape sequence or an unfinished sensitive word.
 function safePrefix(raw: string) {
   const match =
-    /^\s*\{\s*"kind"\s*:\s*"(?:answer|clarify|draft|revise|follow|supplement|separate)"\s*,\s*"text"\s*:\s*"((?:[^"\\]|\\.)*)(")?/.exec(
+    /^\s*\{\s*"kind"\s*:\s*"(?:answer|clarify|draft|revise|follow|supplement|separate|opinion|resume|review)"\s*,\s*"text"\s*:\s*"((?:[^"\\]|\\.)*)(")?/.exec(
       raw,
     );
   if (!match) return '';

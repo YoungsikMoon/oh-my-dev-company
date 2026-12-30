@@ -2,7 +2,9 @@ mod agent;
 pub use agent::credential::agent_credential;
 mod commands;
 mod db;
+mod drafts;
 mod github;
+mod owner;
 mod projects;
 mod queries;
 

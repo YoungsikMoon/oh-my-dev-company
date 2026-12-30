@@ -3,7 +3,7 @@ import { Dialog, DialogTitle, DialogContent } from '@mui/material';
 import { ArrowRight, BookOpen, List, FolderPlus, Sparkles } from 'lucide-react';
 import type { Domain, Board } from '../../../packages/contracts/index.ts';
 import { Editor, projectPath, type Area } from './ManagementForms';
-import { byDomain, projectDomains } from './domainView';
+import { byDomain, projectDomains, movedDraftNotice } from './domainView';
 import { DomainForm, initialDomain, updateFields } from './DomainFields';
 import { DomainIdeas, DomainKnowledge } from './DomainAdvice';
 
@@ -168,6 +168,13 @@ function Relocate({
           <strong>{board?.name}</strong> 채널의 업무와 대화, 승인 내역도 함께 이동합니다.
         </p>
       )}
+      <p role="alert">
+        {domain
+          ? children.length
+            ? '이 도메인과 하위 채널의 미전송 지시·댓글·답글 초안은 삭제됩니다. 필요한 글은 먼저 복사하세요.'
+            : '이 도메인의 미전송 지시 초안은 삭제됩니다. 필요한 글은 먼저 복사하세요.'
+          : movedDraftNotice}
+      </p>
       {!!children.length && !destinations.length && (
         <p role="alert">채널을 옮길 다른 도메인을 먼저 추가하거나 복원해 주세요.</p>
       )}

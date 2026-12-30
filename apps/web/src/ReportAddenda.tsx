@@ -5,6 +5,9 @@ import type { Comment, PostDetail, Result, Run } from '../../../packages/contrac
 import type { ReportAddendum } from '../../../packages/contracts/director.ts';
 import { api, explain, refresh } from './api';
 import { Markdown } from './Markdown';
+import { ReportBrief } from './ReportBriefPanel';
+import type { WorkScope } from './resultData';
+import type { DeliveryState } from './DeliveryReview';
 import './reportAddenda.css';
 
 function versions(post: PostDetail, reportId: string) {
@@ -212,12 +215,16 @@ export function ReportAddenda({
   post,
   report,
   run,
+  scope,
+  delivery,
   disabled,
   verify,
 }: {
   post: PostDetail;
   report: Comment;
   run: Run;
+  scope: WorkScope;
+  delivery: DeliveryState;
   disabled: boolean;
   verify?: (seed: string) => void;
 }) {
@@ -232,39 +239,43 @@ export function ReportAddenda({
   );
   return (
     <section className="wr-summary">
-      {latest ? (
-        <>
-          <h3>보완된 보고 · AI 기술이사 분석</h3>
-          <Revision post={post} item={latest} />
-          <History post={post} report={report} items={prior} />
-          <p className="wr-supplement-note">
-            대표가 공유한 결과와 추정치는 OMDC의 직접 검증 기록과 구분됩니다.
-          </p>
-          {verify && (
-            <button
-              type="button"
-              className="link"
-              disabled={disabled}
-              onClick={() =>
-                verify(
-                  '아래 보고서 보완 내용에서 대표가 제공한 결과와 추정치를 구분하고, 확인 가능한 근거로 추가 검증해 주세요. 검증하지 못한 항목과 사유도 명시해 주세요.\n\n' +
-                    latest.body,
-                )
-              }
-            >
-              <ListChecks size={15} /> 추가 검증 요청
-            </button>
-          )}
-        </>
-      ) : (
-        <>
-          <h3>{report.actual ? '업무 수행 요약' : '모의 실행 요약'}</h3>
+      <ReportBrief
+        scope={scope}
+        delivery={delivery}
+        label={latest ? '보완 내용과 이전 버전' : undefined}
+      >
+        {latest ? (
+          <>
+            <h3>보완된 보고 · AI 기술이사 분석</h3>
+            <Revision post={post} item={latest} />
+            <History post={post} report={report} items={prior} />
+            <p className="wr-supplement-note">
+              대표가 공유한 결과와 추정치는 OMDC의 직접 검증 기록과 구분됩니다.
+            </p>
+          </>
+        ) : (
           <Markdown
             text={report.body}
             report={{ title: post.title, lead: report.leadName, run }}
             runId={report.runId}
+            collapsible={false}
           />
-        </>
+        )}
+      </ReportBrief>
+      {latest && verify && (
+        <button
+          type="button"
+          className="link"
+          disabled={disabled}
+          onClick={() =>
+            verify(
+              '아래 보고서 보완 내용에서 대표가 제공한 결과와 추정치를 구분하고, 확인 가능한 근거로 추가 검증해 주세요. 검증하지 못한 항목과 사유도 명시해 주세요.\n\n' +
+                latest.body,
+            )
+          }
+        >
+          <ListChecks size={15} /> 추가 검증 요청
+        </button>
       )}
       {pending?.answerId && verify && (
         <AcceptSupplement post={post} answerId={pending.answerId} disabled={disabled} />
