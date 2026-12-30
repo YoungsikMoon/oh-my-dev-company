@@ -1,20 +1,46 @@
 # 설치 전 둘러보기 · Product tour
 
-[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 출시 후보](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.3) · [최신 정식판](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest)
+[한국어 안내](../README.ko.md) · [English guide](../README.md) · [Windows x64 v1.0.0 ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip) · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip.sha256) · [릴리스 노트 · Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0)
 
-## v1.0.0-rc.3 · 업무 찾기부터 최종 검토까지
+## v1.0.0 · 처음 시작하기 · Welcome
 
-로그인 없이 체험하려면 ZIP을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. 아래는 가상 프로젝트를 사용한 출시 후보 화면입니다. 이미지를 누르면 크게 볼 수 있습니다.
+ZIP 전체를 새 폴더에 풀고 **omdc.exe**를 여세요. 기존 데이터가 없으면 시작 화면이 열립니다. **예시 프로젝트 열기**를 누르면 로그인 없이 별도 창에서 업무를 둘러볼 수 있습니다. 이미 프로젝트가 있다면 압축을 푼 폴더에서 `.\omdc.exe --demo`를 실행하세요. 예시 창을 닫으면 임시 데이터가 삭제됩니다.
+
+Extract the entire ZIP into a new folder and open **omdc.exe**. With no existing data, OMDC opens the welcome screen. Choose **예시 프로젝트 열기** to explore a sample project in a separate window without signing in. If you already have projects, run `.\omdc.exe --demo` from the extracted folder. Closing the sample window removes its temporary data.
+
+[![로그인과 예시 프로젝트 선택 · Choose sign-in or a sample project](images/desktop-start-100.jpg)](images/desktop-start-100.jpg)
+
+*첫 화면은 등록된 프로젝트와 로그인한 계정이 없는 가상 데스크톱 환경입니다. 다른 v1.0.0 화면은 데모에서 촬영했습니다.*
+
+*The welcome screen shows a simulated desktop with no projects or signed-in account. The other v1.0.0 screenshots come from the demo.*
+
+<a id="registration"></a>
+
+## 프로젝트 등록 · Set up a project
+
+내 폴더로 시작하려면 **프로젝트 등록** 또는 **프로젝트 → ＋ 추가**를 여세요. **폴더 선택**을 누르거나 경로를 붙여 넣고 Enter를 누르세요. 자동 입력된 이름을 확인한 뒤 **프로젝트 등록**을 누르면 **기본 → 일반 업무**에서 시작합니다. 채널과 표시 설정은 **채널 구성과 프로젝트 꾸미기**에서 바꿀 수 있습니다. AI에 자료를 보내려면 별도로 허용해야 합니다.
+
+To use your own folder, choose **프로젝트 등록** or **프로젝트 → ＋ 추가**. Select a folder or paste its path and press Enter. Confirm the suggested name and select **프로젝트 등록** to start in **기본 → 일반 업무**. Expand **채널 구성과 프로젝트 꾸미기** to customize channels or appearance. Sharing files with AI requires separate permission.
+
+[![기본 도메인과 일반 업무 채널을 확인하는 등록 화면 · Project setup](images/registration-100.jpg)](images/registration-100.jpg)
+
+## 지시부터 최종 검토까지 · From request to review
+
+일반 모드에서 **ChatGPT로 로그인**을 누르고 브라우저에서 인증하세요. 프로젝트에서 기술이사 대화를 켠 뒤 **새 업무 지시 → 의논하기**에서 원하는 결과를 설명하세요. **프롬프트 만들기**로 초안을 받아 지시문과 전송 자료를 확인하고 **이대로 업무 지시**를 누르면 실행됩니다.
+
+In normal mode, choose **ChatGPT로 로그인** and sign in through your browser. Enable director chat for your project, then describe your goal in **새 업무 지시 → 의논하기**. Select **프롬프트 만들기** to draft the task. Review the instructions and materials before selecting **이대로 업무 지시** to start.
 
 ### 검토할 업무 찾기 · Find a task
 
-대표실에서 **업무 현황**을 열어 진행 상황을 확인하세요. 비어 있는 상태는 **상태 더 보기**로 펼칠 수 있습니다. 제목이나 대화 내용이 기억나면 업무 목록에서 검색하고, 담당자나 상태로 찾으려면 **필터 및 정렬**을 여세요.
+대표실에서 **업무 현황**을 열어 진행 상황을 확인하세요. 비어 있는 상태는 **상태 더 보기**로 펼칠 수 있습니다. 제목이나 대화 내용이 기억나면 업무 목록에서 검색하고, 담당자나 상태로 찾으려면 **필터 및 정렬**을 여세요. 한글 조합 중에는 검색을 기다립니다. **필터 초기화**를 눌러도 검색어와 현재 위치는 그대로입니다.
 
-Open **업무 현황** for an overview. Search the task list by title or conversation, or open **필터 및 정렬** to filter by assignee and status.
+Open **업무 현황** for an overview. Use **상태 더 보기** to see empty categories. Search by title or conversation, or open **필터 및 정렬** to filter by assignee and status. Search waits until Korean input is composed. **필터 초기화** keeps your query and current view.
 
 **대표 확인**에서 검토를 기다리는 업무를 선택하면 최종 보고가 열립니다. 보고를 읽은 뒤 **업무 완료**나 **보완 요청**을 선택하세요.
 
-[![검토 대기 중인 보고의 결론과 다음 결정 · Review a report before closing a task](images/decision-rc3.jpg)](images/decision-rc3.jpg)
+Select a task awaiting review under **대표 확인**. Read the final report, then choose **업무 완료** to close the task or **보완 요청** to request changes.
+
+[![검토 대기 중인 보고의 결론과 다음 결정 · Review a report before closing a task](images/decision-100.jpg)](images/decision-100.jpg)
 
 <a id="attachments"></a>
 
@@ -24,11 +50,15 @@ Open **업무 현황** for an overview. Search the task list by title or convers
 
 > 이미지 속 출고 건수와 문서의 목표를 비교해 주세요. 어느 센터부터 지원하면 좋을까요?
 
-[![출고 현황 이미지와 검수 기준 문서를 첨부하고 전송 전에 확인하는 화면 · Two attachments before sending](images/attachments-rc3.jpg)](images/attachments-rc3.jpg)
+In **주문 관리 → 기본 → 일반 업무**, a sample shipment chart shows actual counts and a Word document lists targets by site. Drop both into the composer and ask which site needs help first.
+
+[![출고 현황 이미지와 검수 기준 문서를 첨부하고 전송 전에 확인하는 화면 · Two attachments before sending](images/attachments-100.jpg)](images/attachments-100.jpg)
 
 **출고 검수 기준.docx**를 눌러 이 PC에서 읽은 본문을 확인하세요. 필요한 항목이 빠졌거나 민감한 정보가 보이면 첨부를 빼고 자료를 수정하세요. 기술이사에게 보낼 때는 첨부 개수와 자료 종류를 확인한 뒤 **이번 요청에만 OpenAI로 전송**을 선택합니다.
 
-[![Word에서 추출한 센터별 목표와 집계 기준 · Preview the extracted text before sharing](images/attachment-preview-rc3.jpg)](images/attachment-preview-rc3.jpg)
+Open **출고 검수 기준.docx** to check the extracted text on this PC. Remove and revise the document if anything is missing or sensitive. Review the file count and types, then choose **이번 요청에만 OpenAI로 전송** to share approved images, file names and extracted text with OpenAI for this request only.
+
+[![Word에서 추출한 센터별 목표와 집계 기준 · Preview the extracted text before sharing](images/attachment-preview-100.jpg)](images/attachment-preview-100.jpg)
 
 | 자료 | 한도 | 확인할 점 |
 | --- | --- | --- |
@@ -38,33 +68,47 @@ Open **업무 현황** for an overview. Search the task list by title or convers
 
 이미지와 파일을 합쳐 **6개**, 파일에서 읽은 텍스트는 합계 **30,000자**까지입니다. 데모에서는 기존 예시 업무의 **대화**에서 미리보기를 체험할 수 있습니다. 위 두 장은 전송 전 화면입니다. 실제 AI 답변을 받으려면 일반 모드에서 기술이사 대화를 켜고 로그인해야 합니다.
 
-In a sample task, drop a shipment chart and a Word document into the composer. Click the document to check what OMDC extracted. These screenshots show the review step before sending. The demo uses simulated responses. Live chat shares approved images, file names and extracted text with OpenAI for the current request.
+The demo lets you preview files in an existing sample task. These screenshots show the step before sending. Live answers require normal mode, sign-in and director chat enabled for the project. Attach up to **six items** with **30,000 extracted characters** in total.
+
+| Material | Limit | What to check |
+| --- | --- | --- |
+| JPG, PNG, WebP | 15 MiB per image | OMDC converts display images to JPEG. |
+| Code, logs, CSV, text | 120 KiB per file | Use UTF-8 or UTF-16 with a byte order mark. |
+| PDF, DOCX, XLSX, PPTX | 10 MiB per file, up to 100 pages per PDF | OMDC reads text and saved cell values. Attach scans and pictures separately. |
+
+대화 중 전송 결과가 불확실하면 **확인 후 재시도**를 누르세요. 저장된 기록이 없을 때만 같은 요청을 다시 보냅니다.
+
+If message delivery is unclear, select **확인 후 재시도**. OMDC checks for an existing record and resends the same request only if it finds none.
 
 ### 첫 지시 연습 · First task
 
-프로젝트가 없는 화면에서 **업무 지시 연습**을 눌러 초안을 확인해 보세요. 연습을 닫으면 업무가 등록되지 않습니다. 이미 예시 프로젝트가 있다면 바로 **업무 흐름**을 열어보세요.
+프로젝트가 없을 때 **업무 지시 연습**을 누르면 AI 호출이나 업무 등록 없이 초안을 확인할 수 있습니다. 아래 화면은 데모에서 실행 안내를 펼친 모습입니다. 예시 업무가 있다면 바로 **업무 흐름**을 열어보세요.
 
-[![첫 업무 연습과 데모 실행 안내 · Practice without signing in](images/first-run-rc3.jpg)](images/first-run-rc3.jpg)
+With no projects, use **업무 지시 연습** to try a draft without calling AI or creating a task. The demo screen below shows the expanded startup instructions. If a sample task is available, open **업무 흐름** to explore its workflow.
+
+[![첫 업무 연습과 데모 실행 안내 · Practice without signing in](images/first-run-100.jpg)](images/first-run-100.jpg)
 
 ### 검토와 보완 · Review and rework
 
 예시 업무에서 두 직원이 나눠 작업한 뒤 QA가 보완을 요청했습니다. 수정과 재검증을 거쳐 보고를 준비하는 시점입니다. 상단은 현재 업무 상태, **기록 보기**는 선택한 과거 시점을 표시합니다. **현재로**를 누르면 최신 기록으로 돌아옵니다.
 
-[![두 직원의 작업이 독립 검증에서 합쳐지고 보완과 재검증으로 이어지는 화면 · Replay the QA handoff](images/replay-rc3.jpg)](images/replay-rc3.jpg)
+[![두 직원의 작업이 독립 검증에서 합쳐지고 보완과 재검증으로 이어지는 화면 · Replay the QA handoff](images/replay-100.jpg)](images/replay-100.jpg)
 
-이 예시의 모든 작업은 **기본 / 일반 업무**에서 진행해 상단에 경로가 한 번 표시됩니다. 채널이 다르면 각 카드에 경로가 보입니다. 작업 제목은 두 줄까지 표시합니다. 카드를 클릭하거나 키보드로 선택하고 Enter를 눌러 전체 제목과 담당자, 검토 근거를 확인하세요.
+이 예시의 모든 작업은 **기본 / 일반 업무**에서 진행해 상단에 경로가 한 번 표시됩니다. 채널이 다르면 각 카드에 경로가 보입니다. 작업 제목은 두 줄까지 표시합니다. 카드를 클릭하거나 키보드로 선택하고 Enter를 눌러 전체 제목과 담당자, 검토 근거를 확인하세요. 배율을 누르면 **100%**로 돌아가며 좁은 화면에서는 **순서 보기**를 사용할 수 있습니다. 전체 화면에서 Esc를 누르면 상세 창이 닫히고 한 번 더 누르면 전체 화면에서 나옵니다.
 
-Click the zoom percentage for a **100%** view, or switch to **순서 보기** for a list on smaller screens. Select a card and press Enter for details. In full screen, press Esc once to close the panel and again to exit full screen.
+Two people worked in parallel before QA requested a revision. This replay shows report preparation after the fix and second review. The header shows the current task status and **기록 보기** shows the selected point in time. Choose **현재로** to return to the latest step.
+
+The sample uses one channel, so its path appears once in the header. For work across channels, each card shows its own path. Titles wrap to two lines. Click a card or select it and press Enter to see the full title, assignee and evidence. Click the zoom percentage for a **100%** view or choose **순서 보기** for a list. In full screen, press Esc once to close the panel and again to exit full screen.
 
 ### 완료한 업무 다시 열기 · Completed tasks
 
 **업무 현황 → 프로젝트**에서 완료한 업무만 있는 프로젝트를 선택하면 **업무 완료** 목록이 열립니다. 업무 제목을 눌러 대표가 검토한 최종 보고를 다시 확인하세요.
 
-[![주문 관리 프로젝트의 완료 목록 · Reopen a finished task](images/owner-rc3.jpg)](images/owner-rc3.jpg)
+[![주문 관리 프로젝트의 완료 목록 · Reopen a finished task](images/owner-100.jpg)](images/owner-100.jpg)
 
-**최종 보고**에서 결론과 대표가 결정할 일, 미확인 사항을 먼저 살펴보세요. 원문과 근거를 펼치면 검증 결과를 대조할 수 있습니다. 완료한 업무에서 질문해도 완료 상태가 유지됩니다.
+**최종 보고**에서 결론과 대표가 결정할 일, 미확인 사항을 먼저 살펴보세요. 원문과 근거를 펼치면 검증 결과를 대조할 수 있습니다. 완료한 업무에서 질문해도 완료 상태가 유지됩니다. 다음 항목부터는 이전 버전의 화면입니다.
 
-Open a finished project under **업무 현황 → 프로젝트** to see its completed tasks. Choose a title to read the conclusion, the owner’s decision and remaining risks. Expand the report to inspect the evidence. The following sections show earlier versions.
+Open a finished project under **업무 현황 → 프로젝트** to see its completed tasks. Choose a title to read the conclusion, the owner’s decision and remaining risks. Expand the report to inspect the evidence. Asking a question leaves the task complete. The following sections show earlier versions.
 
 ## v0.9.0 · 업무에서 배운 규칙을 다음 업무에 쓰기
 

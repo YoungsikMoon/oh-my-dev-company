@@ -278,6 +278,26 @@ pub fn completion_allowed(db: &Connection, post_id: &str, body: &Value) -> Resul
         ])?)
 }
 
+// CLI and MCP only need counters. One snapshot covers all allowed projects
+// without loading task previews, staff or the event cursor for each one.
+pub(crate) fn agent_counts(db: &Connection, project_ids: &str) -> Result<Value> {
+    let totals = FILTERS
+        .iter()
+        .filter(|(key, _)| matches!(*key, "running" | "pendingReview" | "approval"))
+        .map(|(key, condition)| format!("COUNT(*) FILTER (WHERE {condition}) AS \"{key}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(db.query_row(
+        &format!(
+            "WITH matches AS ({BOARD} WHERE owner.archived=0
+           AND p.projectId IN (SELECT value FROM json_each(?1)))
+         SELECT {totals} FROM matches"
+        ),
+        [project_ids],
+        object,
+    )?)
+}
+
 pub fn list(db: &Connection, query: &Value) -> Result<Value> {
     let status = query["status"].as_str().unwrap_or("all");
     let (_, condition) = FILTERS

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { ChildProcess, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { createCodexClient } from '../apps/server/codex.ts';
-import { disabledFeatures } from '../apps/server/codex-process.ts';
+import { codexCloser, CodexError, disabledFeatures } from '../apps/server/codex-process.ts';
 import { loginAddress, maskedAccount } from '../apps/server/codexBrowser.ts';
 import { createOffice } from '../apps/server/server.ts';
 import type { AiConnection } from '../packages/contracts/ai.ts';
@@ -40,7 +42,7 @@ type Mode =
   | 'noModels'
   | 'noLogout'
   | 'browserError';
-function fixture(mode: Mode) {
+function fixture(mode: Mode, failClose = false) {
   const signal = new AbortController();
   const calls: string[] = [];
   const homes: boolean[] = [];
@@ -64,6 +66,7 @@ function fixture(mode: Mode) {
         async close() {
           closes++;
           stdout.destroy();
+          if (failClose) throw new CodexError('종료 확인 실패');
         },
         write(line: string) {
           const { id, method, params } = JSON.parse(line);
@@ -124,6 +127,63 @@ function fixture(mode: Mode) {
     counts: () => [opens, closes],
   };
 }
+
+test('인증 거부와 종료 확인 실패를 함께 알리고 종료 미확인 시 연결 성공으로 처리하지 않는다', async () => {
+  await assert.rejects(
+    fixture('denied', true).change(),
+    /로그인을 완료하지 못했습니다.*종료 확인 실패/,
+  );
+  const f = fixture('ok', true);
+  await assert.rejects(f.change(), /종료 확인 실패/);
+  assert.deepEqual(f.homes, [true]);
+});
+
+test('프로세스 종료와 스트림 닫힘을 구분하고 늦게 종료돼도 한 번만 정리한다', async () => {
+  for (const late of [false, true]) {
+    const child = new ChildProcess();
+    let calls = 0;
+    const close = codexCloser(
+      child,
+      () => {
+        calls++;
+      },
+      late ? 10 : 500,
+    );
+    const result = close();
+    assert.equal(close(), result);
+    if (late) await assert.rejects(result, /종료를 확인하지 못했습니다/);
+    assert.equal(calls, 0);
+    child.emit('exit', 0, null);
+    if (!late) await result;
+    await Promise.resolve();
+    assert.equal(calls, 1);
+    child.emit('close', 0, null);
+    await Promise.resolve();
+    assert.equal(calls, 1);
+  }
+});
+
+test('출력 중인 실제 자식 프로세스를 종료하고 작업 공간을 정리한다', async () => {
+  const child = spawn(
+    process.execPath,
+    ['-e', 'process.stdout.write("ready");setTimeout(()=>{},10000)'],
+    {
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'ignore'],
+    },
+  );
+  let cleaned = false;
+  const close = codexCloser(child, () => {
+    assert.ok(child.exitCode !== null || child.signalCode !== null);
+    cleaned = true;
+  });
+  try {
+    await once(child.stdout, 'data');
+  } finally {
+    await close();
+  }
+  assert.equal(cleaned, true);
+});
 
 test('ChatGPT 인증 완료 후 새 격리 세션에서 모델과 계정만 확인하고 식별 정보는 가린다', async () => {
   const f = fixture('ok');

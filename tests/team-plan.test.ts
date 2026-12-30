@@ -184,6 +184,24 @@ test('잘못된 파일과 함께 권한·채널·선행 관계 오류가 있으�
   }
 });
 
+test('결과불명은 실제 전송한 직원에게만 귀속하고 전송 전 중단된 직원에게 복제하지 않는다', async () => {
+  const plan = validatePlan([job('dev'), job('ops')], 'dev', roles, 4, []);
+  const unknown = Object.assign(new Error('응답 유실'), { unknown: true });
+  let cancelled: unknown;
+  const work = runPlan(plan, async ({ role }, _inputs, checkPlan) => {
+    if (role === 'ops') throw unknown;
+    await flush();
+    try {
+      checkPlan();
+    } catch (error) {
+      cancelled = error;
+      throw error;
+    }
+  });
+  await assert.rejects(work, (error) => error === unknown);
+  assert.ok(cancelled instanceof Error && !('unknown' in cancelled));
+});
+
 test('선행 거절 뒤 후속 업무는 시작하지 않고 진행 중인 동료의 늦은 결과불명 오류를 우선 보존한다', async () => {
   const plan = validatePlan([job('dev'), job('front', ['dev']), job('ops')], 'dev', roles, 5, []);
   const gate = barrier();

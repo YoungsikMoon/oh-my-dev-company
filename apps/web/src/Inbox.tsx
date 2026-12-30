@@ -180,7 +180,7 @@ type InboxProps = {
   choices: Project[];
   go: (view: View) => void;
   search: string;
-  setSearch: (v: string) => void;
+  setSearch: (v: string, composing?: boolean) => void;
   available: boolean;
   compose: () => void;
   list?: ListResult;
@@ -219,7 +219,9 @@ export function Inbox({
   const intro = readOnly
     ? '읽기 전용 공간입니다. 이전 기록을 확인할 수 있습니다.'
     : channel?.description || channel?.collaboration || domain?.description || group?.description;
-  const filtered = !!(search || filter !== 'all' || view.assignee || view.sort);
+  const hasFilters = !!(filter !== 'all' || view.assignee || view.sort);
+  const filtered = !!search || hasFilters;
+  const composing = useRef(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersButton = useRef<HTMLButtonElement>(null);
   const applied = [
@@ -233,6 +235,10 @@ export function Inbox({
   function resetList() {
     setSearch('');
     go({ project: view.project, domain: view.domain, board: view.board });
+  }
+  function clearFilters() {
+    go({ project: view.project, domain: view.domain, board: view.board, q: search.trim() });
+    filtersButton.current?.focus();
   }
   const pages = Math.max(1, Math.ceil((list?.total ?? 0) / limit));
   const selectedRow = useRef<HTMLElement>(null);
@@ -283,7 +289,15 @@ export function Inbox({
               placeholder="제목, 본문, 대화 검색"
               aria-label="업무 검색"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onCompositionStart={(e) => {
+                composing.current = true;
+                setSearch(e.currentTarget.value, true);
+              }}
+              onCompositionEnd={(e) => {
+                composing.current = false;
+                setSearch(e.currentTarget.value);
+              }}
+              onChange={(e) => setSearch(e.target.value, composing.current)}
             />
           </label>
           <button
@@ -307,7 +321,7 @@ export function Inbox({
               className="filter-clear"
               aria-label="필터 초기화"
               title="필터 초기화"
-              onClick={resetList}
+              onClick={clearFilters}
             >
               <X size={15} />
             </button>
@@ -374,12 +388,12 @@ export function Inbox({
               <option value="created">최근 생성순</option>
             </select>
           </label>
-          {filtered && (
+          {hasFilters && (
             <button
               className="filter-clear"
               title="필터 초기화"
               aria-label="필터 초기화"
-              onClick={resetList}
+              onClick={clearFilters}
             >
               필터 초기화
             </button>

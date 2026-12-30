@@ -250,9 +250,11 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
   await send('Page.reload', { ignoreCache: true });
   await field('.om-write .om-prompt');
   const code = { name: 'sum.ts', text: 'export const add = (a:number,b:number) => a+b;' };
+  await atLatest();
   await attach('paste', [code, image]);
   const consent = '.om-write .om-image-consent input';
   await field(consent);
+  await atLatest();
   assert.equal(await evaluate(() => document.querySelector('.om-send').disabled), true);
   assert.equal(await evaluate(() => document.querySelector('.om-prompt').disabled), true);
   await checkConsentFocus('.om-write');
@@ -265,8 +267,32 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
   );
   await click(consent);
   await size(1240, 680);
+  await atLatest();
   assert.ok(await readEarlier(), 'The fixture must have earlier messages to scroll to');
+  // Lose one request before it reaches the test server. Only the explicit
+  // reconciliation may retry it, with the original key and attachment consent.
+  await evaluate(() => {
+    const original = window.fetch.bind(window);
+    window.directorKeys = [];
+    window.fetch = (path, options) => {
+      if (String(path).endsWith('/director')) {
+        window.directorKeys.push(options.headers['Idempotency-Key']);
+        if (window.directorKeys.length === 1) return Promise.reject(new TypeError('Offline'));
+      }
+      return original(path, options);
+    };
+  });
   await click('.om-write .om-send');
+  await wait(() => document.querySelector('.om-hint')?.innerText.includes('확인 후 재시도'));
+  assert.equal(calls.length, 0);
+  assert.equal(await evaluate(() => document.querySelector('.om-prompt').disabled), true);
+  assert.equal(await evaluate(() => document.querySelector('.om-write textarea').readOnly), true);
+  assert.equal(
+    await evaluate(() => document.querySelector('.om-image-consent input').checked),
+    false,
+  );
+  await field(file(code.name));
+  await click('.om-hint button', '확인 후 재시도');
   await field(file(code.name, '.om-saved-files'));
   await wait(() => document.body.innerText.includes('문서 확인 테스트 응답'));
   await atLatest();
@@ -279,6 +305,9 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
   await atLatest();
   await size(1440, 930);
   assert.equal(calls.length, 1);
+  const keys = await evaluate(() => window.directorKeys);
+  assert.equal(keys.length, 2);
+  assert.ok(keys[0] && keys[0] === keys[1]);
   assert.deepEqual(calls[0].payload.files, [code, note]);
   assert.doesNotMatch(JSON.stringify(calls[0].payload), /Report 2026|분기 요약\.pdf/);
   assert.equal(calls[0].images.length, 1);
@@ -378,8 +407,7 @@ async function attachments({ url, send, evaluate, field, click, size, snap, wait
     '이미지 속 출고 건수와 문서의 목표를 비교해 주세요. 어느 센터부터 지원하면 좋을까요?',
   );
   assert.equal(await evaluate(() => document.querySelector('.om-send').disabled), true);
-  if (await evaluate(() => !!document.querySelector('.om-jump'))) await click('.om-jump');
-  await wait(() => !document.querySelector('.om-jump'));
+  await atLatest();
   await snap('attachments', true);
   await click(file(name));
   await field('.om-file-text');

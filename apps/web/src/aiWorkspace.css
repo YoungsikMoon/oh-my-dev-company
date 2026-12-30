@@ -288,6 +288,23 @@
 }
 .aw-box {
   gap: 14px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.aw-sample {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.aw-sample h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.aw-welcome summary {
+  line-height: 1.6;
+  padding-block: 6px;
 }
 .aw-box .aw-kicker {
   margin: 0;

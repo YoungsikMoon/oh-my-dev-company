@@ -239,6 +239,30 @@
 .mg-name-color label:first-child {
   flex: 1;
 }
+.mg-registration-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: baseline;
+  padding: 12px 14px;
+  background: var(--soft);
+  border-radius: 8px;
+  color: var(--muted);
+  line-height: 1.65;
+  word-break: keep-all;
+}
+.mg-registration-summary strong {
+  color: var(--ink);
+}
+.mg-registration-options > summary {
+  color: var(--accent);
+  cursor: pointer;
+  padding-block: 8px;
+  font-weight: 600;
+}
+.mg-registration-options[open] > summary {
+  margin-bottom: 12px;
+}
 .mg-form .mg-folder {
   padding: 12px 15px;
   background: var(--soft);

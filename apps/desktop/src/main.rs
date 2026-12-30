@@ -36,6 +36,30 @@ fn member_settings(url: &Url, port: u16) -> bool {
         && url.query_pairs().any(|(k, v)| k == "panel" && v == "ai")
 }
 
+// This action accepts no executable, arguments, or paths from the webview.
+// Only the primary desktop window may ask to launch our isolated example.
+fn sample_window(url: &Url, port: u16, owner: bool) -> bool {
+    owner && port == 3426 && url.as_str() == "http://127.0.0.1:3426/board?example=demo"
+}
+
+fn open_sample() {
+    use std::process::{Child, Command};
+    static SAMPLE: Mutex<Option<Child>> = Mutex::new(None);
+    let mut slot = SAMPLE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(child) = slot.as_mut()
+        && !matches!(child.try_wait(), Ok(Some(_)))
+    {
+        return;
+    }
+    match std::env::current_exe().and_then(|exe| Command::new(exe).arg("--demo").spawn()) {
+        Ok(child) => *slot = Some(child),
+        Err(_) => {
+            drop(slot);
+            report("예시 창을 열 수 없습니다. 설치 폴더와 앱 실행 권한을 확인하세요.");
+        }
+    }
+}
+
 fn open_window(
     app: &AppHandle,
     label: &str,
@@ -45,9 +69,19 @@ fn open_window(
     demo: bool,
 ) -> tauri::Result<()> {
     let owner = app.clone();
+    let primary = !demo && label == "main";
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
-        .initialization_script(format!("if(location.origin==='http://127.0.0.1:{port}' && window.top===window) Object.defineProperty(window,'__omdcDesktop',{{value:'{key}'}});"))
-        .title(PRODUCT_NAME)
+        .initialization_script(format!(
+            "if(location.origin==='http://127.0.0.1:{port}' && window.top===window) {{
+            Object.defineProperty(window,'__omdcDesktop',{{value:'{key}'}});
+            if ({primary}) Object.defineProperty(window,'__omdcCanOpenSample',{{value:true}});
+        }}"
+        ))
+        .title(if demo {
+            "Oh My Dev Company · 예시"
+        } else {
+            PRODUCT_NAME
+        })
         .inner_size(1440.0, 940.0)
         .prevent_overflow()
         .center()
@@ -60,13 +94,15 @@ fn open_window(
         .on_new_window(move |url, _| {
             // The employee editor opens its AI settings separately to preserve
             // unsaved edits. Never let WebView2 open an unmanaged popup.
-            if member_settings(&url, port) {
+            if sample_window(&url, port, primary) {
+                spawn_blocking(open_sample);
+            } else if member_settings(&url, port) {
                 let app = owner.clone();
-                let key=key.clone();
+                let key = key.clone();
                 spawn_blocking(move || {
                     static NEXT: AtomicUsize = AtomicUsize::new(1);
                     let label = format!("settings-{}", NEXT.fetch_add(1, Ordering::Relaxed));
-                    if let Err(err) = open_window(&app, &label, url, port,key, demo) {
+                    if let Err(err) = open_window(&app, &label, url, port, key, demo) {
                         report(&format!("설정 창을 열 수 없습니다.\n{err}"));
                     }
                 });
@@ -182,6 +218,24 @@ mod tests {
         ] {
             assert!(demo_mode(&invalid.into_iter().map(Into::into).collect::<Vec<_>>()).is_err());
         }
+    }
+
+    #[test]
+    fn sample_launch_requires_exact_owner_action_and_cannot_recurse() {
+        let action = "http://127.0.0.1:3426/board?example=demo";
+        let url = Url::parse(action).unwrap();
+        assert!(sample_window(&url, 3426, true));
+        assert!(!sample_window(&url, 3426, false));
+        assert!(!sample_window(&url, 53261, true));
+        for suffix in ["&path=x", "&example=demo", "#x", "/", "&panel=ai"] {
+            let other = Url::parse(&format!("{action}{suffix}")).unwrap();
+            assert!(!sample_window(&other, 3426, true));
+        }
+        assert!(!sample_window(
+            &Url::parse("https://example.org/board?example=demo").unwrap(),
+            3426,
+            true
+        ));
     }
 
     #[test]

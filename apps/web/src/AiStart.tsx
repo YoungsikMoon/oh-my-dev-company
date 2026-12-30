@@ -74,6 +74,14 @@ export function Welcome({
   const ready = useCodexReadiness(common.data?.connection, !demo);
   const [sample] = useState(practiceProject);
   const [practice, setPractice] = useState<TaskEditor>();
+  const desktopSample =
+    !demo && '__omdcCanOpenSample' in window && window.__omdcCanOpenSample === true;
+  const [opening, setOpening] = useState(false);
+  useLayoutEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(() => setOpening(false), 3000);
+    return () => clearTimeout(timer);
+  }, [opening]);
   return (
     <div className="mg ai-settings aw-welcome">
       <div className="aw-kicker">
@@ -83,18 +91,18 @@ export function Welcome({
       <p className="aw-sub">
         {demo
           ? '테스트 프로젝트에서 새 업무를 작성하고 예시 보고를 확인하세요.'
-          : '프로젝트를 등록한 뒤 ‘새 업무 지시’에서 원하는 결과를 적으세요. 기술이사와 의논하거나 바로 초안을 만들 수 있습니다.'}
+          : '프로젝트를 등록하거나, 로그인 없이 예시로 업무 지시부터 최종 보고까지 살펴보세요.'}
       </p>
       <div className="aw-grid">
         <div className="aw-box">
           <div className="aw-kicker">
-            <FolderPlus size={17} /> 내 프로젝트로 시작하기
+            <FolderPlus size={17} /> 내 프로젝트
           </div>
           <h2>
             {demo
               ? '테스트 프로젝트 등록'
               : ready
-                ? '분석할 프로젝트를 등록하세요'
+                ? '프로젝트 폴더를 선택하세요'
                 : 'ChatGPT로 시작하기'}
           </h2>
           {demo ? (
@@ -123,10 +131,10 @@ export function Welcome({
           <div className="aw-kicker">
             <Play size={17} /> 예시로 둘러보기
           </div>
-          <h2>로그인 없이 첫 업무 연습</h2>
+          <h2>로그인 없이 시작하기</h2>
           <p className="mg-text">
-            예시 상점의 주문 문제를 의논하고 초안을 검토해 보세요. AI 호출과 업무 등록 없이 진행하며
-            창을 닫으면 연습 내용이 사라집니다.
+            주문 오류를 예로 업무 지시를 연습해 보세요. AI를 호출하거나 업무를 등록하지 않으며 창을
+            닫으면 연습 내용이 사라집니다.
           </p>
           <button
             type="button"
@@ -145,18 +153,42 @@ export function Welcome({
           >
             <Play size={16} /> 업무 지시 연습
           </button>
-          <details>
-            <summary>예시 프로젝트로 전체 흐름 보기</summary>
-            <p>
-              <strong>Windows ZIP</strong>을 푼 폴더에서 터미널을 열고{' '}
-              <code>.\omdc.exe --demo</code>를 실행하세요.
-            </p>
-            <p>
-              <strong>직접 빌드했다면</strong> OMDC 소스 폴더에서 <code>npm.cmd run demo</code>를
-              실행한 뒤 표시된 주소를 여세요. 마치면 터미널에서 Ctrl+C를 눌러 종료하세요.
-            </p>
-            <p>‘주문 목록 검색 조건 유지’에서 업무 흐름과 최종 보고를 확인하세요.</p>
-          </details>
+          {desktopSample ? (
+            <div className="aw-sample">
+              <h3>예시 프로젝트 둘러보기</h3>
+              <p className="mg-text">
+                별도 창에서 직원들의 분업과 검토, 최종 보고를 살펴보세요. 예시 데이터는 창을 닫으면
+                삭제됩니다.
+              </p>
+              <button
+                type="button"
+                className="outline"
+                disabled={opening}
+                onClick={() => {
+                  setOpening(true);
+                  window.open('/board?example=demo', '_blank', 'noopener,noreferrer');
+                }}
+              >
+                {opening ? '예시 창 여는 중…' : '예시 프로젝트 열기'} <ChevronRight size={16} />
+              </button>
+              <small role="status">
+                {opening && '이미 열려 있다면 작업 표시줄에서 예시 창을 선택하세요.'}
+              </small>
+            </div>
+          ) : (
+            <details>
+              <summary>예시 프로젝트로 전체 흐름 보기</summary>
+              <p>
+                <strong>Windows ZIP</strong>을 푼 폴더에서 터미널을 열고{' '}
+                <code>.\omdc.exe --demo</code>를 실행하세요.
+              </p>
+              <p>
+                <strong>직접 빌드했다면</strong> OMDC 소스 폴더에서 <code>npm.cmd run demo</code>를
+                실행한 뒤 표시된 주소를 여세요. 마치면 터미널에서 Ctrl+C를 눌러 종료하세요.
+              </p>
+              <p>‘주문 목록 검색 조건 유지’에서 업무 흐름과 최종 보고를 확인하세요.</p>
+            </details>
+          )}
         </div>
       </div>
       {practice && (

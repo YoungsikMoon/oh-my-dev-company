@@ -83,9 +83,18 @@ impl Access {
         })
     }
     fn check(&self, db: &Connection) -> Result<()> {
+        // Archiving or deleting a project can withdraw access independently
+        // of a settings revision change, even while a request is in flight.
         if !db
-            .prepare("SELECT 1 FROM agent_settings WHERE keyHash=? AND revision=?")?
-            .exists(params![self.hash, self.version])?
+            .prepare(
+                "SELECT 1 FROM agent_settings WHERE keyHash=?1 AND revision=?2
+                 AND NOT EXISTS (
+                    SELECT key,value FROM json_each(?3)
+                    EXCEPT SELECT g.projectId,g.access FROM agent_grants g
+                    JOIN projects p ON p.id=g.projectId WHERE p.archived=0
+                 )",
+            )?
+            .exists(params![self.hash, self.version, self.grants.to_string()])?
         {
             return Err(denied());
         }
@@ -114,22 +123,28 @@ async fn lookup(o: &Arc<Office>, auth: &Access, op: &str, args: &Value) -> Resul
             result["taskQuery"] = true.into();
             result["maxWaitSeconds"] = 20.into();
         }
-        if matches!(op, "doctor" | "status") {
+        let counts = matches!(op, "doctor" | "status");
+        if counts || args.get("project").is_some() {
             let a = auth.clone();
-            result["counts"] = o
+            let args = args.clone();
+            return o
                 .sql(move |db| {
-                    let mut counts = json!({"running":0,"pendingReview":0,"approval":0});
-                    for id in a.grants.as_object().ok_or_else(invalid)?.keys() {
-                        let list = crate::queries::list(db, &json!({"projectId":id,"limit":1}))?;
-                        for key in ["running", "pendingReview", "approval"] {
-                            counts[key] = (counts[key].as_i64().unwrap_or(0)
-                                + list["statusCounts"][key].as_i64().unwrap_or(0))
-                            .into()
-                        }
+                    let tx = db.transaction()?;
+                    a.check(&tx)?;
+                    if args.get("project").is_some() {
+                        let id = reads::resolve_project(&tx, &args, &a.grants)?;
+                        result["grants"] = json!({(id.clone()): a.grants[&id]});
+                        result["diff"] = json!({(id.clone()): a.diff[&id]});
+                        result["projectId"] = id.into();
                     }
-                    Ok(counts)
+                    if counts {
+                        result["counts"] =
+                            crate::queries::agent_counts(&tx, &reads::visible(&result["grants"]))?;
+                    }
+                    tx.commit()?;
+                    Ok(result)
                 })
-                .await?;
+                .await;
         }
         return Ok(result);
     }
@@ -245,6 +260,10 @@ fn project_output(mut data: Value, args: &Value, op: &str) -> Result<Value> {
         };
         if keys.is_empty() || keys.len() > 48 || keys.iter().any(|s| s.is_empty()) {
             return Err(invalid());
+        }
+        // A scoped result must be distinguishable from an older server's global totals.
+        if COMMON.contains(&op) && args.get("project").is_some() {
+            keys.push("projectId");
         }
         let wait = matches!(op, "task.wait" | "ci.wait");
         // The CLI needs the first cursor between long polls even if the

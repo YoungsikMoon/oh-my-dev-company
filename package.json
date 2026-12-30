@@ -1,6 +1,6 @@
 {
   "name": "oh-my-dev-company",
-  "version": "1.0.0-rc.3",
+  "version": "1.0.0",
   "license": "MIT",
   "private": true,
   "type": "module",

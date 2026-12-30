@@ -8,6 +8,101 @@ fn workspace() -> &'static Path {
         .unwrap()
 }
 #[tokio::test]
+async fn project_scope_limits_status_and_grant_metadata_before_projection() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("fixture.sqlite");
+    let db = db::open(&path, true)?;
+    let hash = digest(&uuid());
+    db.execute("UPDATE agent_settings SET keyHash=?", [&hash])?;
+    db.execute(
+        "INSERT INTO agent_grants VALUES('p-demo','work',1),('p-tools','read',0)",
+        [],
+    )?;
+    let access = Access::get(&db, hash.clone())?;
+    let expected = crate::queries::list(&db, &json!({"projectId":"p-demo","limit":1}))?;
+    let name: String = db.query_row("SELECT name FROM projects WHERE id='p-tools'", [], |r| {
+        r.get(0)
+    })?;
+    let (_stop, done) = tokio::sync::watch::channel(false);
+    let office = test_office(workspace().into(), path, db, true, done);
+    let all = dispatch(&office, &access, "status", &json!({})).await?;
+    assert_eq!(all["grants"], access.grants);
+    assert_eq!(all["counts"]["pendingReview"], 1);
+    for k in ["running", "pendingReview", "approval"] {
+        assert_eq!(all["counts"][k], expected["statusCounts"][k]);
+    }
+    let scoped = json!({"project":name});
+    for op in COMMON {
+        let result = dispatch(&office, &access, op, &scoped).await?;
+        assert_eq!(result["grants"], json!({"p-tools":"read"}));
+        assert_eq!(result["diff"], json!({"p-tools":false}));
+        if matches!(*op, "status" | "doctor") {
+            assert_eq!(
+                result["counts"],
+                json!({"running":0,"pendingReview":0,"approval":0})
+            );
+        }
+    }
+    let list = dispatch(&office, &access, "project.list", &scoped).await?;
+    assert_eq!(list["projectId"], "p-tools");
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["items"][0]["id"], "p-tools");
+    for op in ["status", "doctor", "project.list", "auth.status"] {
+        assert_eq!(
+            dispatch(
+                &office,
+                &access,
+                op,
+                &json!({"project":"inaccessible","fields":["counts"]})
+            )
+            .await
+            .unwrap_err()
+            .status,
+            404
+        );
+    }
+    let selected = dispatch(
+        &office,
+        &access,
+        "status",
+        &json!({"project":"p-demo","fields":["counts"]}),
+    )
+    .await?;
+    assert_eq!(
+        selected,
+        json!({"projectId":"p-demo","counts":all["counts"]})
+    );
+    // Archiving does not bump the agent settings revision. A request that
+    // started before the change must not return the old grants or results.
+    let current = office
+        .sql(move |db| {
+            db.execute("UPDATE projects SET archived=1 WHERE id='p-demo'", [])?;
+            Access::get(db, hash)
+        })
+        .await?;
+    for op in ["status", "auth.status", "project.list"] {
+        assert_eq!(
+            dispatch(&office, &access, op, &json!({}))
+                .await
+                .unwrap_err()
+                .status,
+            403
+        );
+    }
+    let remaining = dispatch(&office, &current, "status", &json!({})).await?;
+    assert_eq!(remaining["grants"], json!({"p-tools":"read"}));
+    assert_eq!(remaining["counts"]["pendingReview"], 0);
+    assert_eq!(
+        dispatch(&office, &current, "status", &json!({"project":"p-demo"}))
+            .await
+            .unwrap_err()
+            .status,
+        404
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn isolated_grants_cannot_be_escalated_and_pending_requests_are_not_replayed() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("fixture.sqlite");

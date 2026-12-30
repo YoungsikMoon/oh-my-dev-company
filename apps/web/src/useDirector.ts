@@ -192,7 +192,7 @@ export function useDirector(
     attachments: ChatAttachments,
     finish: (value: DirectorResponse, request: DirectorRequest) => void,
   ) {
-    if (!data || !ready) return;
+    if (!data || !ready || chat.uncertain || chat.waiting || chat.progress) return;
     const request = {
       ...directorRequest(post, data.version, 'draft', text),
       projectVersion,

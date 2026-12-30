@@ -154,6 +154,12 @@ await verifyNativeDemo(async function workspace({
   await wait(() => !document.querySelector('[role=dialog]'));
   await size(390, 780, 1.5);
   await click('button[aria-label="업무 목록으로"]');
+  await click('.inbox-search input');
+  await send('Input.imeSetComposition', { text: '주', selectionStart: 1, selectionEnd: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 450));
+  assert.equal(await evaluate(() => new URLSearchParams(location.search).has('q')), false);
+  await send('Input.insertText', { text: '주문' });
+  await wait(() => new URLSearchParams(location.search).get('q') === '주문');
   await click('.inbox-toggle');
   await field('.inbox-filters select');
   assert.deepEqual(
@@ -173,4 +179,6 @@ await verifyNativeDemo(async function workspace({
   await wait(() => document.querySelector('.inbox-applied')?.innerText.includes('최근 생성순'));
   await click('.filter-clear');
   await wait(() => !document.querySelector('.inbox-applied'));
+  assert.equal(await evaluate(() => document.querySelector('.inbox-search input').value), '주문');
+  assert(await evaluate(() => document.activeElement.matches('.inbox-toggle')));
 });

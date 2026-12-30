@@ -6,6 +6,7 @@ import type { PostDetail } from '../packages/contracts/index.ts';
 import type { DirectorMessage, DirectorResponse } from '../packages/contracts/director.ts';
 import {
   activeMessage,
+  commentIndex,
   directorOutcome,
   directorRequest,
   durableRequest,
@@ -184,6 +185,11 @@ test('응답 생성 중인 메시지만 추적하고 저장된 기술이사 제�
   }
   const proposal = proposalFor(saved, message);
   assert.ok(proposal);
+  const index = commentIndex(saved);
+  assert.deepEqual(proposalFor(saved, message, index), proposal);
+  assert.equal(proposalFor(post, message, index), undefined);
+  assert.equal(proposalFor({ ...saved, runId: 'new' }, message, index), undefined);
+  assert.equal(proposalFor(saved, { ...message, runId: 'new' }, index), undefined);
   assert.equal(proposal.intent, 'revise');
   assert.equal(proposal.text, answer.body);
   assert.equal(sameConversation(saved, proposal.snapshot), true);

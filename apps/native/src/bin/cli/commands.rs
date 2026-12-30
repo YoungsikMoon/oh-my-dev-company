@@ -3,7 +3,7 @@ use super::{API, Command, Error, Result, VERSION};
 use serde_json::{Value, json};
 use std::{io::Read, time::Duration};
 
-const SYSTEM: &[&str] = &[
+pub(super) const SYSTEM: &[&str] = &[
     "status",
     "doctor",
     "capabilities",
@@ -489,9 +489,9 @@ fn catalog() -> [Tool; 6] {
     [
         Tool {
             name: "omdc_status",
-            description: "Local access and capabilities.",
+            description: "Status, access and capabilities. Scope by project and select fields.",
             actions: SYSTEM,
-            keys: String::new(),
+            keys: "project fields maxBytes timeout".into(),
             required: &[],
             read_only: true,
         },

@@ -143,6 +143,19 @@ export function isClosed(s: string) {
   return ['succeeded', 'cancelled', 'failed'].includes(s);
 }
 
+// Scroll events from a bottom jump can arrive after the editor or an attachment
+// has grown, before ResizeObserver sees it. Only follow if the reader didn't
+// move up. Explicit link navigation is handled separately.
+export function atChatEnd(
+  box: Pick<HTMLElement, 'scrollHeight' | 'scrollTop' | 'clientHeight'>,
+  saved?: { bottom: boolean; top: number },
+) {
+  return (
+    box.scrollHeight - box.scrollTop - box.clientHeight <= 28 ||
+    (!!saved?.bottom && box.scrollTop >= saved.top)
+  );
+}
+
 export function canFollow(post: PostDetail, report: Comment, version: number) {
   return (
     report.kind === 'report' &&

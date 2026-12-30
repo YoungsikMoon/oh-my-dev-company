@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { ChatItem } from './chatTimeline';
+import { atChatEnd, type ChatItem } from './chatTimeline';
 
 type Bookmark = {
   bottom: boolean;
@@ -39,10 +39,12 @@ export function useChatScroll(
   const [newCount, setNewCount] = useState(0);
   const newest = rows.at(-1)?.key;
 
-  function capture() {
+  function savePosition(follow = false) {
     const box = scroller.current;
-    if (!box) return;
-    const bottom = box.scrollHeight - box.scrollTop - box.clientHeight <= 28;
+    if (!box?.clientHeight) return;
+    const bottom = atChatEnd(box, follow ? positions.get(id) : undefined);
+    if (follow && bottom && box.scrollHeight - box.scrollTop - box.clientHeight > 28)
+      box.scrollTop = box.scrollHeight;
     const point: Bookmark = {
       bottom,
       history,
@@ -80,7 +82,7 @@ export function useChatScroll(
       const center = Math.max(12, (box.clientHeight - el.clientHeight) / 2);
       box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - center;
     }
-    capture();
+    savePosition();
   }
 
   useLayoutEffect(() => {
@@ -112,7 +114,7 @@ export function useChatScroll(
       else if (!restored.current) box.scrollTop = saved.top;
       const old = rows.findIndex((r) => r.key === saved.last);
       if (old !== -1) setNewCount(rows.length - 1 - old);
-      capture();
+      savePosition();
     }
     restored.current = true;
   }, [rows, linkedComment, id, history]);
@@ -121,7 +123,7 @@ export function useChatScroll(
     const box = scroller.current;
     if (!box) return;
     const observer = new ResizeObserver(() => {
-      if (positions.get(id)?.bottom) box.scrollTop = box.scrollHeight;
+      if (positions.get(id)?.bottom) savePosition(true);
     });
     observer.observe(box);
     // Reports, streamed progress and saved attachments can grow after the row
@@ -130,5 +132,5 @@ export function useChatScroll(
       observer.observe(card);
     return () => observer.disconnect();
   }, [id, rows, progressKey]);
-  return { scroller, away, newCount, capture, goTo };
+  return { scroller, away, newCount, capture: () => savePosition(true), goTo };
 }

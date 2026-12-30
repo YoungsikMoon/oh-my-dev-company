@@ -122,7 +122,11 @@ async fn launch(
         .map(|t| t.path().to_owned())
         .unwrap_or(install.data);
     let path = dir.join("office.sqlite");
-    let db = db::open(&path, demo)?;
+    let db = if !demo && desktop_key.is_some() {
+        db::open_personal(&path)?
+    } else {
+        db::open(&path, demo)?
+    };
     if demo {
         crate::agent::prepare_demo(&db)?;
     }

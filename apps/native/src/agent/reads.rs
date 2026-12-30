@@ -89,7 +89,7 @@ fn unique<T>(mut values: Vec<T>) -> Result<T> {
     }
     values.pop().ok_or_else(missing)
 }
-fn visible(grants: &Value) -> String {
+pub(super) fn visible(grants: &Value) -> String {
     let ids = grants
         .as_object()
         .into_iter()

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { Copy, LoaderCircle, RefreshCw, Send } from 'lucide-react';
-import type { Comment, PostDetail } from '../../../packages/contracts/index.ts';
+import type { Comment } from '../../../packages/contracts/index.ts';
 import type { DirectorMessage } from '../../../packages/contracts/director.ts';
 import type { useDirector } from './useDirector';
 import { attachmentLabel } from './chatAttachments';
@@ -79,33 +79,29 @@ export function DirectorProgress({
 }
 
 export function ForwardMessage({
-  post,
+  alreadyShared,
+  sharedNote,
   comment,
   retry,
   director,
   disabled,
+  onSubmitted,
 }: {
-  post: PostDetail;
+  alreadyShared: boolean;
+  sharedNote?: Comment;
   comment: Comment;
   retry?: DirectorMessage;
   director: Controller;
   disabled: boolean;
+  onSubmitted: () => void;
 }) {
   const [open, show] = useState(false);
   const [consent, agree] = useState(false);
   const [question, edit] = useState('');
   const id = useId();
-  const sharedNote = retry?.sharedCommentId
-    ? post.comments.find((c) => c.id === retry.sharedCommentId)
-    : undefined;
   const attached =
     retry && !retry.sharedCommentId ? attachmentLabel(comment.imageCount, comment.fileCount) : '';
-  const alreadyShared =
-    !retry &&
-    post.directorMessages?.some(
-      (m) => m.commentId === comment.id && m.sharedCommentId === comment.id,
-    );
-  const mustAsk = alreadyShared && !question.trim();
+  const mustAsk = !retry && alreadyShared && !question.trim();
   const label = retry ? '다시 시도' : alreadyShared ? '이 글로 질문' : '기술이사에게 전달';
   const locked = disabled || !!director.pending || director.chat.uncertain;
   function send() {
@@ -121,6 +117,7 @@ export function ForwardMessage({
         : { type: 'share', commentId: comment.id, text: question.trim() },
     );
     if (key) {
+      onSubmitted();
       show(false);
       edit('');
       agree(false);

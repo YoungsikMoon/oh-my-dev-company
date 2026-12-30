@@ -304,7 +304,7 @@ public static class DemoWindow {
     GetWindowThreadProcessId(window,out id);
     var text = new StringBuilder(128);
     GetWindowText(window,text,128);
-    return !child.HasExited && id == child.Id && text.ToString()=="Oh My Dev Company";
+    return !child.HasExited && id == child.Id && text.ToString()=="Oh My Dev Company · 예시";
   }
   public static IntPtr Find(Process child) {
     if (child.HasExited) return IntPtr.Zero;

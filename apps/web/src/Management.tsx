@@ -424,10 +424,10 @@ function ProjectEditor({
             <input
               id="mg-path"
               required
-              placeholder="로컬 프로젝트 경로"
+              placeholder="폴더를 선택하거나 경로를 붙여넣으세요"
               value={path}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   if (path.trim()) void inspect(false);
                 }
@@ -467,49 +467,61 @@ function ProjectEditor({
             <FolderDetails info={folder} />
           ) : (
             <small>
-              폴더를 선택하거나 경로를 입력한 뒤 확인해 주세요. 폴더를 연결해도 원본은 변경되지
-              않습니다.
+              폴더를 선택하면 이름과 경로를 자동으로 확인합니다. 직접 입력했다면 Enter를 누르세요.
             </small>
           )}
         </div>
       )}
-      <div className={initial ? 'mg-fields' : 'mg-columns'}>
-        <div className="mg-fields">
-          <div className="mg-name-color">
+      <label>
+        프로젝트 이름
+        <input
+          required
+          autoFocus={!!initial}
+          maxLength={60}
+          placeholder="프로젝트 이름"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      {!initial && (
+        <div className="mg-registration-summary">
+          <strong>기본 도메인</strong>
+          <span role="status">
+            {selected.length
+              ? selected.map((key) => presets[key].name).join(' · ')
+              : '사용할 채널을 하나 이상 선택하세요.'}
+          </span>
+        </div>
+      )}
+      <details className="mg-registration-options" open={!!initial || undefined}>
+        <summary>{initial ? '프로젝트 표시 설정' : '채널 구성과 프로젝트 꾸미기'}</summary>
+        <div className={initial ? 'mg-fields' : 'mg-columns'}>
+          <div className="mg-fields">
+            <div className="mg-name-color">
+              <label>
+                색상
+                <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
+              </label>
+            </div>
             <label>
-              프로젝트 이름
-              <input
-                required
-                autoFocus={!!initial}
-                maxLength={60}
-                placeholder="프로젝트 이름"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+              설명
+              <textarea
+                rows={3}
+                placeholder="프로젝트 목표와 범위"
+                maxLength={500}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
               />
             </label>
-            <label>
-              색상
-              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-            </label>
+            <IconPicker value={icon} change={setIcon} />
           </div>
-          <label>
-            설명
-            <textarea
-              rows={3}
-              placeholder="프로젝트 목표와 범위"
-              maxLength={500}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </label>
-          <IconPicker value={icon} change={setIcon} />
+          {!initial && <ChannelPresets selected={selected} change={setSelected} />}
         </div>
-        {!initial && <ChannelPresets selected={selected} change={setSelected} />}
-      </div>
+      </details>
       {!initial && (
         <div className="project-note">
-          등록하면 역할별로 AI 직원 10명이 배정됩니다. 등록 후 ‘AI 작업 환경 → 처음 시작하기’에서
-          스킬 추천 설정을 적용할 수 있습니다. 자료 전송은 별도로 허용해야 합니다.
+          등록하면 AI 직원 10명이 배정됩니다. 원본은 그대로 유지되며 AI에 자료를 보내려면 별도로
+          허용해야 합니다.
         </div>
       )}
     </Editor>

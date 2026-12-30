@@ -6,6 +6,7 @@ import { assertRepairBase } from './developmentGit.ts';
 import { reject } from './projects.ts';
 import { prepareTeam, type Ticket, type Dependencies } from './teamSession.ts';
 import { executeTurn } from './teamAttempt.ts';
+import { parallelGuard } from './teamPlan.ts';
 
 export type { Runner, Tick, Ticket } from './teamSession.ts';
 
@@ -69,26 +70,25 @@ export async function analyze(ticket: Ticket, deps: Dependencies) {
   }
   async function fixedTeam() {
     const support = plan.support && actor(plan.support.role);
+    const { checkPlan, fail, settle } = parallelGuard();
+    const participate = (...args: Parameters<typeof execute>) =>
+      executeTurn({ ...session, checkPlan }, ...args).catch(fail);
     const main = () =>
-      execute('analyst', analyst, 'D', dev ? '격리 개발 및 테스트' : '소스 분석', {
+      participate('analyst', analyst, 'D', dev ? '격리 개발 및 테스트' : '소스 분석', {
         L:
           live.turns === 6 && support && plan.support
             ? plan.summary + '\n질문 대상 · ' + support.position + ' · ' + plan.support.task
             : plan.summary,
       });
     async function assignments() {
-      if (!support || !plan.support) return main();
-      // Wait for both branches. An uncertain dispatch takes precedence over a normal failure.
-      const results = await Promise.allSettled([
-        main(),
-        execute('analyst', support, 'X', '병렬 분석 · 원본 검토', { L: plan.support.task }),
-      ]);
-      for (const result of results)
-        if (result.status === 'rejected' && result.reason?.unknown) throw result.reason;
-      const [primary, side] = results;
-      if (primary.status === 'rejected') throw primary.reason;
-      if (side.status === 'rejected') throw side.reason;
-      return primary.value;
+      const primary = main();
+      if (support && plan.support) {
+        const side = participate('analyst', support, 'X', '병렬 분석 · 원본 검토', {
+          L: plan.support.task,
+        });
+        await settle([primary, side]);
+      }
+      return primary;
     }
     let findings = await assignments();
     const extra = support ? ['원본 분석 · ' + support.name + ' · ' + evidence.X] : [];

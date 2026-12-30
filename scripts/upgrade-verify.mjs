@@ -35,6 +35,7 @@ const publicVersions = {
   '0.9.0': '04f137840cfe273657a5d956c855ff896b782077',
   '1.0.0-rc.1': '1e59db549c83eedf03dc44a87afde3cb3807c8ff',
   '1.0.0-rc.2': '8ccfdaf51b4da0678395803871826adf646e16ef',
+  '1.0.0-rc.3': 'b85cbaee5378d716da4583e0bd0b694654909ca4',
 };
 const developmentVersions = {
   ...sharedVersions,

@@ -26,6 +26,7 @@ export function useWorkspace(ready: boolean, pins: ReturnType<typeof useMarks>) 
     open = view.post || '';
   const offset = ((view.page || 1) - 1) * limit;
   const [search, setSearch] = useState(q);
+  const [composing, setComposing] = useState(false);
   const editedSearch = useRef(false);
   // A list preview is useful on desktop but is not a deliberate read. Keep
   // this distinction through refresh and Back without changing shared URLs.
@@ -47,6 +48,7 @@ export function useWorkspace(ready: boolean, pins: ReturnType<typeof useMarks>) 
   function go(next: View, replace = false, automatic = false) {
     editedSearch.current = false;
     setSearch(next.q ?? '');
+    setComposing(false);
     menu(false);
     find(false);
     if (next.post !== view.post || next.panel) desk.focus(false);
@@ -153,10 +155,11 @@ export function useWorkspace(ready: boolean, pins: ReturnType<typeof useMarks>) 
   }, [projects.data, projects.isError, view, run, post, missingRestore]);
   useEffect(() => {
     setSearch(q);
+    setComposing(false);
     editedSearch.current = false;
   }, [project, domain, board, view.panel, q, filter, view.page, view.assignee, view.sort]);
   useEffect(() => {
-    if (!editedSearch.current || view.panel || run || search.trim() === q) return;
+    if (composing || !editedSearch.current || view.panel || run || search.trim() === q) return;
     const timer = setTimeout(() => {
       if (editedSearch.current)
         go(
@@ -173,7 +176,7 @@ export function useWorkspace(ready: boolean, pins: ReturnType<typeof useMarks>) 
         );
     }, 260);
     return () => clearTimeout(timer);
-  }, [run, view, search]);
+  }, [run, view, search, composing]);
 
   // Keep selection in the URL, so refresh, native reload and browser history restore the same task.
   const first = withPinned(list.data?.items ?? [], pins.ids)[0]?.id;
@@ -246,8 +249,9 @@ export function useWorkspace(ready: boolean, pins: ReturnType<typeof useMarks>) 
     !open &&
     !project &&
     !projects.isError;
-  function editSearch(value: string) {
-    editedSearch.current = true;
+  function editSearch(value: string, inComposition = false) {
+    editedSearch.current = inComposition || value.trim() !== q;
+    setComposing(inComposition);
     setSearch(value);
   }
   return {

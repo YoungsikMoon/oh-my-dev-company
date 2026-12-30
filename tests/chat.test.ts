@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { scenario } from '../apps/server/scenario.ts';
 import type { Comment, PostDetail, Run } from '../packages/contracts/index.ts';
-import { answerText, canFollow, sendWithEnter, timeline } from '../apps/web/src/chatTimeline.ts';
+import {
+  answerText,
+  atChatEnd,
+  canFollow,
+  sendWithEnter,
+  timeline,
+} from '../apps/web/src/chatTimeline.ts';
 import {
   blocks,
   spans,
@@ -11,6 +17,17 @@ import {
   replyPreview,
   reportParagraphs,
 } from '../apps/web/src/chatMarkdown.ts';
+
+test('첨부 준비 중 뒤늦은 스크롤 이벤트는 최신 위치를 유지하고 사용자가 올라가면 해제한다', () => {
+  const end = { bottom: true, top: 480 };
+  const editorGrew = { scrollHeight: 880, clientHeight: 220, scrollTop: 480 };
+  assert.equal(atChatEnd(editorGrew, end), true);
+  assert.equal(atChatEnd({ ...editorGrew, scrollHeight: 1200 }, end), true);
+  assert.equal(atChatEnd({ ...editorGrew, scrollTop: 420 }, end), false);
+  assert.equal(atChatEnd(editorGrew, { bottom: false, top: 450 }), false);
+  assert.equal(atChatEnd(editorGrew), false);
+  assert.equal(atChatEnd({ ...editorGrew, scrollTop: 650 }), true);
+});
 
 test('답글에서 제목 기호와 인라인 서식을 걷어 내고 첫 내용과 취소 표시는 보존한다', () => {
   assert.equal(

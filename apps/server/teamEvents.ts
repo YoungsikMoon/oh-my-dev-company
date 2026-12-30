@@ -40,7 +40,7 @@ function tally(sample: CallUsage, total?: number, split?: CallUsage['tokenSplit'
 
 export type TeamAttempt = ReturnType<typeof startAttempt>;
 
-export function startAttempt(session: TeamSession, turn: TeamTurn) {
+export function startAttempt(session: TeamSession, turn: TeamTurn, checkPlan?: () => void) {
   const {
     deps,
     ticket,
@@ -58,9 +58,9 @@ export function startAttempt(session: TeamSession, turn: TeamTurn) {
   } = session;
   const { check, data, publish, signal, root } = session.runtime;
   const { live } = session.request;
-  const { node, member, hints, domain, skills, decision, material, stage, unit } = turn;
+  const { node, member, hints, domain, skills, decision, material, stage } = turn;
   // A sibling can fail before acquiring a slot while this employee waits.
-  unit?.checkPlan?.();
+  checkPlan?.();
   check();
   if (++budget.count > live.turns) reject('실행 한도를 넘었습니다.');
   const meta: ExecutionDetail = {
@@ -117,6 +117,9 @@ export function startAttempt(session: TeamSession, turn: TeamTurn) {
   const callRefs = new Map<string, string>();
   const attemptNumber = budget.count;
   function verifyInputs() {
+    // A parallel branch may have stopped during a tool request or while
+    // Codex opened the thread. No project data has gone to turn/start yet.
+    checkPlan?.();
     check();
     deps.verifyRepair?.(dev?.base, baseline);
     if (

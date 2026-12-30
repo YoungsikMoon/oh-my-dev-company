@@ -173,7 +173,14 @@ async function verify(origin, api) {
     assert.equal(response.status, 200, action + ' ' + (await response.text()));
   }
   assert.equal(cli(['version']).cli, productVersion);
-  assert.equal(cli(['status']).demo, true);
+  const overview = cli(['status'], { metric: 'CLI status' });
+  assert.equal(overview.demo, true);
+  const projectCounts = cli(['status', ...selected, '--fields', 'projectId,counts'], {
+    metric: 'CLI project counts',
+  });
+  assert.deepEqual(projectCounts, { projectId: project, counts: overview.counts });
+  cli(['status', '--project', 'p-tools'], { fail: 'not_found' });
+  cli(['project', 'list', '--project', 'p-tools'], { fail: 'not_found' });
   cli(['project', 'list'], { token: key(), fail: 'not_connected' });
   assert.deepEqual(
     cli(['project', 'list']).items.map((item) => item.id),
@@ -192,6 +199,21 @@ async function verify(origin, api) {
   );
   assert.equal(cli(['task', 'list', ...selected]).total, initial);
   await api.init();
+  assert.deepEqual(await api.tool('omdc_status', {}, 'MCP status'), overview);
+  assert.deepEqual(
+    await api.tool(
+      'omdc_status',
+      { project, fields: ['projectId', 'counts'] },
+      'MCP project counts',
+    ),
+    projectCounts,
+  );
+  const denied = await api.call('tools/call', {
+    name: 'omdc_status',
+    arguments: { project: 'p-tools', fields: ['counts'] },
+  });
+  assert.equal(denied.isError, true);
+  assert.equal(denied.structuredContent.error.code, 'not_found');
   assert.deepEqual(
     await api.tool('omdc_workspace', { action: 'project.tree', project }, 'MCP project tree'),
     tree,

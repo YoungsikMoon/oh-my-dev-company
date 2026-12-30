@@ -79,6 +79,7 @@ MCP에서는 `omdc_task_read`의 `action`을 각각 `brief`, `goal`, `goal-histo
 
 ```powershell
 .\omdc-cli.exe status --json
+.\omdc-cli.exe status --project "예제" --fields projectId,counts --json
 .\omdc-cli.exe project tree "예제" --json
 .\omdc-cli.exe task list --project "예제" --status review_pending --limit 5 --json
 .\omdc-cli.exe task brief 1 --project "예제" --fields status,qa,revision,round,seq,goal --json
@@ -89,6 +90,7 @@ MCP에서는 `omdc_task_read`의 `action`을 각각 `brief`, `goal`, `goal-histo
 .\omdc-cli.exe task submit --help
 ```
 
+- **프로젝트별 현황**은 v1.0.0에서 사용할 수 있다. `status`는 허용된 프로젝트 전체를 집계한다. 한 프로젝트만 확인할 때는 `--project`로 범위를 정하고 응답의 `projectId`를 확인한다. MCP에서도 `omdc_status`에 `project`와 `fields`를 지정한다. 이전 버전에서 `projectId`가 없으면 응답을 프로젝트별 수치로 사용하지 않는다.
 - `--json`은 성공 시 `ok`와 `data`, 오류 시 `error.code`와 `error.message`를 반환한다. `--schema`로 명령별 인자를 확인한다. 긴 지시는 UTF-8 표준 입력과 `--stdin`을 사용한다.
 - 요약을 먼저 보고 필요한 회차와 근거만 추가로 요청한다. `--fields`, `--limit`, `--cursor`, `--max-bytes`로 범위를 줄인다. 이벤트는 마지막으로 받은 순번 다음부터 조회한다. 회차가 바뀌면 순번을 다시 확인한다.
 - 반복 조회 대신 `task wait` 또는 `ci wait`를 사용한다. 대기 시간이 지나거나 연결이 끊기면 상태를 다시 읽는다. 대기를 끝내도 실행 중인 업무는 계속된다.

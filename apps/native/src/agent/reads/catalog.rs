@@ -127,7 +127,15 @@ pub(super) fn get(
     page: &Page,
 ) -> Result<Value> {
     if op == "project.list" {
-        let ids = visible(grants);
+        let selected = if args.get("project").is_some() {
+            Some(resolve_project(db, args, grants)?)
+        } else {
+            None
+        };
+        let ids = selected
+            .as_ref()
+            .map(|id| json!([id]).to_string())
+            .unwrap_or_else(|| visible(grants));
         let items=db.prepare("SELECT id,name,version,(SELECT COUNT(*) FROM posts WHERE projectId=p.id)
             FROM projects p WHERE archived=0 AND id IN (SELECT value FROM json_each(?1)) ORDER BY rowid")?
             .query_map([ids],|row|{
@@ -135,7 +143,11 @@ pub(super) fn get(
                 Ok(json!({"id":id,"name":label(&row.get::<_,String>(1)?),"revision":row.get::<_,i64>(2)?,
                     "tasks":row.get::<_,i64>(3)?,"access":grants[&id]}))
             })?.collect::<rusqlite::Result<Vec<_>>>()?;
-        return Ok(page.page(items));
+        let mut result = page.page(items);
+        if let Some(id) = selected {
+            result["projectId"] = id.into();
+        }
+        return Ok(result);
     }
     let id = resolve_project(db, args, grants)?;
     match op {

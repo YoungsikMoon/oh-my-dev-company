@@ -3,7 +3,7 @@ import {
   codexIsolationError,
   codexReviewPrefix,
 } from '../../packages/contracts/codexDiagnostics.ts';
-import { execFile, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   createReadStream,
@@ -340,6 +340,38 @@ async function privateSession() {
   }
 }
 
+// Register at spawn, before a short-lived child can exit. A descendant can
+// keep stdio open after exit, delaying 'close' even though Codex is gone.
+export function codexCloser(child: ChildProcess, cleanup: () => void, timeoutMs = 5000) {
+  const exited = new Promise<void>((resolve) => {
+    child.once('exit', () => resolve());
+    child.once('close', () => resolve()); // also covers failure to spawn
+  });
+  let closing: Promise<void> | undefined;
+  async function stop() {
+    // Even a late exit must release the guarded session, exactly once.
+    const cleaned = exited.then(cleanup);
+    child.stdin?.end();
+    child.stdout?.destroy();
+    if (child.pid && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        cleaned,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new CodexError('Codex 프로세스 종료를 확인하지 못했습니다.')),
+            timeoutMs,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return () => (closing ??= stop());
+}
+
 export async function launchCodex(
   signal: AbortSignal,
   signIn = false,
@@ -363,7 +395,7 @@ export async function launchCodex(
       shell: false,
       windowsHide: true,
     });
-    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+    const close = codexCloser(child, () => tmp.remove());
     const stop = () => child.stdout.destroy();
     child.on('error', stop);
     child.stdin.on('error', stop);
@@ -375,25 +407,7 @@ export async function launchCodex(
       write(line) {
         child.stdin.write(line);
       },
-      async close() {
-        child.stdin.end();
-        if (child.exitCode === null) child.kill('SIGKILL');
-        let timer: NodeJS.Timeout | undefined;
-        try {
-          await Promise.race([
-            closed,
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(
-                () => reject(new CodexError('Codex 프로세스 종료를 확인하지 못했습니다.')),
-                2000,
-              );
-            }),
-          ]);
-          tmp.remove();
-        } finally {
-          clearTimeout(timer);
-        }
-      },
+      close,
     };
   } catch (error) {
     tmp.remove();

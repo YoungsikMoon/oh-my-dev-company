@@ -278,6 +278,16 @@ fn migrate(db: &Connection) -> Result<()> {
 }
 
 pub fn open(path: &Path, seed: bool) -> Result<Connection> {
+    open_with_defaults(path, true, seed)
+}
+
+// A new personal office starts at the welcome screen. Never classify or
+// remove projects in an existing office by looking at their IDs or names.
+pub fn open_personal(path: &Path) -> Result<Connection> {
+    open_with_defaults(path, false, false)
+}
+
+fn open_with_defaults(path: &Path, examples: bool, seed: bool) -> Result<Connection> {
     let memory = path == Path::new(":memory:");
     let path = if memory {
         path.to_owned()
@@ -315,7 +325,7 @@ pub fn open(path: &Path, seed: bool) -> Result<Connection> {
         "DELETE FROM chat_images WHERE expiresAt<=?",
         [crate::unix_millis(time::UtcDateTime::now())],
     )?;
-    if fresh {
+    if fresh && examples {
         tx.execute_batch(
             "INSERT INTO projects(id,name) VALUES
             ('p-demo','주문 관리'), ('p-attendance','근태 관리'), ('p-tools','사내 도구')",
@@ -528,6 +538,21 @@ mod tests {
         assert_eq!(queries::cursor(&db)?, 42);
         assert!(db.prepare("SELECT boardId FROM posts").is_err());
         assert!(dir.path().join("backups").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn first_personal_launch_is_empty_and_existing_offices_keep_all_projects() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let personal = dir.path().join("personal.sqlite");
+        for _ in 0..2 {
+            let db = open_personal(&personal)?;
+            assert_eq!(projects::list(&db)?, serde_json::json!([]));
+        }
+        let existing = dir.path().join("existing.sqlite");
+        let before = projects::list(&open(&existing, true)?)?;
+        assert_eq!(before.as_array().unwrap().len(), 3);
+        assert_eq!(projects::list(&open_personal(&existing)?)?, before);
         Ok(())
     }
 

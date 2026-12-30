@@ -80,10 +80,26 @@ export function activeMessage(post: PostDetail) {
   return post.directorMessages?.find((m) => m.state === 'reading' || m.state === 'writing');
 }
 
-export function proposalFor(post: PostDetail, message: DirectorMessage) {
+// Build once per thread snapshot. Checking every proposal by scanning all
+// messages again makes each keystroke quadratic on long conversations.
+export function commentIndex(post: PostDetail) {
+  return {
+    source: post.comments,
+    byId: new Map(post.comments.map((c) => [c.id, c])),
+    runId: post.runId,
+    report: post.comments.find((c) => c.kind === 'report' && c.runId === post.runId),
+    firstActual: post.comments.find((c) => c.round === 1)?.actual,
+  };
+}
+
+export function proposalFor(
+  post: PostDetail,
+  message: DirectorMessage,
+  index = commentIndex(post),
+) {
+  if (index.source !== post.comments || index.runId !== post.runId) return;
   const continuing = message.kind === 'resume' || message.kind === 'review';
-  const report =
-    continuing && post.comments.find((c) => c.runId === post.runId && c.kind === 'report');
+  const report = continuing && index.report;
   if (
     message.state !== 'completed' ||
     !message.answerId ||
@@ -94,10 +110,8 @@ export function proposalFor(post: PostDetail, message: DirectorMessage) {
       : message.kind !== 'follow' && message.kind !== 'revise' && message.kind !== 'draft')
   )
     return;
-  const answer = post.comments.find(
-    (c) => c.id === message.answerId && c.director && c.runId === message.runId,
-  );
-  if (!answer) return;
+  const answer = index.byId.get(message.answerId);
+  if (!answer?.director || answer.runId !== message.runId) return;
   return {
     text: answer.body,
     mode:

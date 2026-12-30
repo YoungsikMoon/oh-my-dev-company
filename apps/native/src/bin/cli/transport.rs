@@ -220,7 +220,8 @@ impl Endpoint {
         {
             return Err(Error::response());
         }
-        let data = decode(&reply)?;
+        let mut data = decode(&reply)?;
+        check_project_scope(cmd, &mut data)?;
         // Older API 1 servers accept task.list and silently ignore a query.
         // Never return an unfiltered inbox as if the search had matched it.
         if cmd.op == "task.list"
@@ -234,6 +235,27 @@ impl Endpoint {
         }
         Ok(data)
     }
+}
+
+// Older API 1 servers ignore project selectors on these operations.
+pub(super) fn check_project_scope(cmd: &Command, data: &mut Value) -> Result<()> {
+    let system = super::commands::SYSTEM.contains(&cmd.op.as_str());
+    if cmd.args.get("project").is_some() && (system || cmd.op == "project.list") {
+        if !data["projectId"].is_string() {
+            return Err(Error::new(
+                "incompatible",
+                "프로젝트별 조회를 지원하는 OMDC 데스크톱 앱이 필요합니다.",
+            ));
+        }
+        if system
+            && let Some(fields) = cmd.args["fields"].as_array()
+            && !fields.iter().any(|key| key == "projectId")
+            && let Some(map) = data.as_object_mut()
+        {
+            map.remove("projectId");
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn start_app() -> Result<Value> {

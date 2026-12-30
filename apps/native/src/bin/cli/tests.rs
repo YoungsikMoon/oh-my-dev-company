@@ -13,6 +13,31 @@ fn parse(args: &[&str]) -> Result<Command> {
 }
 
 #[test]
+fn project_scope_and_fields_match_for_status_tools() {
+    let cli = parse(&["status", "--project", "예제", "--fields", "counts"]).unwrap();
+    let mcp = commands::tool_call(&json!({"name":"omdc_status","arguments":{
+        "project":"예제","fields":["counts"]
+    }}))
+    .unwrap();
+    assert_eq!(cli.op, mcp.op);
+    assert_eq!(cli.args, mcp.args);
+    let mut scoped = json!({"projectId":"p-demo","counts":{"running":1}});
+    transport::check_project_scope(&cli, &mut scoped).unwrap();
+    assert_eq!(scoped, json!({"counts":{"running":1}}));
+    for cmd in [
+        mcp,
+        parse(&["project", "list", "--project", "예제"]).unwrap(),
+    ] {
+        assert_eq!(
+            transport::check_project_scope(&cmd, &mut json!({"counts":{"running":2}}))
+                .unwrap_err()
+                .code,
+            "incompatible"
+        );
+    }
+}
+
+#[test]
 fn context_reads_require_specific_scope_and_match_cli_mcp() {
     for action in ["knowledge", "sources"] {
         let cli = parse(&["project", action, "예제", "--query", "설문", "--limit", "4"]).unwrap();

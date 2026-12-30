@@ -4,6 +4,7 @@ Use the CLI next to the configured desktop executable or the equivalent MCP tool
 
 ```text
 omdc-cli status --json
+omdc-cli status --project "Example" --fields projectId,counts --json
 omdc-cli project tree "Example" --json
 omdc-cli task list --project "Example" --limit 5 --json
 omdc-cli project knowledge "Example" --query "filter" --limit 2 --json

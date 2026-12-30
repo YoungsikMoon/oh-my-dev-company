@@ -853,12 +853,22 @@ export function createCodexClient(
       return work(session);
     };
     try {
+      let failure: CodexError | undefined;
       try {
         return await Promise.race([operation(), deadline]);
+      } catch (error) {
+        if (error instanceof CodexError) failure = error;
+        throw error;
       } finally {
         signal?.removeEventListener('abort', abort);
         clearTimeout(timer);
-        await pipe?.close();
+        try {
+          await pipe?.close();
+        } catch (error) {
+          if (failure && error instanceof CodexError)
+            throw new CodexError(failure.message + ' ' + error.message);
+          throw error;
+        }
       }
     } catch (error) {
       const safe = new CodexError(

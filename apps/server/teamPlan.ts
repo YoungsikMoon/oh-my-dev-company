@@ -239,6 +239,27 @@ export function validatePlan(
   return order;
 }
 
+// Stop new dispatches on first failure, but keep collecting outcomes from
+// work already sent. Both fixed pairs and automatic assignments use this rule.
+export function parallelGuard() {
+  let failure: { error: unknown } | undefined;
+  return {
+    checkPlan() {
+      // Do not reserve a second reconciliation seat for an unsent turn.
+      if (failure) reject('다른 담당자 작업이 중단됐습니다.', 409);
+    },
+    fail(error: unknown): never {
+      failure ??= { error };
+      throw error;
+    },
+    async settle(work: Iterable<Promise<unknown>>) {
+      const errors = (await Promise.allSettled(work)).filter((r) => r.status === 'rejected');
+      if (errors.length)
+        throw errors.find((r) => r.reason?.unknown)?.reason ?? failure?.error ?? errors[0].reason;
+    },
+  };
+}
+
 // Start a successor when its own inputs are ready. A slow unrelated branch never forms a barrier.
 export async function runPlan<T>(
   order: Assignment[],
@@ -246,10 +267,7 @@ export async function runPlan<T>(
 ) {
   const running = new Map<Role, Promise<T>>();
   const dependencies = new Map<Role, Set<Role>>();
-  let failure: { error: unknown } | undefined;
-  const checkPlan = () => {
-    if (failure) throw failure.error;
-  };
+  const { checkPlan, fail, settle } = parallelGuard();
   for (const job of order) {
     const upstream = new Set<Role>();
     for (const parent of job.after) {
@@ -264,16 +282,11 @@ export async function runPlan<T>(
         checkPlan();
         return run(job, new Map(inputs), checkPlan);
       })
-      .catch((error) => {
-        failure ??= { error };
-        throw error;
-      });
+      .catch(fail);
     running.set(job.role, work);
   }
   // Do not release any ownership or report completion while a sibling is still running.
-  const settled = await Promise.allSettled(running.values());
-  const errors = settled.filter((r) => r.status === 'rejected');
-  if (errors.length) throw (errors.find((r) => r.reason?.unknown) ?? errors[0]).reason;
+  await settle(running.values());
   const results = new Map<Role, T>();
   for (const [role, work] of running) results.set(role, await work);
   return results;

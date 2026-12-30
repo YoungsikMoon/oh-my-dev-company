@@ -26,10 +26,12 @@ type NavActions = { projects: Project[]; go: (view: View) => void };
 export function OfficeSearch({ projects, go, close }: NavActions & { close: () => void }) {
   const [value, set] = useState('');
   const [q, debounce] = useState('');
+  const [composing, setComposing] = useState(false);
   useEffect(() => {
+    if (composing) return;
     const id = setTimeout(() => debounce(value.trim()), 180);
     return () => clearTimeout(id);
-  }, [value]);
+  }, [value, composing]);
   const match = (s: string) => s.toLocaleLowerCase().includes(q.toLocaleLowerCase());
   const results = useQuery({
     queryKey: ['list', 'find', q],
@@ -67,6 +69,7 @@ export function OfficeSearch({ projects, go, close }: NavActions & { close: () =
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (composing) return;
             go({ q: value.trim() });
           }}
           className="inbox-search omni-input"
@@ -79,6 +82,8 @@ export function OfficeSearch({ projects, go, close }: NavActions & { close: () =
             placeholder="프로젝트, 도메인, 채널, 업무 검색"
             type="search"
             value={value}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
             onChange={(e) => set(e.target.value)}
           />
           <button type="submit" aria-label="전체 업무에서 검색">

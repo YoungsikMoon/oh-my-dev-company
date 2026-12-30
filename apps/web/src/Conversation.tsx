@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useState,
-  useRef,
-} from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { GitHubSummary } from './GitHubRun';
 import {
@@ -18,44 +10,28 @@ import {
   CheckCircle2,
   CheckCheck,
   CircleDashed,
-  CornerDownRight,
   History,
   CircleAlert,
   FilePenLine,
   SquarePen,
-  LockKeyhole,
 } from 'lucide-react';
-import {
-  workflows,
-  type PostDetail,
-  type Comment,
-  type Run,
-} from '../../../packages/contracts/index.ts';
-import { api, refresh } from './api';
-import { executionLabel } from './execution';
+import { type PostDetail, type Comment, type Run } from '../../../packages/contracts/index.ts';
+import { MessageBubble, Stamp } from './ChatMessage';
+export { ReportReadContext, Seen } from './ChatMessage';
+import { api } from './api';
 import { Avatar } from './Avatar';
 import { Markdown } from './Markdown';
-import { quotePreview } from './chatMarkdown';
 import { ChatReport } from './ChatChanges';
-import { CommentAttachments } from './ChatImages';
 import { person, taskLabel } from './FlowIdentity';
 import { projectFlow } from './graphLayout';
-import {
-  answerText,
-  isClosed,
-  matchesRun,
-  revisionPrefix,
-  timeline,
-  type ChatItem,
-} from './chatTimeline';
+import { answerText, isClosed, matchesRun, timeline, type ChatItem } from './chatTimeline';
 import { savedHistory, useChatScroll } from './useChatScroll';
 import { ChatComposer, type ChatComposerProps, type Composer } from './ChatComposer';
 import { useDirector } from './useDirector';
-import { CopyAnswer, DirectorProgress, ForwardMessage } from './DirectorChat';
+import { DirectorProgress, ForwardMessage } from './DirectorChat';
 import { AcceptSupplement } from './ReportAddenda';
 import { FollowPrompt } from './FollowPrompt';
-import { proposalFor, sameConversation } from './chatIntent';
-import { time } from './inboxModel';
+import { commentIndex, proposalFor, sameConversation } from './chatIntent';
 import './chat.css';
 import './reading.css';
 
@@ -73,14 +49,6 @@ type Props = ChatComposerProps & {
 };
 
 const transfers = { question: '질문', answer: '답변', advice: '의견 요청', handoff: '인계' };
-function Stamp({ date }: { date: string }) {
-  return (
-    <time title={new Date(date).toLocaleString('ko-KR')} dateTime={date}>
-      {time(date)}
-    </time>
-  );
-}
-
 function ProgressMessage({
   row,
   graph,
@@ -202,9 +170,15 @@ export function Conversation(props: Props) {
     const outgoing = new Map(post.directorMessages?.map((m) => [m.commentId, m]));
     const replies = new Map(post.directorMessages?.map((m) => [m.answerId, m]));
     const shared = new Set(post.directorMessages?.map((m) => m.sharedCommentId));
-    return { outgoing, replies, shared };
+    const forwarded = new Set(
+      post.directorMessages
+        ?.filter((m) => m.sharedCommentId === m.commentId)
+        .map((m) => m.commentId),
+    );
+    return { outgoing, replies, shared, forwarded };
   }, [post.directorMessages]);
   const locked = props.busy || props.blocked || !visible || !online;
+  const composingLocked = props.busy || !!controller.pending || controller.chat.uncertain;
   // Restoring a draft during search must never steal the next Enter from the
   // search field. Only consume an explicit action from this task's report tab.
   useLayoutEffect(() => {
@@ -231,7 +205,8 @@ export function Conversation(props: Props) {
   const current = run && run.id === post.runId && matchesRun(post, run) ? run : undefined;
   const prior =
     previous && history.data && matchesRun(post, history.data) ? history.data : undefined;
-  const comments = useMemo(() => new Map(post.comments.map((c) => [c.id, c])), [post.comments]);
+  const index = useMemo(() => commentIndex(post), [post.comments, post.runId]);
+  const comments = index.byId;
   const rows = useMemo(
     () => timeline(post, [...(prior ? [prior] : []), ...(current ? [current] : [])]),
     [post, prior, current],
@@ -255,10 +230,15 @@ export function Conversation(props: Props) {
     onChoose(next);
     requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
   }
+  // Only event handlers use this ref. Always reply with the latest post and draft.
+  const messageEvents = useRef({ goTo, choose });
+  useLayoutEffect(() => {
+    messageEvents.current = { goTo, choose };
+  });
   function answer(row: ChatItem) {
     const text = answerText(row, draft.text);
     if (text.length > 2000) return;
-    updateDraft({ text });
+    updateDraft({ text, outgoingKey: undefined });
     requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
   }
   function message(row: ChatItem) {
@@ -267,12 +247,12 @@ export function Conversation(props: Props) {
     const director = c?.director === true;
     const receipt = c && events.outgoing.get(c.id);
     const response = director && c ? events.replies.get(c.id) : undefined;
-    const suggested = response && proposalFor(post, response);
+    const suggested = response && proposalFor(post, response, index);
     const interrupted = receipt?.state === 'failed' || receipt?.state === 'cancelled';
     const shared = c && events.shared.has(c.id);
     const instruction = row.kind === 'instruction';
     const parent = c?.parentId ? comments.get(c.parentId) : null;
-    const actual = !!(c?.actual ?? post.comments.find((c) => c.round === 1)?.actual ?? post.actual);
+    const actual = !!(c?.actual ?? index.firstActual ?? post.actual);
     const old = row.runId !== post.runId;
     const matchedRun = old ? (prior?.id === row.runId ? prior : undefined) : current;
     if (row.kind === 'progress')
@@ -281,7 +261,10 @@ export function Conversation(props: Props) {
           row={row}
           graph={graph}
           answer={
-            !target && !props.busy && answerText(row, draft.text).length <= 2000
+            !target &&
+            !draft.intent &&
+            !composingLocked &&
+            answerText(row, draft.text).length <= 2000
               ? () => answer(row)
               : undefined
           }
@@ -295,64 +278,26 @@ export function Conversation(props: Props) {
           <Stamp date={row.createdAt} />
         </div>
       );
-    const name = report || director ? c.leadName || c.leadPosition || '기술이사' : '대표';
-    const revision = c?.kind === 'instruction' && c.body.startsWith(revisionPrefix);
-    const label = report ? '최종 보고' : revision ? '보완 요청' : c ? '추가 지시' : '업무 지시';
+    const canForward =
+      execution === 'codex' && c && (c.localOnly || (interrupted && receipt.runId === post.runId));
+    const hasProposal =
+      suggested || response?.kind === 'separate' || response?.kind === 'supplement';
     return (
-      <div
-        className={'om-message ' + (report ? 'om-report' : director ? 'om-director' : 'om-mine')}
-        data-chat-report={report || undefined}
-      >
-        <Avatar name={name} role={report || director ? 'lead' : 'owner'} size={32} />
-        <div className="om-body">
-          <div className="om-byline">
-            <strong>{name}</strong>
-            {director && <span>AI 기술이사</span>}
-            {c?.localOnly && (
-              <span className="om-state">
-                <LockKeyhole size={12} />
-                {shared ? '로컬 댓글 · AI 요청에 선택됨' : '로컬 댓글 · AI 대화에서 제외'}
-              </span>
-            )}
-            {response?.kind === 'clarify' && <span className="om-round">추가 확인 필요</span>}
-            {response?.kind === 'supplement' && <span className="om-round">보고 보완 제안</span>}
-            {response?.kind === 'separate' && <span className="om-round">별도 업무 제안</span>}
-            {response?.kind === 'opinion' && <span className="om-round">의견 확인</span>}
-            {suggested && (
-              <span className="om-round">
-                {response.kind === 'draft'
-                  ? '후속 작업 초안'
-                  : response.kind === 'resume'
-                    ? '업무 재개 제안'
-                    : response.kind === 'review'
-                      ? '읽기 전용 검토 제안'
-                      : suggested.intent === 'revise'
-                        ? '보완 제안'
-                        : '추가 작업 제안'}
-              </span>
-            )}
-            {report && c.leadPosition && c.leadPosition !== name && <span>{c.leadPosition}</span>}
-            {(report || instruction) && (
-              <span className="om-round">
-                {row.round}차 {label}
-              </span>
-            )}
-            <Stamp date={row.createdAt} />
-            {report && <Seen comment={c} visible={visible && online} />}
-          </div>
-          {parent && (!director || response?.sharedCommentId) && (
-            <button type="button" className="om-parent" onClick={() => goTo('c-' + parent.id)}>
-              <CornerDownRight size={13} />
-              <span>
-                {parent.round}차{' '}
-                {parent.kind === 'report' ? '보고' : parent.director ? '답변' : '댓글'} ·{' '}
-                {quotePreview(parent.body) || '원문 보기'}
-              </span>
-            </button>
-          )}
-          {(!!c?.imageCount || !!c?.fileCount) && <CommentAttachments comment={c} />}
-          <div className="om-text">
-            {report && matchedRun ? (
+      <MessageBubble
+        row={row}
+        post={post}
+        visible={visible && online}
+        shared={shared}
+        actual={actual}
+        parent={!director || response?.sharedCommentId ? parent : undefined}
+        canReply={!interrupted || !!c?.localOnly}
+        composingLocked={composingLocked}
+        events={messageEvents}
+        response={response}
+        suggested={suggested}
+        reportView={
+          report ? (
+            matchedRun ? (
               <ChatReport
                 run={matchedRun}
                 report={c}
@@ -366,55 +311,65 @@ export function Conversation(props: Props) {
               <Markdown
                 runId={row.runId}
                 reply={director}
-                report={
-                  report ? { title: post.title, lead: c.leadName, run: matchedRun } : undefined
+                report={{ title: post.title, lead: c.leadName }}
+                text={row.body}
+              />
+            )
+          ) : undefined
+        }
+        notices={
+          (report || interrupted) && (
+            <>
+              {report && actual && c.mode === 'development' && !old && post.githubState && (
+                <GitHubSummary id={row.runId} />
+              )}
+              {interrupted && (
+                <div role="status" className="om-meta om-alert">
+                  <CircleAlert size={14} />
+                  {receipt.state === 'cancelled'
+                    ? '답변 생성을 취소했습니다.'
+                    : '응답 실패' + (receipt.error ? ' · ' + receipt.error : '')}
+                </div>
+              )}
+            </>
+          )
+        }
+        history={
+          report &&
+          row.runId === previous && (
+            <div className="om-meta" role="status">
+              {history.isError ? (
+                <button type="button" onClick={() => void history.refetch()}>
+                  기록 다시 불러오기
+                </button>
+              ) : !online && !prior ? (
+                '다시 연결되면 기록을 불러옵니다.'
+              ) : history.isPending ? (
+                '협업 기록을 불러오는 중'
+              ) : !rows.some((r) => r.progress && r.runId === previous) ? (
+                '이 회차에 표시할 협업 메시지가 없습니다.'
+              ) : null}
+            </div>
+          )
+        }
+      >
+        {report || instruction || canForward || hasProposal ? (
+          <>
+            {canForward && (
+              <ForwardMessage
+                alreadyShared={events.forwarded.has(c.id)}
+                sharedNote={
+                  interrupted && receipt.sharedCommentId
+                    ? comments.get(receipt.sharedCommentId)
+                    : undefined
                 }
-                text={revision ? row.body.slice(revisionPrefix.length) : row.body}
+                comment={c}
+                director={controller}
+                onSubmitted={() => goTo()}
+                disabled={locked}
+                retry={interrupted && receipt.runId === post.runId ? receipt : undefined}
               />
             )}
-            {!c && post.criteria && (
-              <div className="om-condition">
-                <b>완료 기준</b>
-                <Markdown text={post.criteria} />
-              </div>
-            )}
-            {!c && post.restrictions && (
-              <div className="om-condition">
-                <b>제한사항</b>
-                <Markdown text={post.restrictions} />
-              </div>
-            )}
-          </div>
-          {instruction && (
-            <div className="om-meta">
-              {workflows[c?.workflow ?? post.workflow]} ·{' '}
-              {executionLabel(actual, c?.mode ?? post.mode)}
-            </div>
-          )}
-          {report && !actual && <div className="om-meta">모의 결과 · 원본 미반영</div>}
-          {report && actual && c.mode === 'development' && !old && post.githubState && (
-            <GitHubSummary id={row.runId} />
-          )}
-          {interrupted && (
-            <div role="status" className="om-meta om-alert">
-              <CircleAlert size={14} />
-              {receipt.state === 'cancelled'
-                ? '답변 생성을 취소했습니다.'
-                : '응답 실패' + (receipt.error ? ' · ' + receipt.error : '')}
-            </div>
-          )}
-          <div className="om-buttons">
-            {execution === 'codex' &&
-              c &&
-              (c.localOnly || (interrupted && receipt.runId === post.runId)) && (
-                <ForwardMessage
-                  post={post}
-                  comment={c}
-                  director={controller}
-                  disabled={locked}
-                  retry={interrupted && receipt.runId === post.runId ? receipt : undefined}
-                />
-              )}
             {response?.kind === 'supplement' && c && !old && (
               <AcceptSupplement
                 post={post}
@@ -449,88 +404,68 @@ export function Conversation(props: Props) {
                       : '작업 검토'}
               </button>
             )}
-            {report && !old && props.onComplete && (
-              <button
-                className={post.completedAt ? undefined : 'om-emphasis'}
-                type="button"
-                disabled={props.blocked || !online}
-                onClick={props.onComplete}
-                title={
-                  post.completedAt
-                    ? '검토 대기로 되돌리기'
-                    : '이 회차의 최종 보고를 수락하고 업무 완료'
-                }
-              >
-                <CheckCheck size={15} />
-                {post.completedAt ? '완료 취소' : '업무 완료'}
-              </button>
-            )}
-            {report && showReport && (
-              <button type="button" className="om-emphasis" onClick={() => showReport(row.runId)}>
-                <FileText size={14} />
-                최종 보고
-              </button>
-            )}
-            {report &&
-              c.mode === 'development' &&
-              actual &&
-              (!matchedRun || matchedRun.status === 'succeeded') && (
-                <button type="button" onClick={() => showChanges(row.runId)}>
-                  <GitCompareArrows size={14} />
-                  {c.appliedAt ? '변경 보기' : '변경 검토'}
-                </button>
-              )}
             {(report || instruction) && (
-              <button type="button" onClick={() => graph(row.runId)}>
-                <GitFork size={13} />
-                {report ? row.round + '차 흐름' : '업무 흐름 보기'}
-              </button>
+              <>
+                {report && !old && props.onComplete && (
+                  <button
+                    className={post.completedAt ? undefined : 'om-emphasis'}
+                    type="button"
+                    disabled={props.blocked || !online}
+                    onClick={props.onComplete}
+                    title={
+                      post.completedAt
+                        ? '검토 대기로 되돌리기'
+                        : '이 회차의 최종 보고를 수락하고 업무 완료'
+                    }
+                  >
+                    <CheckCheck size={15} />
+                    {post.completedAt ? '완료 취소' : '업무 완료'}
+                  </button>
+                )}
+                {report && showReport && (
+                  <button
+                    type="button"
+                    className="om-emphasis"
+                    onClick={() => showReport(row.runId)}
+                  >
+                    <FileText size={14} />
+                    최종 보고
+                  </button>
+                )}
+                {report &&
+                  c.mode === 'development' &&
+                  actual &&
+                  (!matchedRun || matchedRun.status === 'succeeded') && (
+                    <button type="button" onClick={() => showChanges(row.runId)}>
+                      <GitCompareArrows size={14} />
+                      {c.appliedAt ? '변경 보기' : '변경 검토'}
+                    </button>
+                  )}
+                {(report || instruction) && (
+                  <button type="button" onClick={() => graph(row.runId)}>
+                    <GitFork size={13} />
+                    {report ? row.round + '차 흐름' : '업무 흐름 보기'}
+                  </button>
+                )}
+                {report && old && (
+                  <button
+                    type="button"
+                    aria-expanded={previous === row.runId}
+                    onClick={() => {
+                      const id = previous === row.runId ? '' : row.runId;
+                      setPrevious(id);
+                      setInspect(id);
+                    }}
+                  >
+                    <History size={14} />
+                    {previous === row.runId ? '협업 기록 접기' : '협업 기록 보기'}
+                  </button>
+                )}
+              </>
             )}
-            {report && old && (
-              <button
-                type="button"
-                aria-expanded={previous === row.runId}
-                onClick={() => {
-                  const id = previous === row.runId ? '' : row.runId;
-                  setPrevious(id);
-                  setInspect(id);
-                }}
-              >
-                <History size={14} />
-                {previous === row.runId ? '협업 기록 접기' : '협업 기록 보기'}
-              </button>
-            )}
-            {director && <CopyAnswer text={row.body} />}
-            {c && (!interrupted || c.localOnly) && (
-              <button
-                type="button"
-                disabled={props.busy || !!controller.pending}
-                onClick={() =>
-                  choose({ type: 'reply', target: c, version: post.version, mode: c.mode })
-                }
-              >
-                <Reply size={13} />
-                {c.localOnly ? '로컬 답글' : '답글'}
-              </button>
-            )}
-          </div>
-          {report && row.runId === previous && (
-            <div className="om-meta" role="status">
-              {history.isError ? (
-                <button type="button" onClick={() => void history.refetch()}>
-                  기록 다시 불러오기
-                </button>
-              ) : !online && !prior ? (
-                '다시 연결되면 기록을 불러옵니다.'
-              ) : history.isPending ? (
-                '협업 기록을 불러오는 중'
-              ) : !rows.some((r) => r.progress && r.runId === previous) ? (
-                '이 회차에 표시할 협업 메시지가 없습니다.'
-              ) : null}
-            </div>
-          )}
-        </div>
-      </div>
+          </>
+        ) : null}
+      </MessageBubble>
     );
   }
   return (
@@ -607,7 +542,7 @@ export function Conversation(props: Props) {
           round={comments.get(proposal.snapshot.lastCommentId)?.round ?? post.round}
           canUse={
             !locked &&
-            !controller.pending &&
+            !composingLocked &&
             !target &&
             !draft.intent &&
             !draft.images?.length &&
@@ -635,74 +570,3 @@ export function Conversation(props: Props) {
 }
 
 // Read status is separate from permission to compose, inspect data or approve.
-export const ReportReadContext = createContext(true);
-export function Seen({ comment, visible }: { comment: Comment; visible: boolean }) {
-  const marker = useRef<HTMLSpanElement>(null);
-  const allowRead = useContext(ReportReadContext);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const el = marker.current;
-    if (!allowRead || !visible || comment.read || !el || failed) return;
-    let viewing = false,
-      sent = false,
-      disposed = false;
-    // Menus and dialogs may be portalled outside the task room. Intersection
-    // alone does not tell us that a modal is covering a report.
-    const overlays = new MutationObserver(() => mark());
-    const mark = () => {
-      if (
-        disposed ||
-        sent ||
-        !viewing ||
-        !el.isConnected ||
-        document.hidden ||
-        !document.hasFocus()
-      )
-        return;
-      if (
-        el.closest('[aria-hidden="true"], [inert], [hidden]') ||
-        document.querySelector(
-          '[role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"], dialog[open]',
-        )
-      ) {
-        overlays.observe(document.body, {
-          childList: true,
-          subtree: true,
-          attributeFilter: ['aria-hidden', 'inert', 'hidden', 'open'],
-        });
-        return;
-      }
-      overlays.disconnect();
-      sent = true;
-      // A GitHub result can mark the same report unread again.
-      api('/reports/' + comment.id + '/read', { body: {}, key: crypto.randomUUID() })
-        .then(() => refresh(comment.postId))
-        .catch(() => setFailed(true));
-    };
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        viewing = entry.isIntersecting && entry.intersectionRatio >= 0.1;
-        mark();
-      },
-      { threshold: 0.1 },
-    );
-    observer.observe(el.closest('[data-chat-report]') ?? el);
-    document.addEventListener('visibilitychange', mark);
-    window.addEventListener('focus', mark);
-    return () => {
-      disposed = true;
-      observer.disconnect();
-      overlays.disconnect();
-      document.removeEventListener('visibilitychange', mark);
-      window.removeEventListener('focus', mark);
-    };
-  }, [allowRead, visible, comment.read, comment.id, comment.postId, failed]);
-  if (comment.read) return null;
-  return failed ? (
-    <button className="link" onClick={() => setFailed(false)}>
-      읽음 재시도
-    </button>
-  ) : (
-    <span className="new" ref={marker} aria-label="읽지 않음" />
-  );
-}

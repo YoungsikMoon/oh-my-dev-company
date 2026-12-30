@@ -11,7 +11,10 @@ import { startAttempt, toolRunner, finishAttempt } from './teamEvents.ts';
 import { buildTeamPrompt } from './teamPrompt.ts';
 import { validateSubmission } from './teamSubmission.ts';
 
-export async function executeTurn(session: TeamSession, ...input: TurnArgs): Promise<Submission> {
+export async function executeTurn(
+  session: TeamSession & { checkPlan?: () => void },
+  ...input: TurnArgs
+): Promise<Submission> {
   const turn = assignTurn(session, ...input);
   const { deps, auto, noFiles, paths, loop, dev, images, budget, report } = session;
   const { title, instruction, criteria, restrictions, live, settings } = session.request;
@@ -34,8 +37,9 @@ export async function executeTurn(session: TeamSession, ...input: TurnArgs): Pro
     unit,
   } = turn;
   const editing = dev && turn.editing;
+  const checkPlan = unit?.checkPlan ?? session.checkPlan;
   const attemptWork = async (): Promise<Submission> => {
-    const attempt = startAttempt(session, turn);
+    const attempt = startAttempt(session, turn, checkPlan);
     const { meta, onEvent, verifyInputs } = attempt;
     let answer;
     try {
@@ -56,12 +60,14 @@ export async function executeTurn(session: TeamSession, ...input: TurnArgs): Pro
             if (parts.length > 16) reject('직원 인계문 크기를 확인해 주세요.');
             const collected: string[] = [];
             for (const part of parts) {
+              checkPlan?.();
               check();
               collected.push(await readInbox(part, signal));
             }
             received = collected.join('');
           } else received = await readInbox(handoff, signal);
         } catch {
+          checkPlan?.();
           check();
           record('호출 실패');
           reject('직원 인계함 조회에 실패해 다음 직원에게 자료를 보내지 않았습니다.', 409);
@@ -146,6 +152,7 @@ export async function executeTurn(session: TeamSession, ...input: TurnArgs): Pro
         const name = entry.item.name + ' / ' + entry.tool.name;
         const record = (state: string) =>
           publish({ kind: 'tool.observed', activity: { node, state, names: [name] } });
+        checkPlan?.();
         check();
         record('호출 중');
         try {
@@ -162,6 +169,9 @@ export async function executeTurn(session: TeamSession, ...input: TurnArgs): Pro
       }
       if (autoLead && !correcting) leadReferences.push(...references);
 
+      // A lookup can outlive the plan. Do not debit a new provider call
+      // when its result arrives after a sibling's failure.
+      checkPlan?.();
       const { prompt, schema } = buildTeamPrompt(session, turn, attempt, received, references);
       if (settings.ciRepair || correcting || loop) verifyInputs();
       if (loop && dev && (replanning || stage === 'qa'))

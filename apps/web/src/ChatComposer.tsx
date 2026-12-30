@@ -201,11 +201,10 @@ export function ChatComposer({
     (recovery.status.phase === 'dirty' || recovery.status.phase === 'saved');
   const draftNote = <DraftNotice draft={recovery} disabled={busy || director.chat.uncertain} />;
   const cannotSend =
-    !work &&
-    (director.chat.uncertain ||
-      (!privateReply && (director.loading || director.failed || (ai && !director.ready))));
+    director.chat.uncertain ||
+    (!work && !privateReply && (director.loading || director.failed || (ai && !director.ready)));
   function comment() {
-    if (disabled || draft.text.length > 2000) return;
+    if (disabled || director.chat.uncertain || draft.text.length > 2000) return;
     setMore(null);
     check(undefined);
     attachments.reset();
@@ -226,6 +225,7 @@ export function ChatComposer({
       busy ||
       recovery.locked ||
       !director.ready ||
+      director.chat.uncertain ||
       !visible ||
       blocked ||
       !online ||
@@ -328,7 +328,7 @@ export function ChatComposer({
                   key={c.id}
                   type="button"
                   className="link"
-                  disabled={busy}
+                  disabled={busy || director.chat.uncertain}
                   onClick={() =>
                     choose({ type: 'reply', target: c, version: post.version, mode: c.mode })
                   }
@@ -351,7 +351,7 @@ export function ChatComposer({
             <button
               type="button"
               aria-label="대화로 돌아가기"
-              disabled={busy}
+              disabled={busy || director.chat.uncertain}
               onClick={() => choose()}
             >
               <X size={16} />
@@ -449,7 +449,13 @@ export function ChatComposer({
               aria-label="후속 작업 프롬프트 작성"
               title="입력한 글과 업무 맥락을 OpenAI에 보내 초안을 만듭니다. 업무는 시작하지 않습니다."
               disabled={
-                busy || recovery.locked || blocked || !director.ready || !online || consentNeeded
+                busy ||
+                recovery.locked ||
+                blocked ||
+                !director.ready ||
+                !online ||
+                consentNeeded ||
+                director.chat.uncertain
               }
               onClick={askDraft}
             >

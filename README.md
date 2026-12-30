@@ -2,39 +2,44 @@
 
 [한국어 안내](README.ko.md) · [Screenshot tour](docs/tour.md) · Windows x64 · Korean interface · [MIT](LICENSE)
 
-**Oh My Dev Company (OMDC) lets you direct an AI development team from a single task thread.** Describe a problem, agree on a plan with the AI director and review the results before changing your repository.
+**Oh My Dev Company (OMDC) is a Windows app for managing an AI development team in one conversation.** Describe the outcome you want, discuss it with the AI director and review the proposed task before you start.
 
-The team works in an isolated Git copy. Follow each handoff in **Project → Domain → Channel**, inspect the independent review and decide when the task is complete. You control whether to apply changes locally or push them to GitHub.
+Follow the handoffs across **Project → Domain → Channel**. Developers work in an isolated Git copy and a separate reviewer checks the result. You decide whether to apply the changes locally, push to GitHub or mark the task complete.
 
-**[Download v1.0.0-rc.3 for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.3/OMDC-1.0.0-rc.3-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.3/OMDC-1.0.0-rc.3-windows-x64.zip.sha256) · [Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0-rc.3) · [Stable v0.9.0](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v0.9.0)
+**[Download v1.0.0 for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip.sha256) · [Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.0.0) · [Changelog](CHANGELOG.md)
 
-This is a **release candidate**. The app’s update check skips prereleases. [Back up existing data](#run-on-windows) before opening this build in normal mode.
+[Install or upgrade on Windows](#run-on-windows). **On a fresh installation**, open **omdc.exe** and choose **예시 프로젝트 열기** to explore without signing in. **Upgrading?** Back up your data first. Your existing projects stay in place. [Open the demo separately](#try-the-demo).
 
-## RC3 · Find a task and review the result
+[![Welcome screen in a simulated Windows desktop environment with sign-in, project setup and sample work](docs/images/desktop-start-100.jpg)](docs/tour.md)
+
+*Welcome screen in a simulated desktop environment with no projects or signed-in account.*
+
+## Find a task and review the result
 
 Open **업무 현황** (dashboard) to find work that needs attention. Open **최종 보고** (final report) to see what needs your decision.
 
-- **Find a task.** The sidebar prioritizes statuses with tasks. Use **상태 더 보기** to show the rest. In the task list, open **필터 및 정렬** to narrow the results by status and assignee.
-- **Keep your place in chat.** Sending a question brings your message into view. Scroll up to read an earlier answer and the conversation stays where you left it.
+- **Find a task.** The sidebar shows active categories first. Expand **상태 더 보기** for the rest. Search waits for a Korean character to finish composing. Use **필터 및 정렬** to narrow the list by status and assignee. **필터 초기화** keeps your search text and current view.
+- **Keep your place in chat.** Typing in long conversations is faster. Sending a question brings it into view. Scroll up to read an earlier answer and the conversation stays in place.
+- **Check an interrupted message.** If the delivery status is unclear, choose **확인 후 재시도**. OMDC checks for a saved message and resends the same request only if it finds no record.
 - **Review the result.** Read the conclusion, the decision you need to make and any remaining risks. Expand the original report to inspect the evidence. Reading a report leaves the task in **검토 대기** (awaiting review). Choose **업무 완료** when you’re ready to close it.
 
-[![Review a report and decide whether to close the task or request changes](docs/images/decision-rc3.jpg)](docs/images/decision-rc3.jpg)
+[![Review a report and decide whether to close the task or request changes](docs/images/decision-100.jpg)](docs/images/decision-100.jpg)
 
 ## Ask about an image and a document together
 
 > Compare the shipment counts in the screenshot with the targets in the Word document. Which site needs help first?
 
-[![Sample order task with a shipment chart and a Word document attached to one message](docs/images/attachments-rc3.jpg)](docs/images/attachments-rc3.jpg)
+[![Sample order task with a shipment chart and a Word document attached to one message](docs/images/attachments-100.jpg)](docs/images/attachments-100.jpg)
 
 1. Use the paperclip or drop up to six items into task chat or a planning conversation. Mix images with PDFs, Word, Excel or PowerPoint files, code, logs and CSV files.
-2. Click the file name to [preview the text extracted on this PC](docs/images/attachment-preview-rc3.jpg). For scanned pages or embedded pictures, attach the relevant image separately.
+2. Click the file name to [preview the text extracted on this PC](docs/images/attachment-preview-100.jpg). For scanned pages or embedded pictures, attach the relevant image separately.
 3. Check the file names and text for sensitive details. Select **이번 요청에만 OpenAI로 전송** to share the approved images, file names and extracted text with OpenAI for this request only.
 
 You can ask a question on a completed task. It stays complete after the reply. Starting a follow-up requires your confirmation. [Example and limits](docs/tour.md#attachments)
 
 ## Follow the team’s work
 
-[![OMDC workflow in a sample project with the replay position and the team’s recorded steps](docs/images/replay-rc3.jpg)](docs/images/replay-rc3.jpg)
+[![OMDC workflow in a sample project with the replay position and the team’s recorded steps](docs/images/replay-100.jpg)](docs/images/replay-100.jpg)
 
 In this simulated task, open the card marked **보완 요청** to see why QA requested a revision. Follow the next two cards to check the fix and the second review. Choose **현재로** to return to the latest step.
 
@@ -43,13 +48,13 @@ When every step shares a channel, the workflow shows its path once in the header
 ## Run on Windows
 
 1. **Upgrading from a ZIP?** Close OMDC first. Back up the database, its companion files and any work copies you need under `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. Exclude the `codex-home` credential folder. The new ZIP uses the same data in normal mode. [Backup and recovery](README.ko.md#기록-보관과-이전-버전-이관)
-2. Verify the [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.3/OMDC-1.0.0-rc.3-windows-x64.zip) against its [SHA-256 file](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0-rc.3/OMDC-1.0.0-rc.3-windows-x64.zip.sha256). Extract the **entire archive** to a new local folder. The executable is unsigned and Windows may display a warning. Keep all files together. Node.js is included. The app requires [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
-3. **Try the demo** without an account by running `.\omdc.exe --demo` in the extracted folder. Explore a sample project from the original request to the final report. [Follow the sample task](#3-follow-a-sample-task).
-4. **For real work**, double-click **omdc.exe**. AI tasks require a supported Microsoft Store Codex app and sign-in. Instructions and authorized materials go to OpenAI and may count toward your account quota. Development tasks also require Git.
+2. Verify the [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip) against its [SHA-256 file](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.0.0/OMDC-1.0.0-windows-x64.zip.sha256). Extract the **entire archive** to a new local folder. The executable is unsigned and Windows may display a warning. Keep all files together. Node.js is included. The app requires [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+3. Double-click **omdc.exe**. With no existing data, OMDC opens **처음 시작하기**. Choose **예시 프로젝트 열기** to explore a [sample task](#3-follow-a-sample-task) in a separate window. **업무 지시 연습** lets you draft a request without calling AI or creating a task. If you already have projects, run `.\omdc.exe --demo` from the extracted folder. [Demo screen](docs/images/first-run-100.jpg)
+4. **For real work**, use a supported Microsoft Store Codex app. Choose **ChatGPT로 로그인** and sign in through your browser. Instructions and approved materials go to OpenAI and may count toward your account quota. Development tasks also require Git.
 
-[![First-run practice screen in an empty workspace with Windows startup instructions](docs/images/first-run-rc3.jpg)](docs/tour.md)
+[![Register a local folder using the default domain and general task channel](docs/images/registration-100.jpg)](docs/tour.md#registration)
 
-If your workspace has no projects, choose **업무 지시 연습** (practice a request). You can review a draft and close it without creating a task.
+Choose **프로젝트 등록** or **프로젝트 → ＋ 추가** and select a local folder. The default route is **기본 → 일반 업무**. Open **채널 구성과 프로젝트 꾸미기** for more channels. Choose [**기술이사 대화 켜기**](#conversation-and-follow-ups) for your project, then open **새 업무 지시 → 의논하기**. Review the proposed task and materials before selecting **이대로 업무 지시**.
 
 Click the version beside the app name to see [release history](CHANGELOG.md), check for stable updates or open the download page. Normal mode checks GitHub on startup, when connectivity returns and every six hours while online. The demo checks only on request. Installation is manual.
 
@@ -57,11 +62,12 @@ Source builds use a separate data location. When upgrading from 0.5, OMDC verifi
 
 ## What changed since v0.9.0
 
-- **Find decisions faster.** The [owner dashboard](docs/images/owner-013.jpg) groups approvals, stalled runs and CI issues by project. Open a finished project to see its [completed tasks](docs/images/owner-rc3.jpg). [Recover unsent drafts](docs/owner.md) after a restart and decide whether to send them.
+- **Find decisions faster.** The [owner dashboard](docs/images/owner-013.jpg) groups approvals, stalled runs and CI issues by project. Open a finished project to see its [completed tasks](docs/images/owner-100.jpg). [Recover unsent drafts](docs/owner.md) after a restart and decide whether to send them.
 - **Keep useful project rules.** Review [AI suggestions](docs/images/memory-012.jpg) with their evidence. Decide which notes to save or share in [Project knowledge](docs/knowledge.md). OMDC flags older notes and some conflicting rules for review.
 - **Check the proposed changes.** Inspect [package settings](docs/images/environment-010.jpg). In trusted projects, enable local [Python and Rust checks](docs/development-checks.md) or [browser QA](docs/browser-qa.md) for selected static pages with simulated APIs. Compare [masked layouts](docs/images/browser-011.jpg) locally. Moving or removing source files requires separate permission.
 - **Limit team calls.** Set a [daily limit per project](docs/images/usage-014.jpg) and get a warning at 80%. OMDC reserves calls for independent QA. Director chat, planning and standalone skills fall outside this limit. [How calls are counted](docs/team-usage.md)
 - **Review the exact change.** OMDC rechecks the approved report and target before applying or pushing. If a CLI or MCP response is lost, check the task before retrying. A recovered receipt confirms that OMDC saved the request. Check the task for its outcome. [Integration guide](docs/agent-tools.md)
+- **Keep work within scope.** If a team member puts a parallel task on hold, OMDC rechecks the task before sending any queued requests. CLI and MCP clients can request status and specific fields for just the selected project.
 
 **What we tested.** In a [three-task Codex comparison](docs/verification-0-15-0.md), the 0.15.0 build used 32.4% fewer total tokens than 0.14.0. Each task ran once per version. A separate two-module trial stopped at its call limit after the first review. Billing was not measured.
 
@@ -169,7 +175,7 @@ A React interface runs in a browser or Tauri window. A Rust server on loopback s
 
 New to OMDC? [Practice a first request](docs/images/first-task.jpg) using the sample store. The practice session runs without sign-in or live AI calls.
 
-**No account or Codex installation required.** The demo uses temporary sample data and simulated responses. AI calls, repository changes and GitHub delivery are disabled. If you downloaded the Windows ZIP, run `.\omdc.exe --demo` and [follow the sample task](#3-follow-a-sample-task) in the app. The build steps below are for source checkouts.
+**No account or Codex installation required.** The demo uses temporary sample data and simulated responses. AI calls, repository changes and GitHub delivery are disabled. For a fresh Windows ZIP installation, choose **예시 프로젝트 열기** on the welcome screen. With existing projects, run `.\omdc.exe --demo` from the extracted folder. [Follow the sample task](#3-follow-a-sample-task). The build steps below are for source checkouts.
 
 ### 1. Install the build tools
 
@@ -190,7 +196,7 @@ Allow time for the first npm and Cargo downloads. The first local check may repo
 
 ### 3. Follow a sample task
 
-1. The ZIP opens a desktop window. For a source build, open the **exact local address printed in the terminal**. The demo chooses a temporary port. [See the first screen](docs/images/board-before.jpg).
+1. The ZIP opens a desktop window. For a source build, open the **exact local address printed in the terminal**. The demo chooses a temporary port.
 2. Select **주문 목록 검색 조건 유지** (keep order list filters). In **대화** (conversation), click the branch icon beside a message to inspect its **업무 흐름** (workflow).
 3. Check **결과물** (artifacts), **코드 변경** (changes) and **최종 보고** (final report). To try another round, use **추가 지시** (follow up) on the latest report.
 4. Choose **새 업무 지시** (new task), describe the outcome, and select **의논하기** (discuss). Answer the sample question, select **프롬프트 만들기** (draft prompt), then **모의 실행 시작** (start simulation). This offline walkthrough uses a scripted reply. If you register a folder, use the temporary `project` path printed at startup.
@@ -202,7 +208,7 @@ Allow time for the first npm and Cargo downloads. The first local check may repo
 
 ### Connect and sign in
 
-If you downloaded the **Windows ZIP**, close the demo, open **omdc.exe** normally and continue with the sign-in steps below. If you built from source, stop the demo and run the following in the same checkout.
+If you downloaded the **Windows ZIP**, close the demo and return to the normal **omdc.exe** window. If you built from source, stop the demo and run the following in the same checkout.
 
 ```powershell
 npm.cmd run native:build
@@ -215,7 +221,7 @@ The native build prepares the Windows helper. The second check verifies the Code
 **Codex compatibility.** OMDC supports reviewed builds of CLI `0.180.0-alpha.5.1` bundled with Microsoft Store Codex for Windows x64 (`26.1218.6710.0` and `26.1218.14179.0`). The compatibility review covers the signature and protocol. At runtime, OMDC checks the Store installation path and matches the executable's SHA-256 to a [reviewed CLI build](apps/server/codexBuilds.ts). A Store update can temporarily block live AI until the new build is reviewed.
 
 1. In **전역 설정 → AI 연동** (global settings → AI connection), review **외부로 보내는 정보** (outbound data). Choose **ChatGPT로 로그인** (sign in), authenticate in your browser and return to the app. The app checks the account and available models. Account changes and sign-out apply across projects.
-2. Select **프로젝트 → ＋ 추가** (add project), choose a small local folder, verify its path and pick channels. In **조직도** (organization), you can rename the fictional team members. Use **AI 직원 관리** (AI staff) to review roles, models and access.
+2. Select **프로젝트 → ＋ 추가** (add project), choose a small local folder or paste its path and press Enter. Confirm the suggested name and select **프로젝트 등록**. In **조직도** (organization), you can rename the fictional team members. Use **AI 직원 관리** (AI staff) to review roles, models and access.
 3. Under **처음 시작하기 → 업무 자료와 전송 허용** (getting started → materials and permission), choose **파일 선택** and pick one non-sensitive document such as a sample README. Allow sharing for this project and choose **프로젝트 AI 설정 저장**. The selection persists until you remove it. You can analyze a manually selected document without Git.
 4. Try “List the setup steps in this README and flag any missing prerequisites.” Select **의논하기** (discuss) for a planning conversation with the AI director or **직접 작성** to write the task yourself. Review the scope before choosing **이대로 업무 지시** (start this task). Open the final report and verify the cited lines.
 

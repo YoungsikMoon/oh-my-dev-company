@@ -3216,6 +3216,52 @@ test('두 도메인의 개발자는 맡은 파일만 받아 협업하고 통합 
   assert.ok(delivery.checks.some((s) => s.startsWith('통과 · 표시')));
 });
 
+for (const auto of [true, false])
+  test(
+    (auto ? '자동 배정' : '고정 병렬') +
+      ' · 동료가 업무를 보류하면 이미 준비 중인 다른 스레드에 업무 자료를 보내지 않는다',
+    async (t) => {
+      const { localCapacity } = await import('../apps/server/liveSlots.ts');
+      if (localCapacity() < 2) return t.skip('동시 실행 두 자리 필요');
+      const delayed = auto ? 'front' : 'dev';
+      const blocked = auto ? 'dev' : 'security';
+      const opened: string[] = [];
+      const sent: string[] = [];
+      const f = await fixture(t, async (req) => {
+        const { role } = autoContext(req);
+        opened.push(role);
+        if (role === delayed) {
+          // Thread creation started before the peer returned blocked, but turn/start
+          // has not sent the prompt yet.
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+        const result = await answer(req);
+        sent.push(role);
+        if (role === 'lead')
+          return auto
+            ? response(result, { assignments: [job('front'), job('dev')] })
+            : assignPair(result);
+        return role === blocked
+          ? response(result, { status: 'blocked', summary: '필수 자료 부족' })
+          : result;
+      });
+      const { run, summary } = await finishAuto(
+        f,
+        f.store.create(randomUUID(), {
+          ...f.input,
+          live: auto
+            ? { version: f.input.live!.version, ...teamChoice() }
+            : { ...f.input.live!, turns: 4 },
+        }),
+      );
+      assert.equal(run.status, 'failed');
+      assert.deepEqual(opened, ['lead', delayed, blocked]);
+      assert.deepEqual(sent, ['lead', blocked]);
+      assert.match(summary, /필수 자료 부족/);
+      assert.equal(run.events.filter((e) => e.kind === 'context.sent').length, 2);
+    },
+  );
+
 test('담당자의 필수 스킬 확인 실패 후 빈 자리가 나도 대기 직원을 추가 호출하지 않는다', async (t) => {
   const { CodexQuota } = await import('../apps/server/codexCapacity.ts');
   const quota = new CodexQuota();
