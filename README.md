@@ -6,9 +6,9 @@
 
 **Run an AI development team from a single conversation.** Give the AI director a goal, refine the plan together and follow the work from implementation to independent review. You decide when to apply changes, push to GitHub and close the task.
 
-**[Download v1.1.0 for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip.sha256) · [Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.1.0) · [Screenshots](docs/tour.md) · [MIT](LICENSE)
+**[Download v1.1.0 for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip.sha256) · [Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.1.0) · [Screenshots](docs/tour-en.md) · [MIT](LICENSE)
 
-[![An order management task in OMDC with a conversation, workflow and report awaiting review](docs/images/office-en-110.jpg)](docs/tour.md)
+[![An order management task in OMDC with a conversation, workflow and report awaiting review](docs/images/office-en-110.jpg)](docs/tour-en.md#workspace)
 
 ## Start in your language
 
@@ -16,7 +16,7 @@
 2. On first launch, select **English** or **한국어**. OMDC remembers your choice. Existing workspaces open with their saved preferences.
 3. Select **Open sample project** to explore a simulated task without signing in. For a separate demo, run `.\omdc.exe --demo`.
 
-[![Choose English or Korean before opening the workspace](docs/images/first-run-110.jpg)](docs/images/first-run-110.jpg)
+[See the language picker on first launch](docs/tour-en.md#first-launch)
 
 ## Meet your AI team
 
@@ -28,7 +28,7 @@ Follow work across **Project → Domain → Channel**. Developers make changes i
 
 ## Choose your language
 
-Open **Settings → Language · 한국어** or **전역 설정 → 언어 · Language**. Switch the interface immediately or choose **Use system language**. The interface supports English and Korean.
+In **Settings → Language**, switch the interface immediately or choose **Use system language**. The app supports English and Korean.
 
 **AI response language** defaults to **Match display language**. Choose **Match the request** or fix a language. To ask for one report in Korean, add “Write the report in Korean.” Existing conversations, employee names and reports stay as saved. [Language guide](docs/i18n.md)
 
@@ -49,13 +49,13 @@ Open **Dashboard** to find work that needs attention. Open **Final report** to s
 
 > Compare the shipment counts in the screenshot with the targets in the Word document. Which site needs help first?
 
-[See an attachment example in Korean](docs/tour.md#attachments)
+[![Previewing a shipment chart and a Word document in the sample conversation before sending](docs/images/attachments-en-110.jpg)](docs/images/attachments-en-110.jpg)
 
 1. Use the paperclip or drop up to six items into task chat or a planning conversation. Mix images with PDFs, Word, Excel or PowerPoint files, code, logs and CSV files.
-2. Click the file name to [preview the text extracted on this PC](docs/images/attachment-preview-100.jpg). For scanned pages or embedded pictures, attach the relevant image separately.
-3. Check the file names and text for sensitive details. Select **Send to OpenAI for this request only** to share the approved images, file names and extracted text with OpenAI for this request only.
+2. Click the file name to [preview the text extracted on this PC](docs/images/attachment-preview-en-110.jpg). For scanned pages or embedded pictures, attach the relevant image separately.
+3. In a live project, check the file names and text for sensitive details. Select **Send to OpenAI for this request only** to share the approved images, file names and extracted text. The demo keeps attachments in the sample conversation.
 
-You can ask a question on a completed task. It stays complete after the reply. Starting a follow-up requires your confirmation. [Example and limits](docs/tour.md#attachments)
+You can ask a question on a completed task. It stays complete after the reply. Starting a follow-up requires your confirmation. [Example and limits](docs/tour-en.md#attachments)
 
 ## Follow the team’s work
 
@@ -69,10 +69,10 @@ When every step shares a channel, the workflow shows its path once in the header
 
 1. **Upgrading from a ZIP?** Close OMDC first. Back up the database, its companion files and any work copies you need under `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. Exclude the `codex-home` credential folder. The new ZIP uses the same data in normal mode. [Backup and recovery](README.ko.md#기록-보관과-이전-버전-이관)
 2. Verify the [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip) against its [SHA-256 file](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip.sha256). Extract the **entire archive** to a new local folder. The executable is unsigned and Windows may display a warning. Keep all files together. Node.js is included. The app requires [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
-3. Double-click **omdc.exe**. On a new installation, select a language to open **Get started**. Choose **Open sample project** to explore a [sample task](#3-follow-a-sample-task) in a separate window. **Practice assigning a task** lets you draft a request without calling AI or creating a task. If you already have projects, run `.\omdc.exe --demo` from the extracted folder. [Demo screen](docs/images/first-run-100.jpg)
+3. Double-click **omdc.exe**. On a new installation, select a language to open **Get started**. Choose **Open sample project** to explore a [sample task](#3-follow-a-sample-task) in a separate window. **Practice assigning a task** lets you draft a request without calling AI or creating a task. If you already have projects, run `.\omdc.exe --demo` from the extracted folder. [Demo screen](docs/tour-en.md#workspace)
 4. **For real work**, use a supported Microsoft Store Codex app. Choose **Sign in with ChatGPT** and sign in through your browser. Instructions and approved materials go to OpenAI and may count toward your account quota. Development tasks also require Git.
 
-[Project setup walkthrough](docs/tour.md#registration)
+[Project setup walkthrough](docs/tour-en.md#registration)
 
 Choose **Add project** or **Project → ＋ Add** and select a local folder. New projects created in English start in **General → General tasks**. Open **Channels and appearance** for more channels. Choose [**Enable director chat**](#conversation-and-follow-ups) for your project, then open **New task → Discuss**. Review the proposed task and materials before selecting **Start task**.
 
@@ -82,10 +82,10 @@ Source builds use a separate data location. When upgrading from 0.5, OMDC verifi
 
 ## More features introduced in v1.0.0
 
-- **Find decisions faster.** The [owner dashboard](docs/images/owner-013.jpg) groups approvals, stalled runs and CI issues by project. Open a finished project to see its [completed tasks](docs/images/owner-100.jpg). [Recover unsent drafts](docs/owner.md) after a restart and decide whether to send them.
-- **Keep useful project rules.** Review [AI suggestions](docs/images/memory-012.jpg) with their evidence. Decide which notes to save or share in [Project knowledge](docs/knowledge.md). OMDC flags older notes and some conflicting rules for review.
-- **Check the proposed changes.** Inspect [package settings](docs/images/environment-010.jpg). In trusted projects, enable local [Python and Rust checks](docs/development-checks.md) or [browser QA](docs/browser-qa.md) for selected static pages with simulated APIs. Compare [masked layouts](docs/images/browser-011.jpg) locally. Moving or removing source files requires separate permission.
-- **Limit team calls.** Set a [daily limit per project](docs/images/usage-014.jpg) and get a warning at 80%. OMDC reserves calls for independent QA. Director chat, planning and standalone skills fall outside this limit. [How calls are counted](docs/team-usage.md)
+- **Find decisions faster.** The owner dashboard groups approvals, stalled runs and CI issues by project. Open a finished project to see its completed tasks. [Recover unsent drafts](docs/owner.md) after a restart and decide whether to send them.
+- **Keep useful project rules.** Review AI suggestions with their evidence. Decide which notes to save or share in [Project knowledge](docs/knowledge.md). OMDC flags older notes and some conflicting rules for review.
+- **Check the proposed changes.** Inspect package settings. In trusted projects, enable local [Python and Rust checks](docs/development-checks.md) or [browser QA](docs/browser-qa.md) for selected static pages with simulated APIs. Compare masked layouts locally. Moving or removing source files requires separate permission.
+- **Limit team calls.** Set a daily limit per project and get a warning at 80%. OMDC reserves calls for independent QA. Director chat, planning and standalone skills fall outside this limit. [How calls are counted](docs/team-usage.md)
 - **Review the exact change.** OMDC rechecks the approved report and target before applying or pushing. If a CLI or MCP response is lost, check the task before retrying. A recovered receipt confirms that OMDC saved the request. Check the task for its outcome. [Integration guide](docs/agent-tools.md)
 - **Keep work within scope.** If a team member puts a parallel task on hold, OMDC rechecks the task before sending any queued requests. CLI and MCP clients can request status and specific fields for just the selected project.
 
@@ -93,23 +93,17 @@ Source builds use a separate data location. When upgrading from 0.5, OMDC verifi
 
 ## Follow a sample task
 
-[![Team discussion about restoring order search filters in the sample store](docs/images/domain-workspace-090.jpg)](docs/tour.md)
-
-The following v0.9.0 examples show how to keep a rule and inspect what the team received.
+Open **Keep order filters when returning to the list** in the sample project. QA found that refreshing the page took the user back to page 1. [Inspect the revision request](docs/tour-en.md#workflow) to see how the developer and reviewer handled it.
 
 ### Keep a rule for the next task
 
 Open **Project settings → Project knowledge**. Save “Exclude canceled orders from payment totals” for the orders domain. Notes start out private to this PC. You decide separately what the team and external AI clients can read. Search for a function name to find related files and possible tests within the folders you allow.
 
-[![The orders domain has one shared rule. A search for calculateTotals shows related source files and a test.](docs/images/knowledge-090.jpg)](docs/knowledge.md)
-
 ### Check what each person received
 
-Expand **Usage and inputs by member** in the final report to see file, note and handoff counts alongside recorded input and output tokens. Cached input is part of the input total. The screenshot uses an offline simulation with example counts.
+Expand **Usage and inputs by member** in the final report to see file, note and handoff counts alongside recorded input and output tokens. Cached input is part of the input total.
 
-[![Sample token counts and materials for assignment, development and independent review](docs/images/usage-090.jpg)](docs/tour.md)
-
-[Knowledge and sharing (Korean)](docs/knowledge.md) · [CLI and MCP queries](docs/agent-tools.md) · [Version and changelog in v0.9.0](docs/images/version-090.jpg)
+[Knowledge and sharing (Korean)](docs/knowledge.md) · [CLI and MCP queries](docs/agent-tools.md)
 
 ## Set a goal and review the evidence
 
@@ -117,16 +111,12 @@ Expand **Usage and inputs by member** in the final report to see file, note and 
 2. In live auto-assignment mode, you can opt into repairs for that run. If a check fails, the director can propose a different approach within the same scope and send the revised work through independent QA. Uncertain evidence, stalled progress or an exhausted budget stops further repairs.
 3. Review the history and remaining checks in **Goal**. You decide whether to apply changes, push to GitHub and mark the task complete.
 
-[![Reviewing a goal and three acceptance criteria before starting a simulated task](docs/images/goal-new.jpg)](docs/goal-mode.md)
-
 The demo uses synthetic data. Live QA and repairs require a Codex connection.
 
 <details>
 <summary>What happens when QA rejects a change?</summary>
 
-The director reviews the failed criteria, the assigned developer revises the patch, and independent QA checks the full set again. This replay uses scripted model replies with real tests in an isolated Git workspace.
-
-[![Replanning, revision, independent review and the owner approval step](docs/images/goal-replay.jpg)](docs/images/goal-replay.jpg)
+The director reviews the failed criteria, the assigned developer revises the patch, and independent QA checks the full set again. [Inspect a revision in the sample workflow](docs/tour-en.md#workflow).
 
 </details>
 
@@ -153,31 +143,25 @@ External access starts off. Work management permission also allows a client to s
 
 **File assignment checks.** Several people can read the same file. Only one developer can edit it. If OMDC rejects a file assignment, select **Assignment** to see why. Open the next assignment step to inspect the director's revised plan. OMDC checks that plan against the original sharing settings and permissions before anyone starts work.
 
-The correction uses one extra Codex call. The [earlier survey review example](docs/images/workflow.jpg) takes five calls in total for the initial assignment, the correction, two parallel reviews and independent QA. If the call limit is too low or the revised plan fails validation, OMDC stops before the team starts and reports the reason.
+The correction uses one extra Codex call. For example, a plan with one initial assignment, one correction, two parallel reviews and independent QA uses five calls. If the call limit is too low or the revised plan fails validation, OMDC stops before the team starts and reports the reason.
 
-[![Details of the missing file assignment and the director's correction](docs/images/workflow-detail.jpg)](docs/tour.md)
+[![Workflow step showing why QA requested a revision to how the order list restores its page number](docs/images/flow-detail-en-110.jpg)](docs/images/flow-detail-en-110.jpg)
 
 To reorganize a project, drag a channel into another domain or choose **⋯ → Move channel**. Tasks and their conversations, attachments and reports move together. Copy unsent drafts first. They are deleted when the channel changes domains. With **Get AI suggestions**, review the materials before sending them to OpenAI, then edit and apply the suggestions you want.
 
-Permitted work can use domain guidance, role and skill preferences and up to three relevant, reviewed notes. Path hints never grant access. A director can draft a note from the latest completed report after you review what will be sent. Review the draft before saving. See the [domain guide and database migration notes](docs/domains.md) and [demo workspace](docs/images/domain-workspace-090.jpg).
+Permitted work can use domain guidance, role and skill preferences and up to three relevant, reviewed notes. Path hints never grant access. A director can draft a note from the latest completed report after you review what will be sent. Review the draft before saving. See the [domain guide and database migration notes](docs/domains.md) and [demo workspace](docs/tour-en.md#workspace).
 
 ### Continue the conversation after a report
 
 With AI chat enabled for the project, type your question in **Chat**. The director uses the task history and reports to answer. Ask for a prompt to turn a discussion into an editable draft. Starting a new round requires your confirmation.
 
-The chat and report screenshots below show a separate survey development task in v0.6.0-alpha.4.
-
-[![A follow-up in the survey task with the AI director’s reply and a saved report update](docs/images/director-chat.jpg)](docs/tour.md)
-
-1. **Share a result.** Try “I tested cancelling a copy. The list stayed the same. Please update the report.” For a private comment you previously saved, select **Send to director** on that comment.
+1. **Share a result.** Try “I confirmed the filters stayed in place when I went back to page 3. Please add that to the report.” For a private comment you previously saved, select **Send to director** on that comment.
 2. **Review the proposed update.** Choose **Update report**. Check what you supplied and what the team verified. Save it as v2 to keep the original and the evidence together.
 3. **Decide when to close the task.** The report stays in **Awaiting review** until you mark the task complete. You can still ask questions afterward.
 
-[![Version 2 of the survey report with its evidence, original report and review controls](docs/images/report-v2.jpg)](docs/tour.md)
-
 ### Review the result
 
-[![Owner review showing reports from three simulated projects](docs/images/owner-review.jpg)](docs/tour.md)
+[![The sample order task awaiting review with the final report and the option to mark the task complete](docs/images/report-en-110.jpg)](docs/images/report-en-110.jpg)
 
 | Decision | Where to look |
 | --- | --- |
@@ -193,7 +177,7 @@ A React interface runs in a browser or Tauri window. A Rust server on loopback s
 
 ## Try the demo
 
-New to OMDC? [Practice a first request](docs/images/first-task.jpg) using the sample store. The practice session runs without sign-in or live AI calls.
+New to OMDC? Practice a first request using the sample store. The practice session runs without sign-in or live AI calls.
 
 **No account or Codex installation required.** The demo uses temporary sample data and simulated responses. AI calls, repository changes and GitHub delivery are disabled. For a fresh Windows ZIP installation, choose **Open sample project** on the welcome screen. With existing projects, run `.\omdc.exe --demo` from the extracted folder. [Follow the sample task](#3-follow-a-sample-task). The build steps below are for source checkouts.
 
@@ -247,7 +231,7 @@ The native build prepares the Windows helper. The second check verifies the Code
 
 ### Plan before starting work
 
-[![Editing the draft, acceptance criteria and restrictions before starting the order search task](docs/images/task-draft.jpg)](docs/tour.md)
+[![Reviewing the task draft, acceptance criteria and restrictions before starting work on order filters](docs/images/task-draft-en-110.jpg)](docs/images/task-draft-en-110.jpg)
 
 Describe the outcome in **New task**. If the scope is clear, choose **Create draft** to go straight to a draft. Otherwise choose **Discuss** to discuss the request. The director can ask about important decisions and suggest answers. Watch progress and replies as they arrive. Press **Draft a prompt** or ask for a prompt in chat. Edit the proposed title and instructions, check the channel, scope and files, or choose **Keep discussing** to continue. Only the final start button creates a task. Copy any draft you need before restarting the app. Planning attachments stay in memory and are shared only for the request you confirm. Select work materials separately before starting a task.
 
@@ -270,9 +254,9 @@ Start with no extra tools. Review sources in **Settings** and permissions in **A
 
 | Feature | What happens when you use it |
 | --- | --- |
-| Skill · 스킬 | A reusable set of instructions. Permit selected skills and assign them to staff or enable automatic selection. Selected instructions accompany the task. **Run directly** sends the selected skill, your request and approved materials to OpenAI for one run. |
-| Plugin · 플러그인 | A collection of skills and connection settings. Inspect each component before granting access. Importing a plugin does not run its scripts or hooks. |
-| MCP server · MCP 서버 | A connection to a tool provider. Test only trusted servers. An approved read-only query sends configured values to the server and shares the text result with Codex. |
+| Skill | A reusable set of instructions. Permit selected skills and assign them to staff or enable automatic selection. Selected instructions accompany the task. **Run directly** sends the selected skill, your request and approved materials to OpenAI for one run. |
+| Plugin | A collection of skills and connection settings. Inspect each component before granting access. Importing a plugin does not run its scripts or hooks. |
+| MCP server | A connection to a tool provider. Test only trusted servers. An approved read-only query sends configured values to the server and shares the text result with Codex. |
 
 **Apply recommendations** adds eligible global and project skills, turns on extended selection and includes web research. Before saving, open **Details** to disable **Web research** if needed. During research, search terms derived from the title and instructions may reach an external search service. A direct skill run with separate permission can send queries based on the supplied request and materials. Review tool use in the workflow. [Tool guide in Korean](docs/05-codex-tools.md)
 

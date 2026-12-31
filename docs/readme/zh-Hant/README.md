@@ -6,7 +6,9 @@ Oh My Dev Company（OMDC）是適用於 Windows x64 的 AI 開發團隊管理工
 
 **應用程式介面目前僅支援英文和韓文。** 本指南沿用英文介面的按鈕名稱。
 
-![英文介面中的訂單管理範例專案、任務清單與對話](../../images/office-en-110.jpg)
+[![英文介面中的訂單管理範例專案、任務清單與對話](../../images/office-en-110.jpg)](../../tour-en.md#workspace)
+
+[查看更多英文介面截圖](../../tour-en.md)
 
 ## 在 Windows 上安裝或更新
 

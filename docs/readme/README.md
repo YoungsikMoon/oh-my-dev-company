@@ -16,4 +16,4 @@ Choose a guide below. The Windows app supports **English** and **한국어**. On
 | [Deutsch](de/README.md) | Schnellstart |
 | [Português (Brasil)](pt-BR/README.md) | Guia de início rápido |
 
-[Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest) · [Screenshots / 화면 둘러보기](../tour.md) · [MIT](../../LICENSE)
+[Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/latest) · [Screenshots](../tour-en.md) · [화면 둘러보기](../tour.md) · [MIT](../../LICENSE)

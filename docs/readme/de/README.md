@@ -6,7 +6,9 @@ Mit Oh My Dev Company (OMDC) steuerst du unter Windows x64 ein Entwicklungsteam 
 
 **Die Benutzeroberfläche ist nur auf Englisch und Koreanisch verfügbar.** Diese Anleitung verwendet die englischen Schaltflächenbezeichnungen.
 
-![Aufgabenliste und Unterhaltung im englischsprachigen Beispielprojekt zur Bestellverwaltung](../../images/office-en-110.jpg)
+[![Aufgabenliste und Unterhaltung im englischsprachigen Beispielprojekt zur Bestellverwaltung](../../images/office-en-110.jpg)](../../tour-en.md#workspace)
+
+[Weitere Screenshots der englischen Oberfläche](../../tour-en.md)
 
 ## Installation und Updates unter Windows
 

@@ -6,7 +6,9 @@ O Oh My Dev Company (OMDC) é um aplicativo para Windows x64 que permite coorden
 
 **A interface está disponível apenas em inglês e coreano.** Este guia usa os nomes dos botões em inglês.
 
-![Lista de tarefas e conversa no projeto de exemplo de gestão de pedidos, com a interface em inglês](../../images/office-en-110.jpg)
+[![Lista de tarefas e conversa no projeto de exemplo de gestão de pedidos, com a interface em inglês](../../images/office-en-110.jpg)](../../tour-en.md#workspace)
+
+[Ver mais telas da interface em inglês](../../tour-en.md)
 
 ## Instalação e atualização no Windows
 

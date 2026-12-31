@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   checkScreenshots,
@@ -77,6 +77,24 @@ test('문서에서 연결한 캡처만 공개하고 상대 경로와 파일 이�
   assert.throws(() => checkScreenshots(files, guides), /Missing screenshot/);
   guides.set('docs/tour.md', '[이전 도움말](https://example.org/docs/images/help.png)');
   assert.throws(() => checkScreenshots(files, guides), /Unreferenced screenshot/);
+});
+
+test('README와 화면 안내의 캡처 및 원본 링크는 안내 언어와 일치한다', () => {
+  function screens(path: string, locale: 'en' | 'ko', tour: boolean) {
+    const guide = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+    const names = new Set<string>();
+    for (const [, name] of guide.matchAll(/\]\((?:[^)]+\/)?images\/([\w-]+)\.(?:jpg|png)\)/g)) {
+      // The first launch screen asks for a language before a locale exists.
+      if (tour && /^first-run-\d+$/.test(name)) continue;
+      const matched = name.match(/^(.+)-(en|ko)-(\d+)$/);
+      assert.equal(matched?.[2], locale, path + ' → ' + name);
+      if (matched) names.add(matched[1] + '-' + matched[3]);
+    }
+    assert.ok(names.size, path);
+    return names;
+  }
+  assert.deepEqual(screens('README.md', 'en', false), screens('README.ko.md', 'ko', false));
+  assert.deepEqual(screens('docs/tour-en.md', 'en', true), screens('docs/tour.md', 'ko', true));
 });
 
 test('공개 전 검사는 자격 증명 값과 개인 주소를 출력하지 않고 종류로만 구별한다', () => {
