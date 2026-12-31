@@ -68,15 +68,19 @@ function scope(q: Dict) {
   };
 }
 function liveChoice(value: unknown): LiveChoice {
-  const { version, projectVersion, turns, auto, sourceStamp, excluded, framesId } = input(value, [
-    'auto',
-    'version',
-    'projectVersion',
-    'turns',
-    'sourceStamp',
-    'framesId',
-    'excluded',
-  ]);
+  const { version, projectVersion, turns, auto, applyLocal, sourceStamp, excluded, framesId } =
+    input(value, [
+      'auto',
+      'applyLocal',
+      'version',
+      'projectVersion',
+      'turns',
+      'sourceStamp',
+      'framesId',
+      'excluded',
+    ]);
+  if (applyLocal !== undefined && (applyLocal !== true || auto !== true))
+    return invalid('원본 반영 설정을 확인해 주세요.');
   if (auto !== undefined && auto !== true) return invalid('업무 배정 방식을 확인해 주세요.');
   if (
     framesId !== undefined &&
@@ -97,6 +101,7 @@ function liveChoice(value: unknown): LiveChoice {
     ...(projectVersion !== undefined && { projectVersion: number(projectVersion, 1) }),
     turns,
     ...(auto === true && { auto: true as const }),
+    ...(applyLocal === true && { applyLocal: true as const }),
     ...(sourceStamp && { sourceStamp }),
     ...(framesId && { framesId }),
     ...(excluded && { excluded }),

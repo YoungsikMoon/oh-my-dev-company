@@ -29,6 +29,8 @@ import {
   type RunSettings,
 } from '../../packages/contracts/index.ts';
 import { reject } from './projects.ts';
+import { originalTarget } from './developmentGit.ts';
+import { settleLocalApplication, reconcileLocalApplications } from './localApplication.ts';
 import { workspacePath } from './delivery.ts';
 import { readAssignedTool } from './mcpPolicy.ts';
 import { registeredSkill } from './toolStore.ts';
@@ -329,6 +331,17 @@ export class LiveQueue {
     try {
       const { config, total } = this.tx(() => {
         const config = check();
+        if (ticket.settings.live.applyLocal) {
+          const saved = ticket.settings.originalTarget;
+          const target = originalTarget(config.root);
+          if (
+            !saved ||
+            saved.identity !== target.identity ||
+            saved.branch !== target.branch ||
+            saved.head !== target.head
+          )
+            reject('배정 후 원본 저장소나 브랜치가 변경되어 전송 전에 중단했습니다.', 409);
+        }
         const total = reserveTeam(
           this.db,
           ticket.projectId,
@@ -478,10 +491,22 @@ export class LiveQueue {
         );
         // Closing the round clears its transient owner. Persist only the reviewed manifest.
         if (result.delivery)
-          this.db
-            .prepare('UPDATE runs SET plan=? WHERE id=?')
-            .run(JSON.stringify({ delivery: result.delivery }), id);
+          this.db.prepare('UPDATE runs SET plan=? WHERE id=?').run(
+            JSON.stringify({
+              delivery: result.delivery,
+              ...(ticket.settings.live.applyLocal && result.ok && { localApplication: 'pending' }),
+            }),
+            id,
+          );
       });
+      // The reviewed commit and report must be durable before Git touches the original.
+      if (result.ok && result.delivery && ticket.settings.live.applyLocal) {
+        try {
+          settleLocalApplication(this.db, id, access);
+        } catch {
+          this.nextRecovery = 0;
+        }
+      }
     } catch (err) {
       this.tx(() => {
         const r = owned();
@@ -520,7 +545,7 @@ export class LiveQueue {
   }
   // A single office listener owns the queue. Never replay an interrupted dispatch on startup.
   recover() {
-    this.nextRecovery = undefined;
+    this.nextRecovery = reconcileLocalApplications(this.db, access) ? undefined : Date.now() + 5000;
     this.tx(() => {
       const previous = this.db
         .prepare(

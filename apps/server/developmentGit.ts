@@ -263,6 +263,20 @@ export function lastCommitPaths(root: string) {
   );
 }
 
+// Bind automatic delivery to the physical repository and checked-out branch at submission.
+export function originalTarget(root: string) {
+  return guarded(() => {
+    const dir = repository(root);
+    const repo = lstatSync(join(dir, '.git'), { bigint: true });
+    const branch = query(dir, 'symbolic-ref', '--quiet', '--short', 'HEAD').trim();
+    if (!branch || !repo.isDirectory() || !repo.ino) reject(unsupported);
+    return {
+      branch,
+      head: oid(query(dir, 'rev-parse', '--verify', 'HEAD').trim()),
+      identity: [repo.dev, repo.ino, repo.birthtimeNs].join(':'),
+    };
+  });
+}
 export function sourceCommit(root: string) {
   return guarded(() => oid(query(repository(root), 'rev-parse', '--verify', 'HEAD').trim()));
 }
@@ -619,6 +633,7 @@ export function applyWorkspace(
   paths: string[],
   added: string[] = [],
   removed: string[] = [],
+  confirmOnly = false,
 ) {
   guarded(() => {
     root = repository(root);
@@ -635,6 +650,7 @@ export function applyWorkspace(
     if (current.branch !== branch || current.base !== (applied ? commit : base))
       reject(changed, 409);
     if (applied) return;
+    if (confirmOnly) reject(changed, 409);
     // An ignored file may have appeared after QA. Never let Git replace it.
     for (const path of added)
       if (checkedPath(root, path))

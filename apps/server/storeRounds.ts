@@ -9,7 +9,10 @@ import type {
   Result,
   RunSettings,
 } from '../../packages/contracts/index.ts';
-import { instructionOnly } from '../../packages/contracts/ai.ts';
+import { needsManualApplication } from '../../packages/contracts/application.ts';
+import { originalTarget } from './developmentGit.ts';
+import { projectInfo } from './aiSettings.ts';
+import { effectiveAutonomy, instructionOnly } from '../../packages/contracts/ai.ts';
 import { isExternalReport } from '../../packages/contracts/externalReport.ts';
 import { aiSettings } from './aiSettings.ts';
 import { claimImages } from './chatImages.ts';
@@ -37,6 +40,7 @@ function policyIdentity(input: PolicyInput, boardId?: string) {
         ...(input.live?.sourceStamp ? [input.live.sourceStamp] : []),
         ...(input.live?.excluded !== undefined ? [input.live.excluded] : []),
         ...(input.live?.auto ? ['auto'] : []),
+        ...(input.live?.applyLocal ? ['applyLocal'] : []),
         ...(input.live?.framesId !== undefined ? ['frames', input.live.framesId] : []),
         ...(input.live?.projectVersion !== undefined
           ? ['projectVersion', input.live.projectVersion]
@@ -60,6 +64,8 @@ export function create(db: DatabaseSync, key: string, input: PostInput) {
       ...(input.goal === undefined ? [] : ['goal', input.goal]),
     ],
     () => {
+      if (key.startsWith('agent-') && input.live?.applyLocal)
+        fail(403, '외부 지시로 자동 반영할 수 없습니다.');
       if (key.startsWith('agent-') && input.goal !== undefined)
         fail(403, '대표가 직접 목표를 설정해 주세요.');
       return insertPost(db, input);
@@ -279,7 +285,8 @@ export function followUp(db: DatabaseSync, key: string, postId: string, input: F
     () => {
       if (
         key.startsWith('agent-') &&
-        (input.goalConsent !== undefined ||
+        (input.live?.applyLocal ||
+          input.goalConsent !== undefined ||
           taskGoal(db, postId)?.automatic ||
           getPost(db, postId).completedAt)
       )
@@ -409,7 +416,49 @@ function beginRound(
     )
       fail(422, '제외할 자료를 확인하세요.');
     liveSettings(db, projectId, input.live, settings);
-    const projectPolicy = aiSettings(db, projectId, false).project;
+    const data = aiSettings(db, projectId, false);
+    const projectPolicy = data.project;
+    const policy = effectiveAutonomy(data);
+    if (
+      input.live.auto &&
+      input.mode === 'development' &&
+      policy &&
+      (!policy.review || !policy.commit)
+    )
+      fail(409, '자율 개발에는 독립 QA와 작업본 커밋이 필요합니다.');
+    if (
+      input.live.applyLocal !== undefined &&
+      (input.live.applyLocal !== true ||
+        !input.live.auto ||
+        input.mode !== 'development' ||
+        settings.ciRepair ||
+        settings.manualGoal ||
+        needsManualApplication(
+          input.title,
+          input.instruction,
+          settings.criteria,
+          settings.restrictions,
+          settings.goal?.objective,
+          ...(settings.goal?.criteria ?? []),
+        ) ||
+        !policy?.apply ||
+        !policy.commit ||
+        !policy.review ||
+        input.live.projectVersion === undefined)
+    )
+      fail(403, '현재 업무는 자동 반영할 수 없습니다. 정책과 원본 반영 범위를 확인해 주세요.');
+    if (
+      input.live.auto &&
+      input.mode === 'development' &&
+      projectPolicy.autonomy?.enabled &&
+      !policy
+    )
+      fail(409, '현재 프로젝트의 자율 개발 권한을 확인해 주세요.');
+    if (input.live.applyLocal) {
+      const root = projectInfo(db, projectId).path;
+      if (!root) fail(409, '연결된 Git 저장소가 필요합니다.');
+      settings.originalTarget = originalTarget(root);
+    }
     if (input.mode === 'development' && instructionOnly(projectPolicy))
       fail(409, '개발하려면 Git 저장소와 공유할 소스 범위를 설정하세요.');
     const auto = !!projectPolicy.discoveryFolders?.length;

@@ -200,9 +200,15 @@ pub fn normalize(body: &mut Value, follow: bool, demo: bool) -> Result<()> {
                 "sourceStamp",
                 "excluded",
                 "auto",
+                "applyLocal",
                 "framesId",
             ],
         )?;
+        if let Some(apply) = live.get("applyLocal")
+            && (apply != true || live.get("auto") != Some(&Value::Bool(true)))
+        {
+            return Err(invalid());
+        }
         let max_turns = match live.get("auto") {
             None => 6,
             Some(Value::Bool(true)) => 14,

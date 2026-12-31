@@ -5021,3 +5021,166 @@ test('일일 팀 한도가 부족하면 목표 보완을 새로 시작하지 않
   assert.equal(goal.attempts?.[0].outcome, 'limit', summary);
   assert.equal(f.store.ai(f.input.projectId).teamUsage?.held, 0);
 });
+
+// The base fixture has implicit any diagnostics. Give this repository a clean
+// type check so a held delivery can only be caused by the condition under test.
+const typedTotal = (code: string) =>
+  code.replace('rows =>', '(rows: { amount: number; cancelled?: boolean }[]) =>');
+
+async function localApplicationFixture(
+  t: TestContext,
+  change?: 'dirty' | 'branch' | 'unconfirmed',
+) {
+  const write = implementation();
+  const f = await fixture(t, async (req) => {
+    const result = await write(req);
+    const { role } = autoContext(req);
+    if (role === 'lead') return response(result, { assignments: [job('dev', [], ['sum.ts'])] });
+    const citations = [
+      { path: 'sum.ts', line: 1, quote: typedTotal(role === 'qa' ? firstFix : source) },
+    ];
+    if (role !== 'qa')
+      return response(result, {
+        citations,
+        edits: [{ path: 'sum.ts', before: typedTotal(source), after: typedTotal(firstFix) }],
+      });
+    if (change === 'dirty') writeFileSync(join(f.path, 'other.ts'), '편집 중인 원본');
+    if (change === 'branch')
+      execFileSync('git', ['branch', '-m', 'renamed'], { cwd: f.path, windowsHide: true });
+    const review = response(result, { status: 'done', citations });
+    return change === 'unconfirmed' ? { ...review, model: undefined } : review;
+  });
+  writeFileSync(join(f.path, 'sum.ts'), typedTotal(source));
+  const head = repository(f.path);
+  const base = head();
+  const autonomy = {
+    enabled: true,
+    inherit: false,
+    discover: true,
+    share: true,
+    parallel: true,
+    repair: true,
+    review: true,
+    commit: true,
+    apply: true,
+  };
+  const shared = await f.http<AiGlobalSettings>('/ai', {
+    version: f.policy.version,
+    system: { ...f.system, autonomy },
+  });
+  const { version } = await f.http<AiSettingsData>(f.url, {
+    ...f.policy,
+    version: shared.version,
+    project: { ...f.policy.project, autonomy },
+  });
+  const projectVersion = f.store.projects().find((p) => p.id === f.input.projectId)!.version;
+  const body: PostInput = {
+    ...f.input,
+    mode: 'development',
+    instruction: '취소 행은 합계에서 제외하세요.',
+    live: { version, projectVersion, ...teamChoice(), applyLocal: true },
+  };
+  const run = async () => {
+    const created = await f.http<Result>('/posts', body, 201);
+    const result = await finishAuto(f, created);
+    assert.equal(result.run.status, 'succeeded', result.summary);
+    const delivery = f.store.delivery(result.run.id);
+    assert.equal(delivery.base, base);
+    assert.ok(
+      delivery.checkStatuses?.every((code) => code === 'passed'),
+      result.summary,
+    );
+    assert.equal(result.run.events.find((e) => e.verifiedTree)?.verifiedTree, delivery.tree);
+    assert.equal(result.run.events.at(-1)?.report?.summary, result.summary);
+    return { ...result, delivery };
+  };
+  return { ...f, run, body, head, base };
+}
+
+test('원본 자동 반영 · 대기 중 브랜치가 달라지면 전송 전에 중단한다', async (t) => {
+  const f = await localApplicationFixture(t);
+  const created = await f.http<Result>('/posts', f.body, 201);
+  execFileSync('git', ['branch', '-m', 'other'], { cwd: f.path, windowsHide: true });
+  const { run, summary } = await finishAuto(f, created);
+  assert.equal(run.status, 'failed', summary);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.head(), f.base);
+  assert.ok(!run.events.some((event) => event.commit));
+});
+
+test('원본 자동 반영 · 명시한 업무만 검토한 커밋으로 한 번 반영한다', async (t) => {
+  const f = await localApplicationFixture(t);
+  await f.http('/posts', f.body, 403, 'agent-' + randomUUID());
+  for (const restrictions of [
+    '원본 자동 반영 금지',
+    '원본은 건드리지 마세요',
+    'Leave the original unchanged',
+  ])
+    await f.http('/posts', { ...f.body, restrictions }, 403);
+  assert.equal(f.calls.length, 0);
+  const { run, delivery, summary } = await f.run();
+  assert.equal(delivery.applied, true, summary);
+  assert.equal(f.head(), delivery.commit);
+  assert.notEqual(f.head(), f.base);
+  assert.equal(readFileSync(join(f.path, 'sum.ts'), 'utf8'), typedTotal(firstFix));
+  assert.equal(run.events.at(-1)?.report?.brief?.approval, 'none');
+  assert.equal(run.events.at(-1)?.report?.localApplication, 'applied');
+  f.store.live.recover();
+  assert.equal(f.head(), delivery.commit);
+  assert.equal(f.store.run(run.id).events.at(-1)?.report?.summary, summary);
+});
+
+for (const change of ['dirty', 'branch', 'unconfirmed'] as const)
+  test(
+    '원본 자동 반영 · 원본 상태 또는 QA 확인이 달라지면 작업본만 남긴다 · ' + change,
+    async (t) => {
+      const f = await localApplicationFixture(t, change);
+      const { delivery, summary } = await f.run();
+      assert.equal(delivery.applied, false, summary);
+      assert.notEqual(delivery.commit, f.base);
+      assert.equal(f.head(), f.base);
+      assert.match(summary, /자동 반영 보류/);
+      assert.equal(readFileSync(join(f.path, 'sum.ts'), 'utf8'), typedTotal(source));
+      if (change === 'dirty')
+        assert.equal(readFileSync(join(f.path, 'other.ts'), 'utf8'), '편집 중인 원본');
+    },
+  );
+
+for (const merged of [false, true])
+  test(
+    '원본 자동 반영 · 복구는 이미 반영된 커밋만 확인한다 · ' + (merged ? '반영 후' : '반영 전'),
+    async (t) => {
+      const f = await localApplicationFixture(t, merged ? undefined : 'dirty');
+      const db = new DatabaseSync(join(f.path, '..', 'test.sqlite'));
+      try {
+        // Lose only the receipt transaction. The prior report and pending intent
+        // are durable. A completed Git merge survives the SQLite rollback.
+        db.exec(
+          "CREATE TRIGGER lose_receipt BEFORE INSERT ON events WHEN NEW.kind='delivery.reviewed' BEGIN SELECT RAISE(ABORT,'lost receipt'); END",
+        );
+        const { run, delivery } = await f.run();
+        db.exec('DROP TRIGGER lose_receipt');
+        const state = () =>
+          db
+            .prepare("SELECT json_extract(plan,'$.localApplication') status FROM runs WHERE id=?")
+            .get(run.id)?.status;
+        assert.equal(state(), 'pending');
+        assert.equal(delivery.applied, false);
+        const expected = merged ? delivery.commit : f.base;
+        assert.equal(f.head(), expected);
+        if (!merged) writeFileSync(join(f.path, 'other.ts'), '외부 파일 금지');
+        f.store.live.recover();
+        assert.equal(state(), merged ? 'applied' : 'held');
+        assert.equal(f.store.delivery(run.id).applied, merged);
+        assert.equal(f.head(), expected);
+        f.store.live.recover();
+        assert.equal(f.head(), expected);
+        assert.equal(
+          db.prepare("SELECT count(*) n FROM events WHERE kind='delivery.applied'").get()?.n,
+          Number(merged),
+        );
+      } finally {
+        db.close();
+      }
+    },
+  );

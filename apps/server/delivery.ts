@@ -94,6 +94,7 @@ export function delivery(
   db: DatabaseSync,
   id: string,
   request?: Approval | { githubKey: string },
+  confirmOnly = false,
 ): Delivery {
   const bundled = request && 'githubKey' in request;
   const approved = bundled ? reservedApproval(db, id, request.githubKey) : request;
@@ -213,7 +214,7 @@ export function delivery(
         .get(projectId, bundled ? id : null)
     )
       reject('같은 프로젝트에서 GitHub 반영을 진행하고 있습니다.', 409);
-    applyWorkspace(root, dir, base, branch, commit, tree, paths, added, removed);
+    applyWorkspace(root, dir, base, branch, commit, tree, paths, added, removed, confirmOnly);
     snapshot.appliedAt = new Date().toISOString();
     db.prepare('UPDATE runs SET plan=? WHERE id=?').run(JSON.stringify({ delivery: snapshot }), id);
     db.prepare("INSERT INTO events(postId,kind,createdAt) VALUES(?,'delivery.applied',?)").run(
