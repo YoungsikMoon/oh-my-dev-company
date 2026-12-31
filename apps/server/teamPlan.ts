@@ -96,7 +96,10 @@ export function assignmentPrompt(
         : (fileCount === undefined
             ? 'sourceFiles가 비면 전원 readFiles와 files는 빈 배열입니다. 그 외에는 '
             : '') +
-          'readFiles는 필요한 sourceFiles ≥1(기존 files 자동 포함). 중복·새 경로 금지. 부족 시 명시. 독립 수정은 각자 맡은 파일만 읽습니다. 다른 담당자의 수정 파일을 읽으면 해당 담당자가 자동 선행하므로 서로의 파일을 함께 배정하지 마세요.',
+          'readFiles는 필요한 sourceFiles ≥1(기존 files 자동 포함). 중복·새 경로 금지. 부족 시 명시.' +
+          (autonomy && folders && fileCount !== 1 && capacity > 1
+            ? ' 독립 수정은 각자 맡은 파일만 읽습니다. 다른 담당자의 수정 파일을 읽으면 해당 담당자가 자동 선행하므로 서로의 파일을 함께 배정하지 마세요.'
+            : ''),
       ...(routing
         ? [
             'channel·qaChannel은 목적·전문성·도메인 영향에 맞는 channels.ref를 고르되 적합한 곳이 없으면 최초 채널 C1을 유지하세요. domainFrom은 같은 도메인의 purpose·roles 참조, running은 다른 진행 업무 수입니다. capabilities는 허용 스킬 유형·플러그인 스킬 수·MCP 조회 수입니다(누락은 없음). 권한 부족 시 보류합니다.',
