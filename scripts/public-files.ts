@@ -28,7 +28,7 @@ export function publicPath(path: string) {
   if (path === 'packages/contracts/external-report.schema.json') return true;
   // Only bundled UI catalogs. No arbitrary JSON imports or user dictionaries.
   if (
-    /^apps\/web\/src\/locales\/(?:ko|en)\/(?:common|desk|projects|tasks|chat|workflow|delivery|tools)\.json$/.test(
+    /^apps\/web\/src\/locales\/(?:ko|en)\/(?:common|desk|projects|tasks|chat|workflow|delivery|tools|ade)\.json$/.test(
       path,
     )
   )

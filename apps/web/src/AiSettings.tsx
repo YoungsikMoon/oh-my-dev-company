@@ -23,6 +23,7 @@ import { projectPath } from './ManagementForms';
 import { ProjectTools } from './AiChecks';
 import { CheckEnvironmentPanel } from './CheckEnvironmentPanel';
 import { useAiSettings, WorkRules } from './useAiSettings';
+import { AutonomySettings } from './AutonomySettings';
 import { AiModelSettings } from './AiModelSettings';
 import { Avatar } from './Avatar';
 import { ToolAddDialog } from './ToolAddDialog';
@@ -115,7 +116,9 @@ function SharedSources({
         {extended &&
           project.skillAutomation?.web &&
           t('tools.researchMaySendPublicSearchTermsDerived')}
-        {t('tools.excludeSecretsAndPersonalInformationAllowedExternal')}
+        {project.autonomy?.enabled && project.autonomy.apply
+          ? t('ade.projectDisclosure')
+          : t('tools.excludeSecretsAndPersonalInformationAllowedExternal')}
       </p>
       <fieldset>
         <label className="ai-check">
@@ -747,6 +750,18 @@ export default function AiSettings({
           )}
           {page === 'advanced' && (
             <>
+              {!actions.demo && (
+                <AutonomySettings
+                  project={{
+                    data,
+                    hasFolder: !!project.folder,
+                    locked,
+                    openGlobal: () => openGlobal('autonomy'),
+                  }}
+                  value={data.project.autonomy}
+                  change={(autonomy) => patchProject({ autonomy })}
+                />
+              )}
               <SharedSources
                 data={data}
                 projectInfo={project}

@@ -1,5 +1,7 @@
 import { counter, t as tr } from './i18n.ts';
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { inheritedAutonomy, type AiGlobalSettings } from '../../../packages/contracts/ai.ts';
 import { ProjectKnowledge } from './ProjectKnowledge';
 import { GitHubSettings } from './GitHubSettings';
 import { Tab, Tabs } from '@mui/material';
@@ -272,7 +274,7 @@ function FolderDetails({ info }: { info: FolderInfo }) {
     <div className="mg-folder">
       <div className="mg-folder-title">
         <LockKeyhole size={15} />
-        {tr('projects.ownerApprovalRequiredForSourceChanges')}
+        {tr('ade.folderPolicy')}
       </div>
       <dl>
         <dt>{tr('projects.projectPath')}</dt>
@@ -403,6 +405,13 @@ function ProjectEditor({
   save,
 }: Actions & { project?: Project; close: () => void }) {
   const [initial] = useState(project);
+  const settings = useQuery({
+    queryKey: ['ai', null],
+    queryFn: ({ signal }) => api<AiGlobalSettings>('/ai', { signal }),
+    enabled: !initial,
+    staleTime: 0,
+  });
+  const inherited = inheritedAutonomy(settings.data?.system.autonomy);
   const [name, setName] = useState(initial?.name ?? '');
   const [suggestion, suggest] = useState('');
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -579,7 +588,14 @@ function ProjectEditor({
         </div>
       </details>
       {!initial && (
-        <div className="project-note">{tr('projects.adds10AiTeamMembersSourceFilesStay')}</div>
+        <div className="project-note" role="status">
+          {!settings.data
+            ? tr('ade.checkInheritance')
+            : inherited
+              ? tr('ade.registration')
+              : tr('projects.adds10AiTeamMembersSourceFilesStay')}
+          {inherited?.apply && ' ' + tr('ade.applyHint')}
+        </div>
       )}
     </Editor>
   );

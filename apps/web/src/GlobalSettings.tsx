@@ -12,6 +12,7 @@ import {
   Puzzle,
   RefreshCw,
   Unplug,
+  Workflow,
   X,
 } from 'lucide-react';
 import { productVersion } from '../../../packages/contracts/product.ts';
@@ -23,6 +24,7 @@ import type {
   CatalogItem,
   ToolImport,
 } from '../../../packages/contracts/ai.ts';
+import { AutonomySettings } from './AutonomySettings';
 import { AiCatalog } from './AiCatalog';
 import { globalCatalogInfo } from './globalCatalogModel';
 import { LegacyCatalogChanges } from './CatalogChanges';
@@ -52,6 +54,13 @@ const sections = [
       return tr('desk.aiConnection');
     },
     Icon: Cable,
+  },
+  {
+    id: 'autonomy',
+    get title() {
+      return tr('ade.title');
+    },
+    Icon: Workflow,
   },
   {
     id: 'rules',
@@ -108,6 +117,7 @@ export default function GlobalSettings({
   initialPage?: GlobalPage;
 }) {
   const [page, setPage] = useState<GlobalPage>(initialPage);
+  const visibleSections = demo ? sections.filter(({ id }) => id !== 'autonomy') : sections;
   const standalone = page === 'about' || page === 'external' || page === 'language';
   const [revealId, setRevealId] = useState<string>();
   const [adding, setAdding] = useState<ToolImport['kind']>();
@@ -167,7 +177,9 @@ export default function GlobalSettings({
       fullScreen={fullScreen}
       className={
         'global-settings' +
-        (page === 'connection' || page === 'rules' || standalone ? '' : ' global-catalog')
+        (page === 'connection' || page === 'rules' || page === 'autonomy' || standalone
+          ? ''
+          : ' global-catalog')
       }
     >
       <DialogTitle className="global-heading" id="office-global-title">
@@ -190,7 +202,7 @@ export default function GlobalSettings({
       </DialogTitle>
       <div className="global-body mg ai-settings">
         <nav className="global-menu" aria-label={tr('desk.settingsSections')}>
-          {sections.map(({ id, title, Icon }) => (
+          {visibleSections.map(({ id, title, Icon }) => (
             <button
               key={id}
               ref={id === page ? selectedTab : undefined}
@@ -268,6 +280,11 @@ export default function GlobalSettings({
                       />
                     </details>
                   </>
+                ) : page === 'autonomy' ? (
+                  <AutonomySettings
+                    value={data.system.autonomy}
+                    change={(autonomy) => update({ autonomy })}
+                  />
                 ) : page === 'rules' ? (
                   <WorkRules
                     global
@@ -325,7 +342,8 @@ export default function GlobalSettings({
               </fieldset>
             )}
           </div>
-          {(!standalone || dirty || busy) && footer()}
+          {(!standalone || dirty || busy) &&
+            footer(undefined, page === 'autonomy' ? tr('ade.saveHint') : undefined)}
         </div>
       </div>
       {adding && (

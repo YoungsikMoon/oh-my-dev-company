@@ -196,7 +196,7 @@ export function useAiSettings<T extends AiGlobalSettings>(
     setError('');
     setNotice(t('tools.savedSettingsReloaded'));
   }
-  function footer(beforeSave?: () => string) {
+  function footer(beforeSave?: () => string, hint?: string) {
     if (!data) return null;
     return (
       <div className="ai-footer">
@@ -218,7 +218,7 @@ export function useAiSettings<T extends AiGlobalSettings>(
                 (dirty
                   ? t('tools.youHaveUnsavedChanges')
                   : global
-                    ? t('tools.appliesToAllProjects')
+                    ? (hint ?? t('tools.appliesToAllProjects'))
                     : t('tools.appliesToThisProjectAndItsTeam'))}
           </span>
           {dirty || busy ? (

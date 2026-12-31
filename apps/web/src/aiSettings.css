@@ -170,6 +170,25 @@
   padding: 10px;
   user-select: all;
 }
+.ade-settings .ai-row {
+  justify-content: space-between;
+}
+.ade-settings .ade-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 4px 16px;
+}
+.ade-settings .ai-check + small {
+  padding-left: 24px;
+}
+.ade-settings fieldset {
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+.ade-settings .ai-check:has(:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
 .ai-models {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));

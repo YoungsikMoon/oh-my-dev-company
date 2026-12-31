@@ -15,6 +15,7 @@ import type { AiPage } from './aiWorkspace';
 import { useLegacyCompletion } from './legacyCompletion';
 import { OfficeSearch, WorkspaceActions, WorkspaceFooter } from './WorkspaceTools';
 import { UpdateContext, useUpdates } from './Updates';
+import { AutonomyWelcome } from './AutonomyWelcome';
 import { WorkspaceHeader } from './WorkspaceHeader';
 import { WorkspaceConfirmations } from './WorkspaceConfirmations';
 import { useAutoPreview, useWorkspace } from './useWorkspace';
@@ -173,7 +174,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
     setStop,
   } = commands;
   const { menu } = desk;
-  const [globalOpen, setGlobalOpen] = useState<'connection' | 'about'>();
+  const [globalOpen, setGlobalOpen] = useState<'connection' | 'about' | 'autonomy'>();
   function addProject() {
     menu(false);
     setAdding(true);
@@ -255,6 +256,9 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
         toggleTheme={toggleTheme}
         about={() => setGlobalOpen('about')}
       />
+      {online && conn.execution === 'codex' && !run && (
+        <AutonomyWelcome open={() => setGlobalOpen('autonomy')} />
+      )}
       {run && conn.ready && (
         <main className="graph-wrap">
           <QueryRun id={run} back={back} />

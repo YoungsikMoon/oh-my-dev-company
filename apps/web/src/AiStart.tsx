@@ -11,7 +11,11 @@ import {
   FileText,
   X,
 } from 'lucide-react';
-import type { AiGlobalSettings, AiSettingsData } from '../../../packages/contracts/ai.ts';
+import {
+  inheritedAutonomy,
+  type AiGlobalSettings,
+  type AiSettingsData,
+} from '../../../packages/contracts/ai.ts';
 import type { ListResult, Project } from '../../../packages/contracts/index.ts';
 import { api, explain } from './api';
 import { CodexSetup, useCodexReadiness } from './CodexConnection';
@@ -109,7 +113,9 @@ export function Welcome({
           <p className="mg-text">
             {demo
               ? t('tools.addTheTestFolderShownWhenThe')
-              : t('tools.chooseALocalFolderSharingMaterialsWith')}
+              : inheritedAutonomy(common.data?.system.autonomy)
+                ? t('ade.registration')
+                : t('tools.chooseALocalFolderSharingMaterialsWith')}
           </p>
           <button
             type="button"
@@ -415,6 +421,17 @@ export function AiStart({
       </div>
       {!demo && (
         <>
+          {data.system.autonomy?.enabled && (
+            <div className="aw-connect">
+              <span>
+                {data.project.autonomy?.enabled ? t('ade.reviewScope') : t('ade.manualProject')}
+              </span>
+              <button type="button" className="link" onClick={advanced}>
+                {t('ade.projectSettings')}
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
           <details className="mg-registration-options">
             <summary>
               {t('projects.reviewParticipants')} · {project.members.filter((m) => m.active).length}
@@ -474,7 +491,13 @@ export function AiStart({
               </button>
             ) : (
               <>
-                {project.folder && <p className="mg-text">{t('projects.reviewPermission')}</p>}
+                {project.folder && (
+                  <p className="mg-text">
+                    {data.project.autonomy?.enabled && data.project.autonomy.apply
+                      ? t('ade.applyHint')
+                      : t('projects.reviewPermission')}
+                  </p>
+                )}
                 {project.folder && (
                   <SourceFiles
                     project={project}

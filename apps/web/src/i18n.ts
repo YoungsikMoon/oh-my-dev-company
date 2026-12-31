@@ -1,5 +1,6 @@
 import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import ko_ade from './locales/ko/ade.json' with { type: 'json' };
 import ko_common from './locales/ko/common.json' with { type: 'json' };
 import ko_desk from './locales/ko/desk.json' with { type: 'json' };
 import ko_projects from './locales/ko/projects.json' with { type: 'json' };
@@ -8,6 +9,7 @@ import ko_chat from './locales/ko/chat.json' with { type: 'json' };
 import ko_workflow from './locales/ko/workflow.json' with { type: 'json' };
 import ko_delivery from './locales/ko/delivery.json' with { type: 'json' };
 import ko_tools from './locales/ko/tools.json' with { type: 'json' };
+import en_ade from './locales/en/ade.json' with { type: 'json' };
 import en_common from './locales/en/common.json' with { type: 'json' };
 import en_desk from './locales/en/desk.json' with { type: 'json' };
 import en_projects from './locales/en/projects.json' with { type: 'json' };
@@ -19,6 +21,7 @@ import en_tools from './locales/en/tools.json' with { type: 'json' };
 export const resources = {
   ko: {
     translation: {
+      ade: ko_ade,
       common: ko_common,
       desk: ko_desk,
       projects: ko_projects,
@@ -31,6 +34,7 @@ export const resources = {
   },
   en: {
     translation: {
+      ade: en_ade,
       common: en_common,
       desk: en_desk,
       projects: en_projects,

@@ -1,0 +1,33 @@
+.ade-welcome {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 6px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ade-welcome svg {
+  color: var(--accent);
+}
+.ade-welcome span {
+  flex: 1 1 min(24rem, 100%);
+}
+.ade-welcome .plain {
+  padding-inline: 6px;
+}
+@media (max-width: 600px) {
+  .ade-welcome {
+    padding: 8px 12px;
+  }
+  .ade-welcome svg {
+    display: none;
+  }
+  .ade-welcome span {
+    flex-basis: 100%;
+  }
+}
