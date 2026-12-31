@@ -161,7 +161,10 @@ export const ownerActions: Record<OwnerReason, ReturnType<typeof decision>> = {
     );
   },
 };
-export function usageLabel(row: Pick<OwnerTask, 'actual' | 'calls' | 'tokens' | 'known'>) {
+export function usageLabel(
+  row: Pick<OwnerTask, 'external' | 'actual' | 'calls' | 'tokens' | 'known'>,
+) {
+  if (row.external) return tr('tasks.externalWork');
   if (!row.actual) return tr('workflow.simulation');
   if (row.tokens === null || !row.known) return tr('desk.tokensUnknown');
   return (

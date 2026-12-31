@@ -13,6 +13,7 @@ scoped_posts AS (
 current AS MATERIALIZED (
   SELECT p.id,p.number,p.title,p.projectId,p.boardId,r.id runId,r.status,
     json_type(r.settings,'$.live')='object' AS actual,
+    json_extract(r.settings,'$.external') AS external,
     g.state remote, c.completedAt, json_extract(g.data,'$.startedAt') remoteStart,
     CASE WHEN g.state IS NOT NULL THEN coalesce(json_extract(g.data,'$.updatedAt'),r.closedAt,r.createdAt)
       ELSE coalesce((SELECT e.createdAt FROM events e WHERE e.runId=r.id ORDER BY seq DESC LIMIT 1),
@@ -131,6 +132,7 @@ SELECT CASE WHEN $project IS NULL OR s.projects>0 THEN json_object(
       'progress',progress,'completed',completed)) FROM project_page)),
  'items',json((SELECT json_group_array(json(item)) FROM (SELECT json_object('id',p.id,'number',p.number,'title',p.title,'projectId',p.projectId,
      'boardId',p.boardId,'reason',p.reason,'actual',coalesce(p.actual,0),'activityAt',p.activityAt,
+     'external',p.external,
      'qaPassed',coalesce((SELECT EXISTS(
         SELECT 1 FROM events f, json_each(f.payload,'$.changes') x
          WHERE f.runId=a.runId AND f.seq=a.finish AND f.kind='attempt.finished'

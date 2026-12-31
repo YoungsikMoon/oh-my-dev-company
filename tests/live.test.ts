@@ -160,6 +160,67 @@ async function develop(t: TestContext, runner: Runner, turns: 3 | 5 | 6, inDomai
   assert.equal(report.length, 1);
   return { ...f, run, report: report[0], base, head, route: '/runs/' + runId };
 }
+test('기존 독립 검토 한 번으로 대표용 설명과 실제 검사 기록을 분리하여 저장한다', async (t) => {
+  const runner = implementation();
+  const { run, calls, report, path, http, route } = await develop(
+    t,
+    async (request) => {
+      const response = await runner(request);
+      const qa = request.prompt.includes('독립 QA입니다.');
+      assert.equal('brief' in (request.schema.properties as object), qa);
+      if (!qa) return response;
+      const result = JSON.parse(response.text);
+      result.brief = {
+        conclusion: result.status === 'done' ? '취소 주문을 합계에서 뺐습니다.' : '이전 검토 의견',
+        impact: '결제한 금액만 합계에 표시됩니다.',
+        problem: '취소된 주문도 더했습니다.',
+        solution: '취소 여부를 확인합니다.',
+        changes: ['합계 계산 수정', '합계 계산 수정'],
+        risks: ['취소 표시가 없는 주문은 포함됩니다.'],
+        unverified: ['운영 환경은 확인하지 않았습니다.'],
+        next: '',
+        approval: 'applied',
+        checks: [{ status: 'failed', text: '가짜 검사' }],
+        performance: [{ beforeMs: 200, afterMs: 100 }],
+      };
+      return { ...response, text: JSON.stringify(result) };
+    },
+    5,
+  );
+  assert.equal(calls.length, 5);
+  assert.equal(run.status, 'succeeded', report.body);
+  const closed = run.events.at(-1)!;
+  const brief = closed.report!.brief!;
+  assert.equal(brief.conclusion, '취소 주문을 합계에서 뺐습니다.');
+  assert.deepEqual(brief.changes, ['합계 계산 수정']);
+  assert.equal(brief.approval, 'pending');
+  assert.equal(brief.review, 'passed');
+  assert.deepEqual(brief.performance, []);
+  const delivery = await http<Delivery>(route + '/delivery');
+  assert.deepEqual(
+    brief.checks.map((c) => c.text),
+    delivery.checks,
+  );
+  assert.deepEqual(
+    brief.checks.map((c) => c.status),
+    delivery.checkStatuses,
+  );
+  assert.match(brief.references.join(' '), /sum\.ts:1/);
+  assert.match(report.body, /결제한 금액만/);
+  assert.doesNotMatch(report.body, /이전 검토 의견|가짜 검사/);
+  assert.equal((await http<Run>(route)).events.at(-1)?.report?.id, report.id);
+  const db = new DatabaseSync(join(path, '..', 'test.sqlite'), { readOnly: true });
+  try {
+    const row = db
+      .prepare("SELECT payload FROM events WHERE runId=? AND kind='round.closed'")
+      .get(run.id);
+    assert.deepEqual(JSON.parse(String(row?.payload)).report.brief, brief);
+  } finally {
+    db.close();
+  }
+  assert.equal(calls.length, 5);
+});
+
 test('도메인 개발 승인 대기 중 이동·지식 등록을 차단하고 업무 삭제 시 원본과 다른 작업을 보존한다', async (t) => {
   const { run, store, calls, input, head, base, path, http, route } = await develop(
     t,

@@ -355,6 +355,9 @@ export function TaskRoom({
         </div>
         <div className="room-name">
           <Heading title={post.title}>{post.title}</Heading>
+          {report?.external === 1 && (
+            <span className="wr-secondary">{tr('tasks.externalWork')}</span>
+          )}
           <Status post={post} />
         </div>
         {activeRun && post.goal && <GoalProgress goal={post.goal} post={post} run={run} />}

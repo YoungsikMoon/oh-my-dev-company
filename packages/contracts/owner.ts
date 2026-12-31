@@ -33,6 +33,7 @@ export interface OwnerTask {
   activityAt: string;
   staff: string[];
   actual: number;
+  external?: number | null;
   qaPassed: number;
   tokens: number | null;
   calls: number;

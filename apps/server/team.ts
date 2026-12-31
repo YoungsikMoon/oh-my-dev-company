@@ -9,6 +9,7 @@ import { executeTurn } from './teamAttempt.ts';
 import { parallelGuard } from './teamPlan.ts';
 import { inRunLanguage, runText as tr } from './responseLanguage.ts';
 import { checkText } from './checkStatus.ts';
+import { reportBrief, reportLines } from './reportBrief.ts';
 
 export type { Runner, Tick, Ticket } from './teamSession.ts';
 
@@ -240,7 +241,8 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
           live.turns,
       ),
     );
-  const ok = review.status === 'done';
+  const brief = reportBrief(findings, review, dev, { noFiles, omitted, qaManifest });
+  const ok = brief.review === 'passed';
   if (automation) {
     if (extras)
       activity.push(
@@ -263,14 +265,14 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
       } catch {
         check();
       }
-      scopeNote.push(
-        path
-          ? tr('결과 파일 · ', 'Output file · ') + path
-          : tr(
-              '파일을 저장하지 못했습니다. 보고 내용과 데이터 폴더를 확인하세요.',
-              'Could not save the file. Check the report and data folder.',
-            ),
-      );
+      if (path) scopeNote.push(tr('결과 파일 · ', 'Output file · ') + path);
+      else
+        brief.risks.unshift(
+          tr(
+            '파일을 저장하지 못했습니다. 보고 내용과 데이터 폴더를 확인하세요.',
+            'Could not save the file. Check the report and data folder.',
+          ),
+        );
       publish({
         kind: 'tool.observed',
         activity: {
@@ -290,9 +292,8 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
   // The assignment already lives in the lead's workflow evidence. Keep the
   // outcome and any failed review ahead of the supporting records, even in CLI excerpts.
   const outcome = [
+    ...reportLines(brief),
     ...(loop ? [loop.conclusion, tr('목표 · ', 'Goal · ') + settings.goal!.objective, ''] : []),
-    findings.summary,
-    ...findings.references,
     ...(review.goalReview
       ? [
           '',
@@ -311,27 +312,25 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
               item.reason +
               (item.source ? ' (' + item.source + ')' : ''),
           ),
-          ...(review.goalReview.next && !loop
-            ? [tr('다음 제안 · ', 'Next step · ') + review.goalReview.next]
-            : []),
         ]
       : []),
-    ...(loop || ok || review === findings
-      ? []
-      : ['', qa.name + ' · ' + review.summary, ...review.references]),
     '',
     tr('### 검증 범위', '### Verification scope'),
     ...scopeNote,
+    ...brief.references,
   ];
   const records = [
+    ...(findings.summary === brief.conclusion || findings.summary === brief.deliverable
+      ? []
+      : ['', tr('담당자 제출 내용 · ', 'Contributor submission · ') + findings.summary]),
     ...(extra.length && !loop ? ['', tr('### 추가 검토', '### Additional review'), ...extra] : []),
-    ...(!loop && ok && review !== findings
-      ? ['', qa.name + ' · ' + review.summary, ...review.references]
+    ...(review !== findings && review.summary !== brief.next && review.summary !== findings.summary
+      ? ['', qa.name + ' · ' + review.summary]
       : []),
     '',
     tr('### 실행 기록', '### Execution record'),
     tr('담당 · ', 'Assignee · ') + analyst.name,
-    ...(loop ? [...extra, ...review.references] : []),
+    ...(loop ? extra : []),
     ...activity,
     (dev
       ? ''
@@ -421,7 +420,7 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
           : tr('커밋 및 원본 변경 없음', 'No commit or changes to the original.'),
       ...records,
     ].join('\n');
-    return { ok, summary, ids, delivery, changedFiles, goalReview: review.goalReview };
+    return { ok, summary, brief, ids, delivery, changedFiles, goalReview: review.goalReview };
   }
   const summary = [
     tr('[Codex 읽기 전용 · ', '[Codex read-only · ') +
@@ -450,5 +449,5 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
           ),
     ...records,
   ].join('\n');
-  return { ok, summary, ids, delivery: undefined, goalReview: review.goalReview };
+  return { ok, summary, brief, ids, delivery: undefined, goalReview: review.goalReview };
 }

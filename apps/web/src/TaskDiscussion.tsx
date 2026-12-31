@@ -53,8 +53,10 @@ export function TaskDiscussion({
   projects,
   execution,
   blocked,
+  openRecord,
   recovery,
 }: {
+  openRecord?: () => void;
   recovery: ReturnType<typeof useOwnerDraft>;
   form: TaskEditor;
   edit: (next: TaskEditor) => void;
@@ -616,6 +618,11 @@ export function TaskDiscussion({
               onClick={manual}
             >
               {tr('tasks.writeManually')}
+            </button>
+          )}
+          {!hasChat && !pending && openRecord && (
+            <button className="plan-small" type="button" disabled={disabled} onClick={openRecord}>
+              {tr('tasks.recordExternal')}
             </button>
           )}
           <span className="plan-spacer" />

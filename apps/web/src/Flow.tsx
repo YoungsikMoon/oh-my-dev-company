@@ -43,6 +43,7 @@ import {
   repairGroups,
   routeName,
   taskTitle,
+  taskProgress,
   timelineLength,
   type Snapshot,
   type TaskView,
@@ -94,6 +95,7 @@ function TaskCard({ data }: NodeProps<CardNode>) {
       : role;
   const route = routeName(task);
   const title = taskTitle(task);
+  const progress = taskProgress(task);
   const messages = task.messages.length
     ? tr('workflow.chat') + task.messages.length + counter('entries')
     : '';
@@ -137,6 +139,7 @@ function TaskCard({ data }: NodeProps<CardNode>) {
         aria-pressed={chosen}
         aria-label={[
           title,
+          progress,
           label,
           route,
           taskLabel(task),
@@ -160,7 +163,7 @@ function TaskCard({ data }: NodeProps<CardNode>) {
             {route}
           </span>
         )}
-        <strong>{title}</strong>
+        <strong>{progress || title}</strong>
         <span className="flow-task-foot" title={task.waitReason}>
           <Status state={task.state} task={task} />
           {task.waitReason && <small>{task.waitReason}</small>}
@@ -360,9 +363,20 @@ function Controls({
 }
 
 function activity(view: Snapshot) {
-  if (view.step) return view.step.title;
+  if (view.step) return activityLabel(view.step.title);
   const event = view.last!;
-  if (event.activity) return activityLabel(event.activity.state);
+  if (event.activity) {
+    const task = view.nodes.find((n) => n.id === event.activity?.node);
+    const message = task && taskProgress(task);
+    if (
+      message &&
+      ['호출 중', '호출 완료', '전송 확인', '지침 전달', '누적 사용량', '사용량 확인'].includes(
+        event.activity.state,
+      )
+    )
+      return message;
+    return activityLabel(event.activity.state);
+  }
   if (event.goalStep) return event.goalStep.reason;
   if (event.message)
     return event.message.kind === 'handoff' ? tr('workflow.handoff') : tr('chat.taskChat');
@@ -371,8 +385,8 @@ function activity(view: Snapshot) {
   if (event.commit) return tr('workflow.commitRecorded');
   if (event.kind === 'round.created') return tr('workflow.taskCreated');
   const task = view.nodes.find((n) => n.id in (event.changes ?? {}));
-  if (task) return task.title + ' · ' + taskLabel(task);
-  return event.add?.[0]?.title ?? tr('workflow.activity');
+  if (task) return taskTitle(task) + ' · ' + taskLabel(task);
+  return event.add?.[0]?.title ? activityLabel(event.add[0].title) : tr('workflow.activity');
 }
 
 function TaskJump({ view, open }: { view: Snapshot; open: (id: string) => void }) {
@@ -538,6 +552,7 @@ function StepList({
               <small className="flow-route">{routeName(task)}</small>
             )}
             {taskTitle(task)}
+            {taskProgress(task) && <small>{taskProgress(task)}</small>}
             {task.waitReason && <small>{task.waitReason}</small>}
           </strong>
           <Status state={task.state} task={task} />
@@ -730,7 +745,7 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
             )}
             {run.settings && workflows[run.settings.workflow] + ' · '}
             {tr('workflow.runHeading', { round: run.round })}{' '}
-            {executionLabel(!!run.settings?.live, run.mode)}
+            {executionLabel(!!run.settings?.live, run.mode, run.settings?.external)}
           </small>
           {view.commonRoute && (
             <span className="flow-context" title={view.commonRoute}>
@@ -756,7 +771,11 @@ function RunFlow({ run, post, onReview, onBack, embedded }: Props) {
       </div>
       <div className="flow-workspace" ref={workspace}>
         <div className="flow-stage">
-          {view.team && run.settings?.live ? (
+          {run.settings?.external ? (
+            <div className="flow-stats">
+              <span>{tr('tasks.externalNotRun')}</span>
+            </div>
+          ) : view.team && run.settings?.live ? (
             <TeamProgress
               view={view}
               budget={run.settings.live.turns}

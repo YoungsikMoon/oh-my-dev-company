@@ -484,6 +484,7 @@ pub fn detail(db: &Connection, id: &str, query: &Value) -> Result<Value> {
         .prepare(
             "SELECT c.id,c.postId,c.runId,r.round,r.mode,
             (json_extract(r.settings,'$.live') IS NOT NULL) actual,
+            json_extract(r.settings,'$.external') external,
             json_extract(r.settings,'$.workflow') workflow,
             json_extract(r.settings,'$.members[0].name') leadName,
             json_extract(r.settings,'$.members[0].position') leadPosition,

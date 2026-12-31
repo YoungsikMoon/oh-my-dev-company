@@ -31,7 +31,10 @@ import {
 } from 'lucide-react';
 import { workflows } from './channelPresets.ts';
 import { type Run } from '../../../packages/contracts/index.ts';
-import { routeName, taskTitle, type Snapshot, type TaskView } from './graphLayout';
+import { routeName, taskTitle, taskProgress, type Snapshot, type TaskView } from './graphLayout';
+import { CommitId } from './CommitId';
+import { ReviewChecks } from './DeliveryReview';
+import { Markdown } from './Markdown';
 import { clock, person, Status } from './FlowIdentity';
 import { GitHubLink } from './GitHubRun';
 import { GoalChecks, GoalEvidence } from './GoalResults';
@@ -144,24 +147,28 @@ function Brief({ run }: { run: Run }) {
     <>
       <h3>{run.title}</h3>
       <p>{run.instruction}</p>
-      {s && (
-        <>
-          <h4>{tr('chat.acceptanceCriteria')}</h4>
-          <p>{s.criteria || tr('workflow.unassigned')}</p>
-          <h4>{tr('workflow.constraints')}</h4>
-          <p>{s.restrictions || tr('workflow.unassigned')}</p>
-          <h4>{tr('workflow.taskType')}</h4>
-          <p>
-            {s.boardName !== type && s.boardName + ' / '}
-            {type} · {executionLabel(!!s.live, run.mode)}
-          </p>
-          {s.collaboration && (
-            <>
-              <h4>{tr('workflow.defaultChannelWorkflow')}</h4>
-              <p>{s.collaboration}</p>
-            </>
-          )}
-        </>
+      {s?.external ? (
+        <p>{tr('tasks.externalNotRun')}</p>
+      ) : (
+        s && (
+          <>
+            <h4>{tr('chat.acceptanceCriteria')}</h4>
+            <p>{s.criteria || tr('workflow.unassigned')}</p>
+            <h4>{tr('workflow.constraints')}</h4>
+            <p>{s.restrictions || tr('workflow.unassigned')}</p>
+            <h4>{tr('workflow.taskType')}</h4>
+            <p>
+              {s.boardName !== type && s.boardName + ' / '}
+              {type} · {executionLabel(!!s.live, run.mode)}
+            </p>
+            {s.collaboration && (
+              <>
+                <h4>{tr('workflow.defaultChannelWorkflow')}</h4>
+                <p>{s.collaboration}</p>
+              </>
+            )}
+          </>
+        )
       )}
     </>
   );
@@ -238,7 +245,7 @@ export function FlowDetail({
         <>
           <h4>{tr('workflow.targetCommit')}</h4>
           <p>
-            <code>{stage.commit}</code>
+            <CommitId id={stage.commit} />
           </p>
         </>
       )}
@@ -262,7 +269,8 @@ export function FlowDetail({
     </>
   );
   const pending =
-    task.waitReason ??
+    taskProgress(task) ||
+    task.waitReason ||
     (task.state === 'running'
       ? currentActivity
         ? activityLabel(currentActivity.state)
@@ -316,7 +324,7 @@ export function FlowDetail({
           {(full || task.evidence.length > 1) && (
             <h4>
               {author
-                ? author.title + ' · ' + person(author)[1]
+                ? taskTitle(author) + ' · ' + person(author)[1]
                 : tr('workflow.evidence2') + (i + 1)}
               {full && <small>{id}</small>}
             </h4>
@@ -398,35 +406,37 @@ export function FlowDetail({
         {tab === 0 && (
           <>
             {details && (
-              <dl className="fd-stats">
-                <div>
-                  <dt>
-                    {details.confirmed ? tr('workflow.modelUsed') : tr('workflow.requestedModel')}
-                  </dt>
-                  <dd>
-                    {details.model}
-                    <small>
-                      {tr('workflow.reasoning')} {effortNames[details.effort] ?? details.effort}
-                    </small>
-                  </dd>
-                </div>
-                <div>
-                  <dt>{tr('workflow.tokensUsed')}</dt>
-                  <dd>{tokens?.toLocaleString(locale()) ?? tr('workflow.unknown')}</dd>
-                </div>
-                <div>
-                  <dt>{tr('workflow.duration')}</dt>
-                  <dd>
-                    {details.elapsedMs !== undefined
-                      ? (details.elapsedMs / 1000).toFixed(1) + tr('workflow.s')
-                      : task.state === 'running'
-                        ? tr('projects.inProgress2')
-                        : tr('workflow.unknown')}
-                  </dd>
-                </div>
-              </dl>
+              <Fold icon={Settings2} title={tr('workflow.executionDetails')}>
+                <dl className="fd-stats">
+                  <div>
+                    <dt>
+                      {details.confirmed ? tr('workflow.modelUsed') : tr('workflow.requestedModel')}
+                    </dt>
+                    <dd>
+                      {details.model}
+                      <small>
+                        {tr('workflow.reasoning')} {effortNames[details.effort] ?? details.effort}
+                      </small>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{tr('workflow.tokensUsed')}</dt>
+                    <dd>{tokens?.toLocaleString(locale()) ?? tr('workflow.unknown')}</dd>
+                  </div>
+                  <div>
+                    <dt>{tr('workflow.duration')}</dt>
+                    <dd>
+                      {details.elapsedMs !== undefined
+                        ? (details.elapsedMs / 1000).toFixed(1) + tr('workflow.s')
+                        : task.state === 'running'
+                          ? tr('projects.inProgress2')
+                          : tr('workflow.unknown')}
+                    </dd>
+                  </div>
+                </dl>
+                {attempt && <ExecutionUsage attempt={attempt} />}
+              </Fold>
             )}
-            {attempt && details && <ExecutionUsage attempt={attempt} />}
             {evaluation && (
               <section className="fd-assignment">
                 <h4>
@@ -434,7 +444,7 @@ export function FlowDetail({
                     ? tr('workflow.revisionNumber', { round: evaluation.attempt })
                     : tr('workflow.initialGoalCheck')}
                 </h4>
-                <GoalEvidence step={evaluation} />
+                <GoalEvidence step={evaluation} runId={run.id} />
                 {evaluation.review && goal?.criteria && evaluation.review.id === goal.id && (
                   <GoalChecks
                     criteria={goal.criteria}
@@ -476,8 +486,8 @@ export function FlowDetail({
                           ? tr('workflow.ownerDecision')
                           : tr('workflow.approvalHistory')}
                   </h3>
+                  {taskProgress(task) && <p>{taskProgress(task)}</p>}
                   <RecordText text={stage.detail} />
-                  {remoteEvidence}
                   {onReview && stage.local && stage.status === 'waiting' && !task.historical && (
                     <button className="link" onClick={onReview}>
                       {tr('workflow.reviewInCodeChanges')} <ArrowRight size={15} />
@@ -510,12 +520,20 @@ export function FlowDetail({
                       <h4>{tr('workflow.localReport')}</h4>
                     </>
                   )}
-                  <RecordText
-                    reportAuthors={view.nodes.flatMap((n) => (n.member ? [n.member.name] : []))}
-                    text={
-                      view.report?.summary ?? tr('workflow.theReportWillBePreparedAfterTheTeam')
-                    }
-                  />
+                  {view.report?.summary && !run.settings?.external ? (
+                    <Markdown
+                      text={view.report.summary}
+                      runId={run.id}
+                      report={{ title: run.title, run }}
+                    />
+                  ) : (
+                    <RecordText
+                      reportAuthors={view.nodes.flatMap((n) => (n.member ? [n.member.name] : []))}
+                      text={
+                        view.report?.summary ?? tr('workflow.theReportWillBePreparedAfterTheTeam')
+                      }
+                    />
+                  )}
                 </>
               ) : inspection ? (
                 <>
@@ -530,7 +548,12 @@ export function FlowDetail({
                           : tr('workflow.integrationChecks2')}
                   </h3>
                   <p>{tr('workflow.theSystemChecksCombinedChangesInIsolationThis')}</p>
-                  {checkList}
+                  {!!checks.length && (
+                    <>
+                      <ReviewChecks checks={checks} statuses={currentActivity?.checkStatuses} />
+                      {checks.length === 16 && <small>{tr('workflow.upTo16ChecksShown')}</small>}
+                    </>
+                  )}
                 </>
               ) : task.evidence.length ? (
                 <>
@@ -578,9 +601,7 @@ export function FlowDetail({
                 icon={GitCommitHorizontal}
               >
                 <p>{commit.changedFiles.join('\n')}</p>
-                <p>
-                  <code>{commit.commit}</code>
-                </p>
+                <p>{commit.commit && <CommitId id={commit.commit} />}</p>
               </Fold>
             )}
             {!!changes?.length && (
@@ -733,7 +754,7 @@ export function FlowDetail({
             {remoteEvidence}
             {commit && (
               <p>
-                {tr('workflow.recordedCommit')} {commit.commit}
+                {tr('workflow.recordedCommit')} {commit.commit && <CommitId id={commit.commit} />}
                 <br />
                 {tr('workflow.target')} {commit.tree}
               </p>
@@ -806,7 +827,7 @@ export function FlowDetail({
                   {other && (
                     <button type="button" className="fd-open" onClick={() => open(other.id)}>
                       {other.route && routeName(other) + ' · '}
-                      {other.title} {tr('workflow.view')}
+                      {taskTitle(other)} {tr('workflow.view')}
                       <ArrowRight size={14} />
                     </button>
                   )}

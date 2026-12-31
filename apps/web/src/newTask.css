@@ -143,6 +143,9 @@
   grid-template-columns: 1fr 1.3fr;
   gap: 10px;
 }
+.external-targets {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .plan-select label {
   display: grid;
   gap: 6px;
@@ -206,6 +209,7 @@
 .plan-tools {
   margin-top: 6px;
   gap: 10px;
+  flex-wrap: wrap;
 }
 .plan-tools .om-image-add {
   width: 31px;

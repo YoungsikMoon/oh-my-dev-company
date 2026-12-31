@@ -206,6 +206,8 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
             | ["projects", _, "task-plan"]
     ) {
         3 * 1024 * 1024
+    } else if matches!(route.as_slice(), ["external-posts"]) {
+        128 * 1024
     } else if matches!(
         route.as_slice(),
         ["projects", _, "ai", ..] | ["projects", _, "domains"] | ["ai", ..]
@@ -309,7 +311,7 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
     }
     let code = if matches!(
         route.as_slice(),
-        ["posts"] | ["projects"] | ["posts", _, "comments" | "follow-ups"]
+        ["posts"] | ["external-posts"] | ["projects"] | ["posts", _, "comments" | "follow-ups"]
     ) {
         StatusCode::CREATED
     } else {
@@ -582,6 +584,11 @@ pub(crate) async fn post(
         }
         ["projects", _, "ai"] | ["projects", _, "ai", "discover"] => {
             bridge::request(office, route.get(3).unwrap_or(&"save"), &id, &key, &b).await
+        }
+        ["external-posts"] => {
+            office
+                .sql(move |db| commands::record_external(db, &key, &b))
+                .await
         }
         ["posts"] | ["posts", _, "follow-ups"] => {
             let follow = route.len() == 3;

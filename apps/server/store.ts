@@ -46,7 +46,7 @@ import { runSource } from './runSource.ts';
 import { command, execute, fail, one, transaction } from './storeDb.ts';
 import { ownerPage, type OwnerFilter } from './owner.ts';
 import { advance, cancel, publish, tick } from './storeEvents.ts';
-import { create, insertPost, followUp, ciRepair } from './storeRounds.ts';
+import { create, insertPost, recordExternal, followUp, ciRepair } from './storeRounds.ts';
 import {
   getPost,
   cursor,
@@ -315,6 +315,9 @@ export class Store {
 
   create(key: string, input: PostInput) {
     return create(this.db, key, input);
+  }
+  recordExternal(key: string, body: unknown) {
+    return recordExternal(this.db, key, body);
   }
   deletePost(key: string, postId: string, body: unknown) {
     return deletePost(this.db, key, postId, body);

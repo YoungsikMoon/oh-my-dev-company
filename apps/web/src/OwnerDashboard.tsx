@@ -1,4 +1,5 @@
 import { counter, t as tr, locale } from './i18n.ts';
+import { readableText } from './readableText';
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, ChevronLeft, RefreshCw } from 'lucide-react';
@@ -193,14 +194,14 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
                       <span>
                         {boardPath(project, row.boardId)} · #{row.number}
                       </span>
-                      <strong>{row.title}</strong>
+                      <strong title={row.title}>{readableText(row.title).text}</strong>
                       <span className="owner-next">
                         {!!row.actual &&
                           !!row.qaPassed &&
                           ['approve', 'review', 'complete'].includes(row.reason) && (
                             <b>{tr('desk.qaPassed')} </b>
                           )}
-                        {action.next}
+                        {readableText(action.next).text}
                       </span>
                     </span>
                     <span className="owner-facts">

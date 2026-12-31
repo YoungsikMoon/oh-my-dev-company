@@ -1,5 +1,5 @@
 import { activityLabel } from './activityLabel.ts';
-import { counter, t as tr } from './i18n.ts';
+import { t as tr } from './i18n.ts';
 import { useEffect, useState, useRef } from 'react';
 import { GitBranch, RefreshCw } from 'lucide-react';
 import { api, client, explain, refresh } from './api';
@@ -14,7 +14,10 @@ import {
 } from './GitHubRun';
 import type { Delivery } from '../../../packages/contracts/index.ts';
 import type { DeliveryState } from './DeliveryReview';
-import { LineStats, FileKind } from './DeliveryReview';
+import { LineStats, RemovedFiles } from './DeliveryReview';
+import { ChangeList } from './ChatChanges';
+import { CommitId } from './CommitId';
+import { githubStatus, recordedCommitUrl } from './githubStatus';
 import './github.css';
 
 type Preview = {
@@ -38,7 +41,7 @@ const labels: Record<string, string> = {
     return tr('delivery.failed');
   },
   get cancelled() {
-    return tr('tasks.cancel');
+    return tr('delivery.stopped');
   },
   get unknown() {
     return tr('delivery.checkRemoteState');
@@ -59,7 +62,7 @@ const labels: Record<string, string> = {
     return tr('delivery.queued');
   },
 };
-function Remote({ t, i }: { t: TargetReview; i: number }) {
+function Remote({ t, i, preview }: { t: TargetReview; i: number; preview?: boolean }) {
   return (
     <div className="gh-target">
       <b>
@@ -67,77 +70,115 @@ function Remote({ t, i }: { t: TargetReview; i: number }) {
       </b>
       <small>
         {t.remote} · @{t.login} ·{' '}
-        {t.already ? tr('delivery.sameShaPushSkipped') : tr('delivery.pushOneCommit')} ·{' '}
+        {preview && (
+          <>{t.already ? tr('delivery.sameShaPushSkipped') : tr('delivery.pushOneCommit')} · </>
+        )}
         {deployment(t.deployment)}
       </small>
       <span>
-        {tr('delivery.remoteAtApproval')} <code>{t.head}</code>
+        {tr('delivery.remoteChecks')} · {t.workflowName} ·{' '}
+        {t.checks.join(', ') || tr('delivery.overallResult')}
       </span>
-      <span>
-        push → {t.workflowName} ({t.workflow}
-        {tr('delivery.requiredChecks')} {t.checks.join(', ') || tr('delivery.overallResult')}
-      </span>
+      <details>
+        <summary>{tr('delivery.targetDetails')}</summary>
+        <div>
+          {tr('delivery.remoteAtApproval')} <CommitId id={t.head} />
+        </div>
+        <code>{t.workflow}</code>
+      </details>
     </div>
   );
 }
-function Outcome({ r, i, id }: { r: TargetResult; i: number; id: string }) {
+function Outcome({
+  r,
+  i,
+  id,
+  commit,
+}: {
+  r: TargetResult;
+  i: number;
+  id: string;
+  commit?: string;
+}) {
+  const commitUrl = recordedCommitUrl(r, commit);
   return (
     <div className="gh-result">
-      <Remote t={r.target} i={i} />
+      <b>
+        {i + 1}. {r.target.repo} / {r.target.branch}
+      </b>
       <p>
-        <b>{labels[r.status] ?? r.status}</b> · {r.detail}{' '}
+        <b>{commitUrl ? tr('delivery.remoteMatched') : tr('delivery.remoteUnconfirmed')}</b>
+        {' · '}
+        {commitUrl ? tr('delivery.remoteChecks') : tr('delivery.githubDelivery')} ·{' '}
+        {labels[r.status] ?? r.status}
         {r.category && <strong> · {activityLabel(r.category)}</strong>}
       </p>
-      <div className="rd-actions">
-        {r.commitUrl && (
-          <GitHubLink runId={id} url={r.commitUrl}>
-            {tr('delivery.viewCommit')}
-          </GitHubLink>
-        )}
-        {r.url && (
-          <GitHubLink runId={id} url={r.url}>
-            Actions #{r.run} · {r.attempt}
-            {tr('chat.run')}
-          </GitHubLink>
-        )}
-      </div>
-      {r.jobs?.map((j, n) => (
-        <div key={n} className="gh-job">
-          <span>
-            {j.url ? (
-              <GitHubLink runId={id} url={j.url}>
-                {j.name}
-              </GitHubLink>
-            ) : (
-              j.name
-            )}{' '}
-            {j.step && (
-              <strong>
-                {' '}
-                {tr('delivery.failedStep')} {j.step}
-              </strong>
-            )}
-          </span>
-          <span>
-            {labels[j.status] ?? j.status} ·{' '}
-            {j.seconds == null ? tr('delivery.durationUnknown') : j.seconds + tr('workflow.s')}
-          </span>
-        </div>
-      ))}
-      {r.minutes != null && (
-        <small>
-          {tr('delivery.totalJobMinutesRoundedUpIndividually')} {r.minutes}
-          {tr('delivery.min')}{' '}
-          {r.cost != null
-            ? tr('delivery.estimatedUsd') +
-              r.cost.toFixed(4) +
-              tr('delivery.perMinute') +
-              r.target.rate +
-              ' USD)'
-            : tr('delivery.rateNotSet')}{' '}
-          {tr('delivery.actualChargeUnknown')}
-        </small>
+      {['failed', 'cancelled', 'unknown'].includes(r.status) && (
+        <p className="rd-partial">{r.detail}</p>
       )}
+      {r.jobs
+        ?.filter((j) => j.status === 'failure' || j.status === 'failed')
+        .map((j, n) => (
+          <strong key={n}>
+            {j.name}
+            {j.step && ' · ' + j.step}
+          </strong>
+        ))}
+      <details>
+        <summary>{tr('delivery.ciRecords')}</summary>
+        <Remote t={r.target} i={i} />
+        {!['failed', 'cancelled', 'unknown'].includes(r.status) && <p>{r.detail}</p>}
+        <div className="rd-actions">
+          {commitUrl && (
+            <GitHubLink runId={id} url={commitUrl}>
+              {tr('delivery.viewCommit')}
+            </GitHubLink>
+          )}
+          {r.url && (
+            <GitHubLink runId={id} url={r.url}>
+              Actions #{r.run} · {r.attempt}
+              {tr('chat.run')}
+            </GitHubLink>
+          )}
+        </div>
+        {r.jobs?.map((j, n) => (
+          <div key={n} className="gh-job">
+            <span>
+              {j.url ? (
+                <GitHubLink runId={id} url={j.url}>
+                  {j.name}
+                </GitHubLink>
+              ) : (
+                j.name
+              )}{' '}
+              {j.step && (
+                <strong>
+                  {' '}
+                  {tr('delivery.failedStep')} {j.step}
+                </strong>
+              )}
+            </span>
+            <span>
+              {labels[j.status] ?? j.status} ·{' '}
+              {j.seconds == null ? tr('delivery.durationUnknown') : j.seconds + tr('workflow.s')}
+            </span>
+          </div>
+        ))}
+        {r.minutes != null && (
+          <small>
+            {tr('delivery.totalJobMinutesRoundedUpIndividually')} {r.minutes}
+            {tr('delivery.min')}{' '}
+            {r.cost != null
+              ? tr('delivery.estimatedUsd') +
+                r.cost.toFixed(4) +
+                tr('delivery.perMinute') +
+                r.target.rate +
+                ' USD)'
+              : tr('delivery.rateNotSet')}{' '}
+            {tr('delivery.actualChargeUnknown')}
+          </small>
+        )}
+      </details>
     </div>
   );
 }
@@ -241,27 +282,30 @@ export function GitHubDelivery({
   return (
     <section className="gh-panel" aria-label={tr('delivery.githubDelivery')}>
       <h3>
-        <GitBranch size={16} /> GitHub · Actions{' '}
-        {status !== 'idle' && <span>{labels[run.status]}</span>}
+        <GitBranch size={16} /> {tr('delivery.deliveryAndChecks')}
       </h3>
-      {run.report ? (
-        <p role="status">{run.report}</p>
-      ) : run.status === 'idle' ? (
+      {run.status === 'idle' ? (
         <p>
           {review?.applied
             ? tr('delivery.appliedLocallyCheckTheDestinationAndCommitBefore')
             : tr('delivery.approveLocalChangesAloneOrReviewTheGithub')}
         </p>
       ) : (
-        <p role="status">{run.stages.at(-1)?.detail}</p>
+        <p role="status">{githubStatus(run)}</p>
       )}
-      {run.commit && (
-        <p>
-          {tr('delivery.approvedCommit')} <code>{run.commit}</code>
-        </p>
+      {(run.commit || run.report) && (
+        <details>
+          <summary>{tr('delivery.commitDetails')}</summary>
+          {run.commit && (
+            <p>
+              {tr('delivery.approvedCommit')} <CommitId id={run.commit} />
+            </p>
+          )}
+          <p>{run.report ?? run.stages.at(-1)?.detail}</p>
+        </details>
       )}
       {run.results.map((r, i) => (
-        <Outcome key={i} r={r} i={i} id={id} />
+        <Outcome key={i} r={r} i={i} id={id} commit={run.commit} />
       ))}
       {run.history?.map((h, n) => (
         <details key={n}>
@@ -270,7 +314,7 @@ export function GitHubDelivery({
             {tr('chat.roundSeparator')} {h.report}
           </summary>
           {h.results.map((r, i) => (
-            <Outcome key={i} r={r} i={i} id={id} />
+            <Outcome key={i} r={r} i={i} id={id} commit={run.commit} />
           ))}
         </details>
       ))}
@@ -336,25 +380,27 @@ export function GitHubDelivery({
             {preview.project} · {review.branch} ·{' '}
             {review.applied ? tr('chat.appliedToSource') : tr('delivery.includeLocalChanges')}
           </h4>
-          <p>
-            {tr('delivery.base')} <code>{review.base}</code>
-            <br />
-            {tr('delivery.oneCommitToInclude')} <code>{review.commit}</code>
-          </p>
+          <details>
+            <summary>
+              {tr('delivery.oneCommitToInclude')} ·{' '}
+              {review.commitMessage?.split(/\r?\n/, 1)[0] || tr('tasks.noTitle')}
+            </summary>
+            <p>
+              {tr('delivery.base')} <CommitId id={review.base} />
+            </p>
+            <p>
+              {tr('delivery.reviewedCommit')} <CommitId id={review.commit} />
+            </p>
+            {review.commitMessage && <div className="rd-message">{review.commitMessage}</div>}
+          </details>
+          <RemovedFiles review={review} />
           {parsed && (
             <details open>
               <summary>
-                {tr('delivery.changedFiles')} {parsed.files.length}
-                {counter('items')} <LineStats counts={parsed} />
+                {tr('chat.filesChanged', { count: parsed.files.length })}{' '}
+                <LineStats counts={parsed} />
               </summary>
-              {parsed.files.map((f) => (
-                <div key={f.path} className="gh-job">
-                  <span>
-                    <FileKind file={f} /> {f.path}
-                  </span>
-                  <LineStats counts={f} />
-                </div>
-              ))}
+              <ChangeList files={parsed.files} runId={review.runId} applied={review.applied} />
             </details>
           )}
           <details>
@@ -363,7 +409,7 @@ export function GitHubDelivery({
           </details>
           <p>{tr('delivery.reviewTheDirectorsReportQaAndLocalChecks')}</p>
           {preview.targets.map((t, i) => (
-            <Remote key={i} t={t} i={i} />
+            <Remote key={i} t={t} i={i} preview />
           ))}
           <small>{tr('delivery.onlyConfiguredWorkflowsAreCheckedOtherActionsAnd')}</small>
           {preview.repairOffer && (

@@ -467,6 +467,7 @@ export class LiveQueue {
               kind: 'report',
               owner: 'lead',
               source: 'team_records',
+              brief: result.brief,
               ...(result.goalReview && { goalReview: result.goalReview }),
               ...(result.delivery ? { commit: result.delivery.commit } : {}),
               summary: result.summary,

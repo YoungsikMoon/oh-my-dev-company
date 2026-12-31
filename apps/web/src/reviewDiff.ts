@@ -7,6 +7,7 @@ type DiffLine = {
 };
 export type ReviewFile = {
   path: string;
+  movedFrom?: string;
   created: boolean;
   deleted: boolean;
   added: number;
@@ -17,7 +18,7 @@ export type ReviewFile = {
 // This is a display parser only. Accepting a deletion here grants no file access
 // or additional edit rights to the isolated workspace.
 // Never present a partial summary when a header or a hunk is unrecognised.
-export function parseReviewDiff(raw: string) {
+export function parseReviewDiff(raw: string, moves?: { from: string; to: string }[]) {
   const lines = raw.split('\n');
   if (lines.pop() !== '' || !lines.length || lines.length > 4096) return null;
   const files: ReviewFile[] = [];
@@ -87,6 +88,18 @@ export function parseReviewDiff(raw: string) {
     if (!(file.added || file.removed)) return null;
     files.push(file);
   }
+  // Git records moves here as a deletion and a creation. Pair only the exact
+  // endpoints approved in the delivery manifest, keeping both original hunks.
+  for (const { from, to } of moves ?? []) {
+    const source = files.find((file) => file.deleted && file.path === from);
+    const target = files.find((file) => file.created && file.path === to);
+    if (!source || !target) continue;
+    target.movedFrom = from;
+    target.created = false;
+    target.removed = source.removed;
+    target.hunks.unshift(...source.hunks);
+    files.splice(files.indexOf(source), 1);
+  }
   return {
     files,
     added: files.reduce((sum, f) => sum + f.added, 0),
@@ -130,8 +143,34 @@ export function checkTone(
 ) {
   if (status === 'failed') return 'failed';
   if (status === 'unverified') return 'partial';
-  if (status === 'passed') return message.includes('비교 불가') ? 'partial' : 'passed';
-  if (message.startsWith('실패 · ')) return 'failed';
-  if (!message.startsWith('통과 · ') || message.includes('비교 불가')) return 'partial';
+  const incomplete = /비교 불가|unable to compare|could not compare|prevented comparison/i.test(
+    message,
+  );
+  if (status === 'passed') return incomplete ? 'partial' : 'passed';
+  if (/^(?:실패|미달|Failed|Below target) · /.test(message)) return 'failed';
+  if (!/^(?:통과|Passed) · /.test(message) || incomplete) return 'partial';
   return 'passed';
+}
+
+export function checkTotals(
+  checks: string[],
+  statuses?: import('../../../packages/contracts/index.ts').CheckStatus[],
+) {
+  const totals = { passed: 0, partial: 0, failed: 0 };
+  checks.forEach((line, i) => totals[checkTone(line, statuses?.[i])]++);
+  return totals;
+}
+
+export function fileLabel(path: string) {
+  const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  const name = path.slice(slash + 1);
+  // Only standard file formats and naming conventions, never inferred features.
+  const role = /(?:[.](?:test|spec)[.][cm]?[jt]sx?|_test[.](?:go|py)|^test_.+[.]py)$/i.test(name)
+    ? tr('delivery.testFile')
+    : /[.](?:css|scss|less)$/i.test(name)
+      ? tr('delivery.styleFile')
+      : /[.](?:md|mdx|rst)$/i.test(name)
+        ? tr('delivery.documentFile')
+        : '';
+  return { name, folder: slash < 0 ? '' : path.slice(0, slash), role };
 }

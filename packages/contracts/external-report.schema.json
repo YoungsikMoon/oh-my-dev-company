@@ -1,0 +1,76 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 1,
+  "properties": {
+    "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+    "changes": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 400 }
+    },
+    "commits": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-fA-F0-9]{7,64}$" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 300 }
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 1024 },
+          "kind": { "type": "string", "enum": ["added", "modified", "deleted", "moved"] },
+          "added": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+          "removed": { "type": "integer", "minimum": 0, "maximum": 1000000000 }
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "status": { "type": "string", "enum": ["passed", "failed", "skipped", "unknown"] },
+          "detail": { "type": "string", "minLength": 1, "maxLength": 1000 }
+        }
+      }
+    },
+    "metrics": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "before", "after"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "before": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "after": { "type": "string", "minLength": 1, "maxLength": 120 }
+        }
+      }
+    },
+    "risks": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 400 }
+    },
+    "original": { "type": "string", "enum": ["applied", "unchanged", "unknown"] },
+    "next": { "type": "string", "minLength": 1, "maxLength": 600 }
+  }
+}

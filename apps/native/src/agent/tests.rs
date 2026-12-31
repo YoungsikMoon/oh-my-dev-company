@@ -103,6 +103,187 @@ async fn project_scope_limits_status_and_grant_metadata_before_projection() -> R
 }
 
 #[tokio::test]
+async fn external_record_requires_work_access_and_creates_one_review_without_ai() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("external.sqlite");
+    let db = db::open(&path, true)?;
+    let hash = digest(&uuid());
+    db.execute("UPDATE agent_settings SET keyHash=?", [&hash])?;
+    db.execute("INSERT INTO agent_grants VALUES('p-demo','chat',0)", [])?;
+    let chat = Access::get(&db, hash.clone())?;
+    let (channel,domain):(String,String) = db.query_row(
+        "SELECT id,domainId FROM boards WHERE projectId='p-demo' AND active AND NOT archived LIMIT 1",
+        [], |r|Ok((r.get(0)?,r.get(1)?))
+    )?;
+    let cursor = crate::queries::cursor(&db)?;
+    let (_stop, done) = tokio::sync::watch::channel(false);
+    let office = test_office(workspace().into(), path, db, true, done);
+    let mut notices = office.changes.subscribe();
+    let op = "task.record";
+    let mut request = json!({"project":"p-demo","domain":domain,"channel":channel,
+        "title":"외부 검토","text":"검증해 주세요","report":"외부 검증 결과\n원본 미반영","dryRun":true});
+    assert_eq!(
+        dispatch(&office, &chat, op, &request)
+            .await
+            .unwrap_err()
+            .status,
+        403
+    );
+    let auth = office.sql(move |db| {
+        db.execute_batch("UPDATE agent_settings SET revision=revision+1; UPDATE agent_grants SET access='work'")?;
+        Access::get(db,hash)
+    }).await?;
+    for (key, value) in [
+        ("project", json!("p-tools")),
+        ("domain", json!("no-domain")),
+        ("channel", json!("no-channel")),
+        ("mode", json!("development")),
+        ("task", json!(1)),
+        ("draft", json!("request-id")),
+        ("report", json!("password=fixture")),
+        (
+            "details",
+            json!({"checks":[{"name":"test","status":"failed","detail":"password=fixture"}]}),
+        ),
+        ("details", json!({"verified":true})),
+        ("report", json!("😃".repeat(6001))),
+        ("text", json!("bad\0text")),
+        ("confirm", json!(true)),
+    ] {
+        let mut invalid = request.clone();
+        invalid[key] = value;
+        assert!(
+            dispatch(&office, &auth, op, &invalid).await.is_err(),
+            "{key}"
+        );
+    }
+    let preview = dispatch(&office, &auth, op, &request).await?;
+    assert_eq!(preview["channelId"], channel);
+    assert_eq!(preview["domainId"], domain);
+    assert!(preview["projectVersion"].as_i64().is_some_and(|n| n > 0));
+    assert_eq!(preview["executed"], false);
+    assert_eq!(preview["recorded"], false);
+    assert_eq!(preview["callLimit"], 0);
+    assert_eq!(preview["selectedFiles"], 0);
+    request.as_object_mut().unwrap().remove("dryRun");
+    assert_eq!(
+        dispatch(&office, &auth, op, &request)
+            .await
+            .unwrap_err()
+            .status,
+        403
+    );
+    request["confirm"] = true.into();
+    assert!(dispatch(&office, &auth, op, &request).await.is_err());
+    assert!(notices.try_recv().is_err());
+    request["requestId"] = uuid().into();
+    let (first, second) = tokio::join!(
+        dispatch(&office, &auth, op, &request),
+        dispatch(&office, &auth, op, &request)
+    );
+    let receipt = first.or(second)?;
+    assert_eq!(receipt["recorded"], true);
+    assert_eq!(receipt["aiExecuted"], false);
+    assert!(receipt.get("report").is_none());
+    assert_eq!(dispatch(&office, &auth, op, &request).await?, receipt);
+    assert!(matches!(notices.try_recv(), Ok(None)));
+    assert!(notices.try_recv().is_err());
+    let events = office
+        .sql(move |db| crate::queries::changes(db, cursor))
+        .await?;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["kind"], "round.closed");
+    assert_eq!(events[0]["postId"], receipt["postId"]);
+    let list = dispatch(
+        &office,
+        &auth,
+        "task.list",
+        &json!({"project":"p-demo","channel":channel,"domain":domain}),
+    )
+    .await?;
+    assert!(
+        list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"] == receipt["postId"] && t["external"] == true)
+    );
+    let scope = json!({"project":"p-demo","task":receipt["postId"]});
+    let legacy = dispatch(&office, &auth, "task.external", &scope).await?;
+    assert_eq!(legacy, json!({"external":true,"available":false,"round":1}));
+    let brief = dispatch(&office, &auth, "task.brief", &scope).await?;
+    assert_eq!(brief["status"], "review_pending");
+    assert_eq!(brief["nextAction"], "owner_review");
+    assert_eq!(brief["external"], true);
+    assert_eq!(brief["live"], false);
+    assert_eq!(brief["originalModified"], false);
+    assert_eq!(brief["workers"], 0);
+    assert!(brief["qa"].is_null());
+    let usage = dispatch(&office, &auth, "task.usage", &scope).await?;
+    assert_eq!(usage["external"], true);
+    assert_eq!(usage["calls"], 0);
+    for op in ["task.report", "task.report-history", "task.comments"] {
+        let data = dispatch(&office, &auth, op, &scope).await?;
+        assert_eq!(data["items"][0]["external"], true, "{op}");
+        assert_eq!(data["items"][0]["body"], request["report"], "{op}");
+    }
+    let mut different = request.clone();
+    different["report"] = "바뀐 결과".into();
+    assert_eq!(
+        dispatch(&office, &auth, op, &different)
+            .await
+            .unwrap_err()
+            .status,
+        409
+    );
+    office.sql(|db| {
+        db.execute("UPDATE agent_requests SET status=500,postId=NULL,result=NULL WHERE op='task.record'",[])?;
+        Ok(())
+    }).await?;
+    let recovered = dispatch(&office, &auth, op, &request).await?;
+    assert_eq!(recovered["recovered"], true);
+    assert_eq!(recovered["postId"], receipt["postId"]);
+    assert!(notices.try_recv().is_err());
+    request["requestId"] = uuid().into();
+    let sha = "a1".repeat(20);
+    request["details"] = json!({
+        "summary":"Author's findings", "original":"applied",
+        "commits":[{"id":sha}],
+        "files":[{"path":"src/list.ts"},{"path":".hidden"}],
+        "checks":[{"name":"browser","status":"failed","detail":"~~~\nprivate code\n~~~"}]
+    });
+    let second = dispatch(&office, &auth, op, &request).await?;
+    request.sort_all_objects();
+    assert_eq!(dispatch(&office, &auth, op, &request).await?, second);
+    assert!(second.get("details").is_none());
+    let mut scope = json!({"project":"p-demo","task":second["postId"]});
+    let brief = dispatch(&office, &auth, "task.brief", &scope).await?;
+    assert_eq!(brief["originalModified"], false);
+    assert!(brief["qa"].is_null());
+    let summary = dispatch(&office, &auth, "task.external", &scope).await?;
+    assert_eq!(summary["original"], "applied");
+    assert_eq!(summary["counts"]["failed"], 1);
+    assert!(summary.get("checks").is_none());
+    scope["fields"] = json!(["commits", "files", "checks"]);
+    let selected = dispatch(&office, &auth, "task.external", &scope).await?;
+    assert_eq!(selected["available"], true);
+    assert_eq!(selected["external"], true);
+    assert_eq!(selected["commits"][0]["id"], sha);
+    assert_eq!(selected["omittedFiles"], 1);
+    assert_eq!(selected["checks"][0]["status"], "failed");
+    assert_eq!(selected["redactedOrShortened"], true);
+    assert!(!selected.to_string().contains("private code"));
+    assert!(selected.get("summary").is_none());
+    scope["project"] = "p-tools".into();
+    assert!(
+        dispatch(&office, &auth, "task.external", &scope)
+            .await
+            .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn isolated_grants_cannot_be_escalated_and_pending_requests_are_not_replayed() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("fixture.sqlite");

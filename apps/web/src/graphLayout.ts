@@ -1,4 +1,5 @@
 import { t as tr } from './i18n.ts';
+import { activityLabel } from './activityLabel.ts';
 import type { Member, PostDetail, Run } from '../../../packages/contracts/index.ts';
 import type { GitHubRun, GitHubStage } from './GitHubRun';
 
@@ -32,9 +33,51 @@ export function routeName(task: TaskView) {
 }
 
 export function taskTitle(task: TaskView) {
-  return task.reworkNumber && !/^(?:자동 보완 |Auto-revision )/.test(task.title)
-    ? tr('workflow.revision') + task.reworkNumber + tr('workflow.roundDivider') + task.title
-    : task.title;
+  const revision =
+    /^자동 보완 (\d+) · (원인 분석 및 재배정|수정 및 재검사|분석 보완|전체 기준 재검토)$/.exec(
+      task.title,
+    );
+  if (revision && activityLabel(revision[2]) !== revision[2])
+    return (
+      tr('workflow.revisionNumber', { round: Number(revision[1]) }) +
+      ' · ' +
+      activityLabel(revision[2])
+    );
+  const title = activityLabel(task.title);
+  return task.reworkNumber && !/^(?:자동 보완 |Auto-revision )/.test(title)
+    ? tr('workflow.revision') + task.reworkNumber + tr('workflow.roundDivider') + title
+    : title;
+}
+
+// Describe only work supported by the current frame. In particular, a waiting
+// final report is not necessarily waiting for the owner's approval.
+export function taskProgress(task: TaskView) {
+  if (task.state === 'approval') return tr('workflow.waitingForOwner');
+  if (task.delivery) {
+    if (task.state === 'reconciling') return tr('workflow.confirmingRemote');
+    if (task.state === 'running' || task.state === 'waiting') {
+      if (task.delivery.kind === 'ci') return tr('workflow.checkingRemote');
+      if (task.delivery.kind === 'push') return tr('workflow.sendingChanges');
+    }
+    return '';
+  }
+  if (task.state === 'waiting') {
+    if (task.id === 'F') return '';
+    return task.messages.some((m) => m.from === task.id && m.kind === 'question')
+      ? tr('workflow.waitingForAnswer')
+      : tr('workflow.waitingForTeam');
+  }
+  if (task.state !== 'running') return '';
+  if (task.id === 'I' && task.role === 'system') return tr('workflow.checkingTogether');
+  if (task.id === 'F') return tr('workflow.writingReport');
+  if (task.role === 'qa') return tr('workflow.checkingResult');
+  if (task.role === 'lead')
+    return task.id === 'L' ? tr('workflow.planningWork') : tr('workflow.revisingPlan');
+  if (/^H\d*$/.test(task.id)) return tr('workflow.answeringQuestion');
+  if (task.reworkOf) return tr('workflow.revisingWork');
+  if (task.files?.length || task.title === '격리 개발 및 테스트')
+    return tr('workflow.workingOnChanges');
+  return tr('workflow.reviewingRequest');
 }
 
 // Compare the saved identities AND names. A transfer or renamed channel must

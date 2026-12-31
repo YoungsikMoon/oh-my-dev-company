@@ -22,7 +22,7 @@ import { domainOf } from './domainView';
 import { Seen } from './Conversation';
 import {
   DeliveryReview,
-  FileKind,
+  CommitHistory,
   LineStats,
   ReviewChecks,
   useDelivery,
@@ -44,6 +44,8 @@ import { GitHubDelivery } from './GitHubDelivery';
 import { useGitHubRun } from './GitHubRun';
 import { UsageReport } from './UsageReport';
 import { GoalReport } from './GoalResults';
+import { ChangeList } from './ChatChanges';
+import { ExternalEvidence } from './ReportEvidence';
 
 type Tab = 'artifacts' | 'changes' | 'report';
 type Props = WorkScope & {
@@ -81,15 +83,7 @@ function RecordedFiles({ props, delivery }: Context) {
         </button>
       </div>
       {parsed ? (
-        <ul className="wr-files">
-          {parsed.files.map((file) => (
-            <li key={file.path}>
-              <FileKind file={file} />
-              <bdi>{file.path}</bdi>
-              <LineStats counts={file} />
-            </li>
-          ))}
-        </ul>
+        <ChangeList files={parsed.files} runId={props.run.id} applied={review.applied} />
       ) : (
         <p>{tr('delivery.couldntSeparateFilesOpenCodeChangesForThe')}</p>
       )}
@@ -167,8 +161,8 @@ function Results({ props, data, delivery }: Context) {
                   <span>
                     <strong>{documentTitle(doc)}</strong>
                     <span className="wr-secondary">
-                      {task.member?.name ?? tr('delivery.noAssigneeDetails')} ·{' '}
-                      {task.member?.position ?? id}
+                      {task.member?.name ?? tr('delivery.noAssigneeDetails')}
+                      {task.member?.position && ' · ' + task.member.position}
                     </span>
                   </span>
                   {task.state === 'changes_requested' && (
@@ -297,6 +291,7 @@ function DecisionBar({ props, delivery }: Context) {
   const complete = canComplete(props, delivery.review);
   const domain = domainOf(props.project, props.post.boardId);
   const recorded = domain?.memories.some((m) => m.runId === props.run.id);
+  const suggestReview = !completedAt && !!report?.external && !!props.post.externalCheck;
   return (
     <footer className="wr-footer">
       {!current && <p>{tr('delivery.pastRunOpenTheLatestReportToRequest')}</p>}
@@ -305,7 +300,7 @@ function DecisionBar({ props, delivery }: Context) {
         {onComplete && (
           <button
             type="button"
-            className={completedAt ? 'outline' : 'primary'}
+            className={completedAt || suggestReview ? 'outline' : 'primary'}
             disabled={disabled}
             onClick={onComplete}
           >
@@ -317,7 +312,7 @@ function DecisionBar({ props, delivery }: Context) {
           <>
             <button
               type="button"
-              className="outline"
+              className={suggestReview ? 'primary' : 'outline'}
               disabled={disabled}
               onClick={() => follow(report, 'revise')}
             >
@@ -388,7 +383,7 @@ function FinalReport({
   const context = { props, data, delivery };
   const { usage } = data;
   const lead = data.people.find((m) => m.role === 'lead');
-  const reviewer = report.leadName || lead?.name;
+  const reviewer = !report.external && (report.leadName || lead?.name);
   const reviews = data.documents.filter(({ task }) => task.role === 'qa');
   const routes = [
     ...new Set(
@@ -407,6 +402,7 @@ function FinalReport({
           {run.round}
           {tr('delivery.finalReport')}
         </h2>
+        {report.external === 1 && <span className="wr-secondary">{tr('tasks.externalWork')}</span>}
         {data.report?.source === 'team_records' && (
           <span className="wr-secondary">{tr('delivery.generatedFromTeamHistory')}</span>
         )}
@@ -438,104 +434,107 @@ function FinalReport({
         disabled={props.blocked || !visible}
         verify={isCurrent(props) ? (seed) => props.follow(report, 'follow', seed) : undefined}
       />
-      <details className="report-records">
-        <summary>
-          {tr('delivery.instructionsAndVerification')}
-          {report.actual ? tr('delivery.usage') : ''}
-        </summary>
-        <GoalReport run={run} />
-        <dl className="wr-recap">
-          <dt>{tr('delivery.originalRequest')}</dt>
-          <dd>
-            <Markdown text={post.instruction} />
-          </dd>
-          {run.round > 1 && (
-            <>
-              <dt>
-                {run.round}
-                {tr('delivery.additionalInstructions')}
-              </dt>
-              <dd>
-                <Markdown text={run.instruction} />
-              </dd>
-            </>
-          )}
-          {run.settings?.criteria &&
-            run.settings.criteria !== run.settings.goal?.criteria?.join('\n') && (
+      {!report.external && <CommitHistory delivery={delivery} github={github} />}
+      {!report.external && (
+        <details className="report-records">
+          <summary>
+            {tr('tasks.reviewDetails')}
+            {report.actual ? tr('delivery.usage') : ''}
+          </summary>
+          <GoalReport run={run} />
+          <dl className="wr-recap">
+            <dt>{tr('delivery.originalRequest')}</dt>
+            <dd>
+              <Markdown text={post.instruction} />
+            </dd>
+            {run.round > 1 && (
               <>
-                <dt>{tr('chat.acceptanceCriteria')}</dt>
-                <dd>{run.settings.criteria}</dd>
+                <dt>
+                  {run.round}
+                  {tr('delivery.additionalInstructions')}
+                </dt>
+                <dd>
+                  <Markdown text={run.instruction} />
+                </dd>
               </>
             )}
-          {routes.length > 0 && (
-            <>
-              <dt>{tr('delivery.channelsInvolved')}</dt>
-              <dd>{routes.join(' · ')}</dd>
-            </>
+            {run.settings?.criteria &&
+              run.settings.criteria !== run.settings.goal?.criteria?.join('\n') && (
+                <>
+                  <dt>{tr('chat.acceptanceCriteria')}</dt>
+                  <dd>{run.settings.criteria}</dd>
+                </>
+              )}
+            {routes.length > 0 && (
+              <>
+                <dt>{tr('delivery.channelsInvolved')}</dt>
+                <dd>{routes.join(' · ')}</dd>
+              </>
+            )}
+            <dt>{tr('delivery.teamMembers')}</dt>
+            <dd className="wr-staff">
+              {data.people.length
+                ? data.people.map((m) => (
+                    <span key={m.role}>
+                      <Avatar name={m.name} role={m.role} size={23} />
+                      {m.name}
+                      <span className="wr-secondary">{m.position}</span>
+                    </span>
+                  ))
+                : tr('delivery.noParticipationRecorded')}
+            </dd>
+            <dt>{tr('delivery.duration')}</dt>
+            <dd>
+              <Duration elapsed={usage.elapsed} />{' '}
+              {usage.elapsed !== undefined && (
+                <span className="wr-secondary">{tr('delivery.localStartToReport')}</span>
+              )}
+              {elapsed >= 0 && (
+                <p>
+                  {tr('delivery.firstRequestToRemoteResult')} <Duration elapsed={elapsed} />{' '}
+                  {tr('delivery.includesApprovalWait')}
+                </p>
+              )}
+            </dd>
+            <dt>{tr('delivery.usage2')}</dt>
+            <dd>
+              {report.actual ? (
+                <UsageReport metrics={data.metrics} />
+              ) : (
+                tr('delivery.simulationNoActualUsage')
+              )}
+            </dd>
+          </dl>
+          {!!work.length && (
+            <section className="wr-section">
+              <h3>{tr('delivery.mainSteps')}</h3>
+              <ul className="wr-work">
+                {work.map((doc) => (
+                  <li key={doc.id}>
+                    <b>{documentTitle(doc)}</b>
+                    <span>{quotePreview(doc.text)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
-          <dt>{tr('delivery.teamMembers')}</dt>
-          <dd className="wr-staff">
-            {data.people.length
-              ? data.people.map((m) => (
-                  <span key={m.role}>
-                    <Avatar name={m.name} role={m.role} size={23} />
-                    {m.name}
-                    <span className="wr-secondary">{m.position}</span>
-                  </span>
-                ))
-              : tr('delivery.noParticipationRecorded')}
-          </dd>
-          <dt>{tr('delivery.duration')}</dt>
-          <dd>
-            <Duration elapsed={usage.elapsed} />{' '}
-            {usage.elapsed !== undefined && (
-              <span className="wr-secondary">{tr('delivery.localStartToReport')}</span>
-            )}
-            {elapsed >= 0 && (
-              <p>
-                {tr('delivery.firstRequestToRemoteResult')} <Duration elapsed={elapsed} />{' '}
-                {tr('delivery.includesApprovalWait')}
-              </p>
-            )}
-          </dd>
-          <dt>{tr('delivery.usage2')}</dt>
-          <dd>
-            {report.actual ? (
-              <UsageReport metrics={data.metrics} />
-            ) : (
-              tr('delivery.simulationNoActualUsage')
-            )}
-          </dd>
-        </dl>
-        {!!work.length && (
+          <RecordedFiles {...context} />
           <section className="wr-section">
-            <h3>{tr('delivery.mainSteps')}</h3>
-            <ul className="wr-work">
-              {work.map((doc) => (
-                <li key={doc.id}>
-                  <b>{documentTitle(doc)}</b>
-                  <span>{quotePreview(doc.text)}</span>
-                </li>
-              ))}
-            </ul>
+            <h3>{tr('workflow.checks')}</h3>
+            {reviews.map(({ id, task, text }) => (
+              <div className="wr-qa" key={id}>
+                <b>{task.title}</b>
+                <Markdown text={text} prose />
+              </div>
+            ))}
+            <Checks {...context} />
+            {!delivery.review && !data.checks && (
+              <p className="rd-note">{tr('delivery.noSeparateAutomatedChecksAvailable')}</p>
+            )}
           </section>
-        )}
-        <RecordedFiles {...context} />
-        <section className="wr-section">
-          <h3>{tr('workflow.checks')}</h3>
-          {reviews.map(({ id, task, text }) => (
-            <div className="wr-qa" key={id}>
-              <b>{task.title}</b>
-              <Markdown text={text} prose />
-            </div>
-          ))}
-          <Checks {...context} />
-          {!delivery.review && !data.checks && (
-            <p className="rd-note">{tr('delivery.noSeparateAutomatedChecksAvailable')}</p>
-          )}
-        </section>
-        <Attention {...context} />
-      </details>
+          <Attention {...context} />
+        </details>
+      )}
       {!!report.actual && report.mode === 'development' && (
         <GitHubDelivery
           key={run.id}
@@ -570,7 +569,18 @@ function RoundResults(props: Props) {
   return (
     <div className="wr-scroll" key={tab} tabIndex={0}>
       <div className="wr-content">
-        {tab === 'artifacts' ? (
+        {run.settings?.external && tab !== 'report' ? (
+          <div className="wr-empty">
+            <h2>{tr('tasks.externalWork')}</h2>
+            <p>{tr('tasks.externalNotRun')}</p>
+            {run.settings.externalReport && (
+              <ExternalEvidence details={run.settings.externalReport} />
+            )}
+            <button type="button" className="link" onClick={() => navigate('report')}>
+              {tr('chat.finalReport')}
+            </button>
+          </div>
+        ) : tab === 'artifacts' ? (
           <Results {...context} />
         ) : tab === 'report' ? (
           <FinalReport {...context} github={github} />

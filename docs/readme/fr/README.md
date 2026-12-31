@@ -6,9 +6,9 @@ Oh My Dev Company (OMDC) est une application pour Windows x64 qui permet de pilo
 
 **L’interface est disponible uniquement en anglais et en coréen.** Ce guide reprend les libellés de l’interface anglaise.
 
-[![Liste des tâches et conversation du projet de démonstration de gestion des commandes, en anglais](../../images/office-en-110.jpg)](../../tour-en.md#workspace)
+[![Liste des tâches et conversation du projet de démonstration de gestion des commandes, en anglais](../../images/office-en-130.jpg)](../../tour-en.md#workspace)
 
-[Voir d’autres captures de l’interface en anglais](../../tour-en.md)
+[Voir d’autres captures de l’interface en anglais (v1.3.0)](../../tour-en.md)
 
 ## Installation et mise à jour sous Windows
 
@@ -23,7 +23,7 @@ Oh My Dev Company (OMDC) est une application pour Windows x64 qui permet de pilo
 Choisissez **Open sample project** pour explorer une tâche simulée dans une autre fenêtre, sans vous connecter. Si vous avez déjà des projets, lancez `.\omdc.exe --demo` depuis le dossier où vous avez extrait l’archive.
 
 - Ouvrez une tâche et sélectionnez **Workflow** pour suivre le passage d’un agent à l’autre et voir les corrections demandées lors de la revue.
-- Consultez le résultat dans **Final report**. La tâche reste en attente de validation. Lorsque le résultat vous convient, sélectionnez **Mark complete** pour la clôturer.
+- Dans **Final report**, vous verrez d’abord les modifications, les résultats des vérifications et les risques qui subsistent. Après examen, sélectionnez **Mark complete** pour clôturer la tâche.
 
 Les noms de l’organigramme sont des pseudonymes attribués aux agents IA. Vous pouvez modifier les noms et les rôles dans **Team & roles**. L’emploi de ces noms n’implique aucune participation ni approbation des personnes citées.
 
@@ -34,3 +34,5 @@ Les noms de l’organigramme sont des pseudonymes attribués aux agents IA. Vous
 3. Décrivez votre objectif dans **New task → Discuss**. Vérifiez le plan et les documents à partager avant de cliquer sur **Start task**.
 
 Vos instructions et les éléments dont vous autorisez le partage sont envoyés à OpenAI. Leur traitement peut être décompté du quota de votre compte. Retirez les données sensibles avant l’envoi. Les agents travaillent dans une copie Git isolée. L’application des modifications au dépôt d’origine et leur envoi vers GitHub nécessitent votre accord.
+
+Avec [**New task → Record external work**](../../tour-en.md#external), vous pouvez ajouter un travail réalisé dans un autre outil à la liste des tâches à examiner. OMDC distingue les résultats fournis de ses propres vérifications et enregistre le rapport sans solliciter l’IA ni modifier le code d’origine.

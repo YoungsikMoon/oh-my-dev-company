@@ -64,7 +64,7 @@ pub(super) fn brief(db: &Connection, project: &str, id: &str, round: Option<i64>
           (SELECT count(DISTINCT json_extract(n.value,'$.role')) FROM events e,json_each(e.payload,'$.add') n
               WHERE e.runId=r.id AND e.kind='task.assigned' AND json_extract(n.value,'$.role') NOT IN ('lead','qa')),
           g.revision, (SELECT id FROM comments q WHERE q.postId=s.id ORDER BY rowid DESC LIMIT 1),
-          {REVISION}
+          {REVISION},json_extract(r.settings,'$.external')
         FROM summary s JOIN runs r ON r.postId=s.id AND r.round=coalesce(?3,s.round)
         LEFT JOIN github_runs g ON g.runId=r.id AND g.projectId=s.projectId
         LEFT JOIN comments c ON c.runId=r.id AND c.postId=s.id AND c.kind='report'
@@ -116,6 +116,7 @@ pub(super) fn brief(db: &Connection, project: &str, id: &str, round: Option<i64>
             "githubState":github,"changedFiles":r.get::<_,Option<i64>>(20)?,
             "originalModified":if applied.is_some(){Some(true)}else if actual && mode=="development"{None}else{Some(false)}
         });
+        if r.get::<_,Option<bool>>(26)?.unwrap_or(false){summary["external"]=true.into();}
         if selected!=latest{summary["latestRound"]=latest.into();}
         if let Some(rev)=r.get::<_,Option<i64>>(23)?{summary["githubRevision"]=rev.into();}
         if let Some(last)=r.get::<_,Option<String>>(24)?{summary["lastCommentId"]=last.into();}
@@ -175,7 +176,8 @@ fn comments(db: &Connection, id: &str, round: Option<i64>, page: &Page) -> Resul
     let mut stmt=db.prepare("SELECT c.id,c.runId,r.round,c.kind,c.parentId,c.createdAt,c.body,
         (c.kind IN ('note','reply') AND (EXISTS(SELECT 1 FROM commands k WHERE k.postId=c.postId AND k.commentId=c.id)
         OR EXISTS(SELECT 1 FROM director_messages d WHERE d.postId=c.postId AND d.commentId=c.id AND d.state<>'completed'))) private,
-        (SELECT state FROM director_messages d WHERE d.postId=c.postId AND d.commentId=c.id),count(*) OVER()
+        (SELECT state FROM director_messages d WHERE d.postId=c.postId AND d.commentId=c.id),count(*) OVER(),
+        c.kind='report' AND json_extract(r.settings,'$.external')
         FROM comments c JOIN runs r ON r.id=c.runId AND r.postId=c.postId
         WHERE c.postId=?1 AND (?2 IS NULL OR r.round=?2) ORDER BY c.rowid DESC LIMIT ?3 OFFSET ?4")?;
     let mut rows = stmt.query(params![id, round, page.limit, page.offset])?;
@@ -197,6 +199,9 @@ fn comments(db: &Connection, id: &str, round: Option<i64>, page: &Page) -> Resul
         if let Some(state) = r.get::<_, Option<String>>(8)? {
             entry["directorState"] = state.into();
         }
+        if r.get::<_, Option<bool>>(10)?.unwrap_or(false) {
+            entry["external"] = true.into();
+        }
         items.push(entry);
         total = r.get(9)?;
     }
@@ -217,7 +222,8 @@ fn reports(
     let query="WITH versions AS (
         SELECT c.runId,c.id reportId,c.id,1 version,c.createdAt,c.body FROM comments c WHERE c.postId=?1 AND c.kind='report'
         UNION ALL SELECT a.runId,a.reportId,a.id,a.version,a.createdAt,a.body FROM report_addenda a WHERE a.postId=?1)
-        SELECT v.runId,r.round,v.reportId,v.id,v.version,v.createdAt,v.body,count(*) OVER()
+        SELECT v.runId,r.round,v.reportId,v.id,v.version,v.createdAt,v.body,count(*) OVER(),
+        v.version=1 AND json_extract(r.settings,'$.external')
         FROM versions v JOIN runs r ON r.id=v.runId AND r.postId=?1
         WHERE (?2 IS NULL OR r.round=?2) ORDER BY r.round DESC,v.version DESC LIMIT ?3 OFFSET ?4";
     let mut stmt = db.prepare(query)?;
@@ -245,9 +251,13 @@ fn reports(
                 2500
             },
         );
-        items.push(json!({"runId":r.get::<_,String>(0)?,"round":r.get::<_,i64>(1)?,
+        let mut item = json!({"runId":r.get::<_,String>(0)?,"round":r.get::<_,i64>(1)?,
             "reportId":r.get::<_,String>(2)?,"id":r.get::<_,String>(3)?,"version":r.get::<_,i64>(4)?,
-            "at":r.get::<_,String>(5)?,"body":body,"redactedOrShortened":body!=raw}));
+            "at":r.get::<_,String>(5)?,"body":body,"redactedOrShortened":body!=raw});
+        if r.get::<_, Option<bool>>(8)?.unwrap_or(false) {
+            item["external"] = true.into();
+        }
+        items.push(item);
         total = r.get(7)?;
     }
     if items.is_empty() && page.offset > 0 {
@@ -264,6 +274,80 @@ fn reports(
     }
     result["order"] = "newest_first".into();
     Ok(result)
+}
+
+// The author may have submitted the report directly in the desktop app.
+// Apply the same grant-safe text and file filters as for other report reads.
+fn external_details(db: &Connection, base: &Value, args: &Value) -> Result<Value> {
+    if base["external"] != true {
+        return Err(missing());
+    }
+    let raw: Option<String> = db.query_row(
+        "SELECT json_extract(settings,'$.externalReport') FROM runs WHERE id=?",
+        [base["runId"].as_str().ok_or_else(Error::internal)?],
+        |r| r.get(0),
+    )?;
+    let mut out = json!({"round":base["round"], "available":raw.is_some()});
+    let Some(raw) = raw else {
+        return Ok(out);
+    };
+    let mut details: Value = serde_json::from_str(&raw)?;
+    if !crate::external_report::valid(&details) {
+        return Err(invalid());
+    }
+    let explicit = args["full"] == true || args.get("fields").is_some();
+    for (key, value) in details.as_object_mut().unwrap() {
+        if let Some(items) = value.as_array_mut() {
+            out["counts"][key] = items.len().into();
+            if key == "checks" {
+                out["counts"]["failed"] = items
+                    .iter()
+                    .filter(|item| item["status"] == "failed")
+                    .count()
+                    .into();
+            }
+            if !explicit && key != "risks" {
+                continue;
+            }
+            if key == "files" {
+                let before = items.len();
+                items.retain(|item| item["path"].as_str().is_some_and(safe::file));
+                if before > items.len() {
+                    out["omittedFiles"] = (before - items.len()).into();
+                }
+            }
+        }
+        if clean_external(value) {
+            out["redactedOrShortened"] = true.into();
+        }
+        out[key] = value.take();
+    }
+    Ok(out)
+}
+
+fn clean_external(value: &mut Value) -> bool {
+    let mut changed = false;
+    match value {
+        Value::String(s) => {
+            let visible = text(s, 1024);
+            changed = *s != visible;
+            *s = visible;
+        }
+        Value::Object(obj) => {
+            for (key, item) in obj {
+                if key != "id" {
+                    changed |= clean_external(item);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                changed |= clean_external(item);
+            }
+        }
+        _ => {}
+    }
+    changed
 }
 
 pub(super) fn get(
@@ -291,7 +375,8 @@ pub(super) fn get(
     {
         base["goal"] = goal;
     }
-    match op {
+    let external = base["external"] == true;
+    let mut data = match op {
         "task.brief" => Ok(base),
         "task.show" => {
             let details=db.query_row("SELECT instruction,createdAt,closedAt,json_extract(settings,'$.workflow'),
@@ -304,6 +389,7 @@ pub(super) fn get(
             Ok(base)
         }
         "task.comments" => comments(db, id, round, page),
+        "task.external" => external_details(db, &base, args),
         "task.report" | "task.report-history" => {
             reports(db, id, round, &base, page, op == "task.report-history")
         }
@@ -336,5 +422,9 @@ pub(super) fn get(
             flow::delivery(db, &base, &run, op, page)
         }
         _ => flow::snapshot(db, &base, &run, op, args, page),
+    }?;
+    if external && !matches!(op, "task.comments" | "task.report-history") {
+        data["external"] = true.into();
     }
+    Ok(data)
 }

@@ -1,4 +1,4 @@
-import { counter, t as tr, locale } from './i18n.ts';
+import { t as tr, locale } from './i18n.ts';
 import { useId, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
@@ -14,6 +14,11 @@ import {
 } from 'lucide-react';
 import type { Delivery, Project } from '../../../packages/contracts/index.ts';
 import { api, explain } from './api';
+import { CommitId } from './CommitId';
+import { useSources } from './ChatFiles';
+import { fileParts } from './chatFileLinks';
+import { GitHubLink, type GitHubRun } from './GitHubRun';
+import { recordedCommitUrl } from './githubStatus';
 import {
   canApprove,
   deliveryReason,
@@ -21,7 +26,14 @@ import {
   matchesDelivery,
   type WorkScope,
 } from './resultData';
-import { checkTone, parseReviewDiff, splitHunk, type ReviewFile } from './reviewDiff';
+import {
+  checkTone,
+  checkTotals,
+  fileLabel,
+  parseReviewDiff,
+  splitHunk,
+  type ReviewFile,
+} from './reviewDiff';
 import './reviewDiff.css';
 
 type DeliveryProps = WorkScope & {
@@ -51,7 +63,10 @@ export function useDelivery(props: DeliveryProps) {
     !reason && visible && query.isSuccess && !query.isFetching && matchesDelivery(props, query.data)
       ? query.data
       : undefined;
-  const parsed = useMemo(() => review && parseReviewDiff(review.diff), [review]);
+  const parsed = useMemo(
+    () => review && parseReviewDiff(review.diff, review.moved),
+    [review, locale()],
+  );
   const eligible = canApprove(props, review);
   const approvalButton = (close?: () => void) =>
     eligible && project && review ? (
@@ -112,6 +127,44 @@ export function useDelivery(props: DeliveryProps) {
 
 export type DeliveryState = ReturnType<typeof useDelivery>;
 
+export function CommitHistory({
+  delivery,
+  github,
+}: {
+  delivery: DeliveryState;
+  github?: GitHubRun;
+}) {
+  const { review } = delivery;
+  const view = useDiffView();
+  const [opened, setOpened] = useState(false);
+  if (!review) return null;
+  const title = review.commitMessage?.trim().split(/\r?\n/, 1)[0];
+  return (
+    <details className="rd-history" onToggle={(event) => setOpened(event.currentTarget.open)}>
+      <summary>
+        {tr('delivery.reviewedChange')} · {title || tr('tasks.noTitle')}
+      </summary>
+      {opened && (
+        <>
+          {review.commitMessage && <div className="rd-message">{review.commitMessage}</div>}
+          <CommitId id={review.commit} />
+          {github?.commit === review.commit &&
+            github.results.map((result) => {
+              const { target } = result;
+              const commitUrl = recordedCommitUrl(result, review.commit);
+              return commitUrl ? (
+                <GitHubLink key={target.repo + target.branch} runId={review.runId} url={commitUrl}>
+                  {target.repo} · {tr('delivery.viewCommit')}
+                </GitHubLink>
+              ) : null;
+            })}
+          <ReviewDiff review={review} view={view} />
+        </>
+      )}
+    </details>
+  );
+}
+
 function Target({ review, project }: { review: Delivery; project: Project }) {
   return (
     <dl className="rd-target">
@@ -125,11 +178,12 @@ function Target({ review, project }: { review: Delivery; project: Project }) {
       </dd>
       <dt>{tr('delivery.baseCommit')}</dt>
       <dd>
-        <code>{review.base}</code>
+        <CommitId id={review.base} />
       </dd>
       <dt>{tr('delivery.reviewedCommit')}</dt>
       <dd>
-        <code>{review.commit}</code>
+        {review.commitMessage && <div className="rd-message">{review.commitMessage}</div>}
+        <CommitId id={review.commit} />
       </dd>
     </dl>
   );
@@ -174,11 +228,11 @@ function Approval({
       >
         <DialogTitle id={label}>{tr('delivery.confirmLocalChanges')}</DialogTitle>
         <DialogContent className="rd-dialog">
+          <p>{tr('delivery.approvalUpdatesYourLocalBranchAndFilesNothing')}</p>
           <Target review={review} project={project} />
           <RemovedFiles review={review} />
           <ReviewChecks checks={review.checks} statuses={review.checkStatuses} />
-          <ReviewDiff diff={review.diff} view={view} />
-          <p>{tr('delivery.approvalUpdatesYourLocalBranchAndFilesNothing')}</p>
+          <ReviewDiff review={review} view={view} />
           <label className="rd-confirm">
             <input
               type="checkbox"
@@ -230,20 +284,17 @@ export function DeliveryReview({
   if (!review) return null;
   const content = (
     <>
+      {notice}
       <details className="rd-branch">
         <summary>
           <ChevronRight size={16} />
-          <bdi>{review.branch}</bdi>
-          <code>
-            {review.base.slice(0, 8)} → {review.commit.slice(0, 8)}
-          </code>
+          {tr('delivery.sourceBranch')} <bdi>{review.branch}</bdi> · {tr('delivery.commitDetails')}
         </summary>
         <Target review={review} project={project} />
       </details>
       <RemovedFiles review={review} />
-      <ReviewDiff diff={review.diff} view={view} />
       <ReviewChecks checks={review.checks} statuses={review.checkStatuses} />
-      {notice}
+      <ReviewDiff review={review} view={view} />
     </>
   );
   return (
@@ -278,7 +329,7 @@ export function DeliveryReview({
   );
 }
 
-function RemovedFiles({ review }: { review: Delivery }) {
+export function RemovedFiles({ review }: { review: Delivery }) {
   if (!review.removed?.length) return null;
   return (
     <section className="rd-checks" aria-label={tr('delivery.reviewMovedAndDeletedFiles')}>
@@ -314,30 +365,58 @@ export function ReviewChecks({
   checks: string[];
   statuses?: import('../../../packages/contracts/index.ts').CheckStatus[];
 }) {
+  const { passed, failed, partial } = checkTotals(checks, statuses);
   const realTests = checks.some(
     (check) =>
-      /^통과 · 실제 (?:Vitest|pytest|Cargo test) ·/.test(check) && !check.includes(' (변경 전'),
+      /^(?:통과 · 실제|Passed ·) (?:Vitest|pytest|Cargo test) ·/.test(check) &&
+      !/ \((?:변경 전|failed before the change)/.test(check),
   );
   const hasProjectTests =
     realTests ||
     checks.some(
       (check) =>
-        !check.includes(' (변경 전') &&
-        /^(?:통과|일부 미검증|미검증|실패) · 격리 테스트 .+ · 통과 \d+건 · 실패 \d+건/.test(check),
+        !/ \((?:변경 전|failed before the change)/.test(check) &&
+        (/^(?:통과|일부 미검증|미검증|실패) · 격리 테스트 .+ · 통과 \d+건 · 실패 \d+건/.test(
+          check,
+        ) ||
+          /^(?:Passed|Partially verified|Unverified|Failed) · Isolated test .+ · Passed \d+ · Failed \d+/.test(
+            check,
+          )),
     );
   return (
     <section className="rd-checks" aria-label={tr('delivery.automatedCheckResults')}>
       <h3>{tr('delivery.automatedChecks')}</h3>
-      {checks.map((check, i) => {
-        const tone = checkTone(check, statuses?.[i]);
-        const Icon = tone === 'failed' ? CircleX : tone === 'partial' ? TriangleAlert : CircleCheck;
-        return (
-          <div className={'rd-' + tone} key={i}>
-            <Icon size={15} aria-hidden="true" />
-            <span>{check}</span>
+      {checks.length > 0 && (
+        <>
+          <div className="rd-check-summary">
+            {failed > 0 && (
+              <b className="rd-failed">{tr('delivery.checksFailed', { count: failed })}</b>
+            )}
+            {partial > 0 && (
+              <b className="rd-partial">{tr('delivery.checksUnknown', { count: partial })}</b>
+            )}
+            {passed > 0 && (
+              <b className="rd-passed">{tr('delivery.checksPassed', { count: passed })}</b>
+            )}
           </div>
-        );
-      })}
+          {failed > 0 && <p className="rd-failed">{tr('tasks.failedChecks')}</p>}
+          {!failed && partial > 0 && <p className="rd-partial">{tr('tasks.partialChecks')}</p>}
+          <details className="rd-records">
+            <summary>{tr('delivery.checkRecords')}</summary>
+            {checks.map((check, i) => {
+              const tone = checkTone(check, statuses?.[i]);
+              const Icon =
+                tone === 'failed' ? CircleX : tone === 'partial' ? TriangleAlert : CircleCheck;
+              return (
+                <div className={'rd-' + tone} key={i}>
+                  <Icon size={15} aria-hidden="true" />
+                  <span>{check}</span>
+                </div>
+              );
+            })}
+          </details>
+        </>
+      )}
       {!hasProjectTests && (
         <div className="rd-partial">
           <TriangleAlert size={15} aria-hidden="true" />
@@ -360,16 +439,30 @@ export function ReviewChecks({
 }
 
 export function LineStats({ counts }: { counts: { added: number; removed: number } }) {
+  const summary = [
+    tr('chat.additions', { count: counts.added }),
+    tr('chat.deletions', { count: counts.removed }),
+  ].join(', ');
   return (
-    <span className="rd-stats">
-      <span>
-        {tr('delivery.add')} {counts.added}
-        {tr('chat.lines')}
-      </span>
-      <span>
-        {tr('delivery.delete')} {counts.removed}
-        {tr('chat.lines')}
-      </span>
+    <span className="rd-stats" role="img" aria-label={summary} title={summary} dir="ltr">
+      <span>+{counts.added.toLocaleString(locale())}</span>
+      <span>−{counts.removed.toLocaleString(locale())}</span>
+    </span>
+  );
+}
+
+export function FileName({ file }: { file: ReviewFile }) {
+  const { name, role } = fileLabel(file.path);
+  const previous = file.movedFrom && fileLabel(file.movedFrom).name;
+  return (
+    <span className="rd-name">
+      {previous && previous !== name && (
+        <>
+          <bdi>{previous}</bdi> →{' '}
+        </>
+      )}
+      <bdi>{name}</bdi>
+      {role && <small>{role}</small>}
     </span>
   );
 }
@@ -377,11 +470,13 @@ export function LineStats({ counts }: { counts: { added: number; removed: number
 export function FileKind({ file }: { file: ReviewFile }) {
   return (
     <span className={'rd-kind ' + (file.created ? 'rd-new' : file.deleted ? 'rd-old' : '')}>
-      {file.created
-        ? tr('delivery.add')
-        : file.deleted
-          ? tr('delivery.delete')
-          : tr('delivery.edit')}
+      {file.movedFrom
+        ? tr('delivery.move')
+        : file.created
+          ? tr('delivery.add')
+          : file.deleted
+            ? tr('delivery.delete')
+            : tr('delivery.edit')}
     </span>
   );
 }
@@ -416,30 +511,55 @@ function UnifiedRows({ hunk }: { hunk: Hunk }) {
 
 export function FileReview({
   file,
+  runId,
+  applied,
   split,
   expanded,
   toggle,
 }: {
   file: ReviewFile;
+  runId: string;
+  applied?: boolean;
   split: boolean;
   expanded: boolean;
   toggle: () => void;
 }) {
   const id = useId();
+  const sources = useSources();
+  // The preview endpoint reads the current source, never the proposed workspace.
+  const currentPath = applied
+    ? !file.deleted && file.path
+    : !file.created && (file.movedFrom ?? file.path);
+  const part = currentPath && fileParts(currentPath, sources?.root, true)[0];
   return (
     <div className="rd-file">
       <button
         type="button"
         className="rd-file-title"
+        title={file.path}
         aria-controls={id}
         aria-expanded={expanded}
         onClick={toggle}
       >
         <ChevronRight size={15} aria-hidden="true" />
         <FileKind file={file} />
-        <bdi>{file.path}</bdi>
+        <FileName file={file} />
         <LineStats counts={file} />
       </button>
+      {expanded && (
+        <div className="rd-path">
+          <bdi>{file.movedFrom ? file.movedFrom + ' → ' + file.path : file.path}</bdi>
+          {sources && part && typeof part !== 'string' && part.path === currentPath && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => sources.open({ runId, path: part.path })}
+            >
+              {tr('delivery.currentSource')}
+            </button>
+          )}
+        </div>
+      )}
       <div
         hidden={!expanded}
         id={id}
@@ -484,18 +604,16 @@ function useDiffView() {
   return { mode, setMode, expanded, setExpanded };
 }
 
-function ReviewDiff({ diff, view }: { diff: string; view: ReturnType<typeof useDiffView> }) {
-  const parsed = useMemo(() => parseReviewDiff(diff), [diff]);
+function ReviewDiff({ review, view }: { review: Delivery; view: ReturnType<typeof useDiffView> }) {
+  const { diff, moved } = review;
+  const parsed = useMemo(() => parseReviewDiff(diff, moved), [diff, moved, locale()]);
   const { mode, setMode, expanded, setExpanded } = view;
   const all = parsed && expanded.size === parsed.files.length;
   return (
     <section className="rd-diff" aria-label={tr('delivery.changes2')}>
       {parsed ? (
         <div className="rd-toolbar">
-          <h3>
-            {tr('delivery.modified')} {parsed.files.length}
-            {counter('items')}
-          </h3>
+          <h3>{tr('chat.filesChanged', { count: parsed.files.length })}</h3>
           <LineStats counts={parsed} />
           {mode !== 'raw' && parsed.files.length > 1 && (
             <button
@@ -531,6 +649,8 @@ function ReviewDiff({ diff, view }: { diff: string; view: ReturnType<typeof useD
           <FileReview
             key={file.path}
             file={file}
+            runId={review.runId}
+            applied={review.applied}
             split={mode === 'split'}
             expanded={expanded.has(i)}
             toggle={() => {

@@ -3,6 +3,7 @@ use super::{
     API, Command, Error, Result, VERSION,
     language::{description, text},
 };
+use oh_my_dev_company::external_report;
 use serde_json::{Value, json};
 use std::{io::Read, time::Duration};
 
@@ -37,6 +38,7 @@ const READ: &[&str] = &[
     "changes",
     "comments",
     "report",
+    "external",
     "report-history",
     "goal",
     "goal-history",
@@ -60,6 +62,7 @@ const WRITE: &[&str] = &[
     "draft",
     "discuss",
     "submit",
+    "record",
     "comment",
     "chat",
     "reply",
@@ -71,6 +74,8 @@ const COMMON: &str = "project fields limit cursor maxBytes full timeout";
 const WAIT_ARGS: &str = "project task round after until timeout fields maxBytes";
 const READ_ARGS: &str = "task round node after sinceRevision file";
 const WRITE_ARGS: &str = "project task domain channel title text message revision requestId dryRun confirm draft mode turns timeout";
+const RECORD_ARGS: &str =
+    "project domain channel title text report details requestId dryRun confirm timeout";
 const MAX_TEXT: usize = 64 * 1024;
 
 fn operations() -> Vec<String> {
@@ -100,6 +105,7 @@ fn keys(op: &str) -> String {
         "project.knowledge" | "project.sources" => format!("{COMMON} query"),
         "task.usage" | "task.impact" => format!("{COMMON} task round"),
         "task.goal" => "project task round fields maxBytes timeout".into(),
+        "task.external" => "project task round fields full maxBytes timeout".into(),
         "task.goal-history" => format!("{COMMON} task round"),
         "task.goal-draft" => "project task text budget fields maxBytes timeout".into(),
         "employee.show" => format!("{COMMON} employee"),
@@ -107,6 +113,7 @@ fn keys(op: &str) -> String {
         "task.wait" => format!("{WAIT_ARGS} sinceRevision"),
         "ci.wait" => WAIT_ARGS.into(),
         "task.watch" => "project task after round timeout limit maxBytes".into(),
+        "task.record" => RECORD_ARGS.into(),
         _ if writes(op) => WRITE_ARGS.into(),
         _ if SYSTEM.contains(&op) || WORKSPACE.contains(&op) => COMMON.into(),
         _ => format!("{COMMON} {READ_ARGS}"),
@@ -130,6 +137,20 @@ fn schema(key: &str) -> Value {
             json!({"type":"array","items":{"type":"string","minLength":1},"minItems":1,"maxItems":48})
         }
         "requestId" => json!({"type":"string","pattern":"^[a-zA-Z0-9._:-]{8,120}$"}),
+        "report" => {
+            json!({"type":"string","minLength":1,"maxLength":12000,"description":description(
+            "record 전용. 외부에서 끝낸 작업의 결과와 검증 내역",
+            "For record only. Results and checks from work completed elsewhere.")})
+        }
+        "details" => {
+            let mut details = external_report::SCHEMA.clone();
+            details["description"] = description(
+                "record 전용 외부 제출 자료입니다. 경로는 상대 경로로 쓰세요. 최대 32 KiB입니다.",
+                "External claims for record only. Use relative paths. Up to 32 KiB.",
+            )
+            .into();
+            details
+        }
         "draft" => {
             json!({"type":"string","description":description("이전 초안의 requestId","requestId of a previous draft")})
         }
@@ -154,6 +175,8 @@ fn cli_key(k: &str) -> &str {
         "since-revision" => "sinceRevision",
         "max-bytes" => "maxBytes",
         "stdin" => "text",
+        "report-stdin" => "report",
+        "details-stdin" => "details",
         _ => k,
     }
 }
@@ -162,6 +185,9 @@ fn field_list(value: &str) -> Value {
     Value::Array(value.split(',').map(|s| json!(s.trim())).collect())
 }
 fn parse_value(key: &str, s: &str) -> Result<Value> {
+    if key == "details" {
+        return serde_json::from_str(s).map_err(|_| Error::usage());
+    }
     if key == "fields" {
         return Ok(field_list(s));
     }
@@ -184,6 +210,7 @@ fn valid(k: &str, v: &Value) -> bool {
         |v: &Value, min: u64, max: u64| v.as_u64().is_some_and(|n| (min..=max).contains(&n));
     let max = 9_007_199_254_740_991;
     match k {
+        "details" => external_report::valid(v),
         "task" => text(v) || integer(v, 1, max),
         "timeout" => integer(v, 1, 86400),
         "limit" => integer(v, 1, 100),
@@ -220,10 +247,33 @@ fn validate(op: String, mut args: Value) -> Result<Command> {
         }
     }
     let has = |k| map.contains_key(k);
+    if op == "task.record" {
+        for (key, limit) in [
+            ("project", 120),
+            ("domain", 120),
+            ("channel", 120),
+            ("title", 120),
+            ("text", 3000),
+            ("report", 12000),
+        ] {
+            if !map
+                .get(key)
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.encode_utf16().count() <= limit)
+            {
+                return Err(Error::usage());
+            }
+        }
+    }
     if (op.starts_with("task.")
         && !matches!(
             op.as_str(),
-            "task.list" | "task.preview" | "task.draft" | "task.discuss" | "task.submit"
+            "task.list"
+                | "task.preview"
+                | "task.draft"
+                | "task.discuss"
+                | "task.submit"
+                | "task.record"
         )
         || op.starts_with("ci.")
         || op == "github.preview")
@@ -341,6 +391,24 @@ fn help(path: &[String]) -> Result<Value> {
         } else {
             "read"
         });
+        if prefix == "task.record" {
+            data["example"] = json!(
+                "omdc-cli task record --project Demo --domain Product --channel Review --title Summary --text Request --report Results --dry-run --json"
+            );
+            data["options"] = json!(text(
+                "AI 실행 없이 대표 검토를 요청합니다. --report에 외부 결과를 쓰고 --details로 선택 자료를 JSON으로 추가하세요. UTF-8 표준 입력은 --report-stdin 또는 --details-stdin 중 하나에 쓸 수 있습니다.",
+                "Record external work for owner review without AI. Supply --report and optional --details JSON. Use UTF-8 stdin for either --report-stdin or --details-stdin."
+            ));
+        }
+        if prefix == "task.external" {
+            data["example"] = json!(
+                "omdc-cli task external 1 --project Demo --fields summary,risks,checks --json"
+            );
+            data["options"] = json!(text(
+                "제출자가 작성한 요약과 위험을 확인합니다. --fields로 changes, commits, files, checks, metrics, original, next, counts 등을 선택하세요. OMDC의 검증 결과는 task tests에서 확인하세요.",
+                "Read the author's summary and risks. Select changes, commits, files, checks, metrics, original, next or counts with --fields. See task tests for OMDC checks."
+            ));
+        }
     }
     Ok(data)
 }
@@ -353,7 +421,9 @@ fn position(op: &str, i: usize) -> Result<&'static str> {
             0,
         ) => Ok("project"),
         ("employee.show", 0) => Ok("employee"),
-        ("task.preview" | "task.discuss" | "task.draft" | "task.submit", 0) => Ok("text"),
+        ("task.preview" | "task.discuss" | "task.draft" | "task.submit" | "task.record", 0) => {
+            Ok("text")
+        }
         ("task.node", 1) => Ok("node"),
         ("task.chat" | "task.reply" | "task.comment" | "task.followup" | "task.goal-draft", 1) => {
             Ok("text")
@@ -374,7 +444,7 @@ pub(super) fn parse(
     let mut words = Vec::new();
     let mut request_help = false;
     let mut it = tokens.into_iter().peekable();
-    let mut use_stdin = false;
+    let mut stdin_key = None;
     while let Some(token) = it.next() {
         match token.as_str() {
             "--help" | "-h" | "--schema" => {
@@ -399,14 +469,20 @@ pub(super) fn parse(
         if args.get(key).is_some() {
             return Err(Error::usage());
         }
-        let bool_flag = matches!(name, "full" | "dry-run" | "confirm" | "stdin")
-            || name == "draft" && inline.is_none() && it.peek().is_none_or(|v| v.starts_with("--"));
+        let bool_flag = matches!(
+            name,
+            "full" | "dry-run" | "confirm" | "stdin" | "report-stdin" | "details-stdin"
+        ) || name == "draft"
+            && inline.is_none()
+            && it.peek().is_none_or(|v| v.starts_with("--"));
         if bool_flag {
             if inline.is_some() {
                 return Err(Error::usage());
             }
-            if name == "stdin" {
-                use_stdin = true;
+            if matches!(name, "stdin" | "report-stdin" | "details-stdin")
+                && stdin_key.replace(key.to_owned()).is_some()
+            {
+                return Err(Error::usage());
             }
             args[key] = json!(true);
         } else {
@@ -467,7 +543,10 @@ pub(super) fn parse(
     if matches!(op.as_str(), "version" | "app.start") && args == json!({}) {
         return Ok(Command { op, args, timeout });
     }
-    if use_stdin {
+    if let Some(stdin_key) = stdin_key {
+        if stdin_key != "text" && op != "task.record" {
+            return Err(Error::usage());
+        }
         if interactive || (!writes(&op) && op != "task.goal-draft") {
             return Err(Error::new(
                 "invalid_arguments",
@@ -485,10 +564,11 @@ pub(super) fn parse(
         if text.len() > MAX_TEXT {
             return Err(Error::usage());
         }
-        args["text"] = json!(
+        args[&stdin_key] = parse_value(
+            &stdin_key,
             text.trim_start_matches('\u{feff}')
-                .trim_end_matches(['\r', '\n'])
-        );
+                .trim_end_matches(['\r', '\n']),
+        )?;
     }
     validate(op, args)
 }
@@ -540,8 +620,8 @@ fn catalog() -> [Tool; 6] {
         Tool {
             name: "omdc_task_read",
             description: description(
-                "brief로 시작하세요. usage는 호출 수, impact는 파일 목록입니다. goal-draft는 목표와 기준 1~6줄을 저장 없이 검토합니다.",
-                "Brief first. usage counts calls, impact lists files. goal-draft checks goal + 1–6 lines without saving.",
+                "brief로 시작하세요. external은 제출자의 자료입니다. fields로 checks, risks 등을 선택하세요. usage는 호출 수, impact는 파일 목록입니다. goal-draft는 목표와 기준 1~6줄을 저장 없이 검토합니다.",
+                "Brief first. external reads author claims by fields such as checks or risks. usage counts calls, impact lists files. goal-draft checks goal + 1–6 lines without saving.",
             ),
             actions: READ,
             keys: format!("{COMMON} {READ_ARGS} text budget"),
@@ -562,11 +642,11 @@ fn catalog() -> [Tool; 6] {
         Tool {
             name: "omdc_task_write",
             description: description(
-                "AI 사용료가 발생할 수 있습니다. preview 또는 dryRun 후 동의, confirm, 동일 requestId와 기존 업무 revision이 필요합니다. Git 승인은 불가합니다.",
-                "AI may cost. Preview or dryRun first. Require consent, confirm, stable requestId and existing task revision. No git approvals.",
+                "외부 완료 건은 record에 domain, channel, title, text, report를 넣어 AI 실행 없이 등록하세요. 그 외에는 AI 사용료가 발생할 수 있습니다. preview 또는 dryRun 후 동의, confirm, 동일 requestId와 기존 업무 revision이 필요합니다. Git 승인은 불가합니다.",
+                "Use record with domain, channel, title, text and report for completed external work without AI. Other actions may cost. Preview or dryRun first. Require consent, confirm, stable requestId and existing task revision. No git approvals.",
             ),
             actions: WRITE,
-            keys: WRITE_ARGS.into(),
+            keys: format!("{WRITE_ARGS} report details"),
             required: &["action", "project"],
             read_only: false,
         },

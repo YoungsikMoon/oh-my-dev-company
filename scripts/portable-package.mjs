@@ -87,6 +87,7 @@ for (const file of [
   'CHANGELOG.md',
   'SECURITY.md',
   'examples/order-flow.json',
+  'packages/contracts/external-report.schema.json',
   'apps/web/src/thirdParty.json',
   'scripts/notices/webview2.txt',
   'scripts/icon.mjs',

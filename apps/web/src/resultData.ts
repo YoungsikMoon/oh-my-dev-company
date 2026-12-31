@@ -37,6 +37,7 @@ export function matchesRound({ run, post, project, report }: WorkScope) {
 export function deliveryReason(scope: WorkScope) {
   const { run, report, execution, project } = scope;
   if (!matchesRound(scope)) return tr('delivery.selectedTaskAndRunDontMatch');
+  if (report?.external || run.settings?.external) return tr('tasks.externalNotRun');
   if (!(report?.actual ?? run.settings?.live))
     return tr('delivery.simulationsNeverChangeFilesOrApplyChanges');
   if ((run.mode ?? report?.mode) !== 'development')

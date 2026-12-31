@@ -123,12 +123,17 @@ export function taskLabel(task: TaskView, state = task.state) {
     if (state === 'queued') return tr('workflow.queued');
     if (state === 'waiting') return tr('workflow.awaitingReply');
   }
-  return states[state]?.[0] ?? state;
+  return Object.hasOwn(states, state) ? states[state][0] : tr('workflow.unknown');
 }
 export function Status({ state, task }: { state: string; task?: TaskView }) {
-  const [label, Icon] = states[state] ?? [state, CircleDashed];
+  const [label, Icon] = Object.hasOwn(states, state)
+    ? states[state]
+    : [tr('workflow.unknown'), CircleDashed];
   return (
-    <span className={'flow-status flow-' + state}>
+    <span
+      className={'flow-status flow-' + state}
+      title={Object.hasOwn(states, state) ? undefined : state}
+    >
       <Icon size={14} />
       {task ? taskLabel(task, state) : label}
     </span>

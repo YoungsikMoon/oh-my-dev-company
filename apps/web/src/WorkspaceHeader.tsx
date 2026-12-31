@@ -128,7 +128,7 @@ export function WorkspaceHeader({ workspace, commands, conn, dark, toggleTheme, 
             tr('desk.task2') +
             pending.body.confirmNumber +
             tr('desk.deletionUnconfirmedCheckWithTheSameRequest')
-          ) : pending.path === '/posts' ? (
+          ) : pending.path === '/posts' || pending.path === '/external-posts' ? (
             <span className="pending-task">
               {tr('desk.taskCreationUnconfirmed')}{' '}
               <bdi>{pendingTaskLabel(choices, pending.body)}</bdi>
@@ -143,7 +143,7 @@ export function WorkspaceHeader({ workspace, commands, conn, dark, toggleTheme, 
           >
             {pending.path.endsWith('/apply')
               ? tr('desk.resendIdenticalApproval')
-              : pending.path === '/posts'
+              : pending.path === '/posts' || pending.path === '/external-posts'
                 ? tr('desk.resendSameRequest')
                 : tr('desk.checkResult')}
           </button>

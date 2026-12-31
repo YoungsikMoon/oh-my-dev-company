@@ -12,6 +12,7 @@
   font-size: 14px;
 }
 .rd-checks > div,
+.rd-records > div,
 .rd-toolbar,
 .rd-branch summary,
 .rd-file-title,
@@ -100,10 +101,62 @@
   font-weight: 600;
   color: var(--ink);
 }
-.rd-checks > div {
+.rd-checks > div,
+.rd-records > div {
   align-items: start;
   margin-top: 5px;
   font-size: 13px;
+}
+.rd-check-summary,
+.rd-commit-id,
+.rd-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.rd-commit-id {
+  font-size: 12px;
+}
+.rd-commit-id code,
+.rd-target dd,
+.rd-records,
+.rd-history,
+.rd-name,
+.rd-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rd-message {
+  white-space: pre-wrap;
+  margin-block: 5px;
+}
+.rd-history,
+.rd-records {
+  margin-block: 10px;
+  font-size: 13px;
+}
+.rd-history > summary,
+.rd-records > summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.rd-name small {
+  color: var(--muted);
+  font-weight: 400;
+  margin-inline-start: 8px;
+  font-size: 12px;
+}
+.rd-path {
+  color: var(--muted);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.rd-path .link {
+  margin-inline-start: auto;
+}
+.rd-check-summary .rd-passed {
+  color: var(--success);
 }
 .rd-checks svg {
   margin-top: 3px;
@@ -184,6 +237,7 @@
   font-weight: 600;
   text-align: left;
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 .rd-file-title:hover {
   background: var(--hover);

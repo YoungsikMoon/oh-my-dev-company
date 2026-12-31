@@ -6,9 +6,9 @@ Mit Oh My Dev Company (OMDC) steuerst du unter Windows x64 ein Entwicklungsteam 
 
 **Die Benutzeroberfläche ist nur auf Englisch und Koreanisch verfügbar.** Diese Anleitung verwendet die englischen Schaltflächenbezeichnungen.
 
-[![Aufgabenliste und Unterhaltung im englischsprachigen Beispielprojekt zur Bestellverwaltung](../../images/office-en-110.jpg)](../../tour-en.md#workspace)
+[![Aufgabenliste und Unterhaltung im englischsprachigen Beispielprojekt zur Bestellverwaltung](../../images/office-en-130.jpg)](../../tour-en.md#workspace)
 
-[Weitere Screenshots der englischen Oberfläche](../../tour-en.md)
+[Weitere Screenshots der englischen Oberfläche (v1.3.0)](../../tour-en.md)
 
 ## Installation und Updates unter Windows
 
@@ -23,7 +23,7 @@ Mit Oh My Dev Company (OMDC) steuerst du unter Windows x64 ein Entwicklungsteam 
 Wähle **Open sample project**, um ohne Anmeldung eine simulierte Aufgabe in einem eigenen Fenster zu öffnen. Wenn du bereits Projekte hast, führe im entpackten Ordner `.\omdc.exe --demo` aus.
 
 - Öffne eine Aufgabe. Unter **Workflow** siehst du, wer die Arbeit übernimmt und welche Änderungen bei der Prüfung angefordert wurden.
-- Lies das Ergebnis unter **Final report**. Die Aufgabe wartet weiterhin auf deine Prüfung. Wenn alles passt, schließe sie mit **Mark complete** ab.
+- Unter **Final report** siehst du zuerst die Änderungen, die Prüfergebnisse und die offenen Risiken. Nach der Prüfung kannst du die Aufgabe mit **Mark complete** abschließen.
 
 Die Namen im Organigramm sind Pseudonyme der KI-Agenten. Unter **Team & roles** kannst du Namen und Aufgaben ändern. Die Namenswahl bedeutet weder, dass die genannten Personen am Projekt beteiligt sind, noch dass sie es empfehlen.
 
@@ -34,3 +34,5 @@ Die Namen im Organigramm sind Pseudonyme der KI-Agenten. Unter **Team & roles** 
 3. Beschreibe dein Ziel unter **New task → Discuss**. Prüfe den Plan und die freizugebenden Inhalte, bevor du auf **Start task** klickst.
 
 Anweisungen und freigegebene Inhalte werden an OpenAI gesendet. Dabei kann ein Teil deines Nutzungskontingents verbraucht werden. Entferne vor dem Senden vertrauliche Daten. Das Team entwickelt in einer isolierten Git-Arbeitskopie. Sowohl die Übernahme der Änderungen ins ursprüngliche Repository als auch der Push zu GitHub erfordern deine Zustimmung.
+
+Über [**New task → Record external work**](../../tour-en.md#external) kannst du Arbeiten aus anderen Tools zur Prüfung erfassen. OMDC zeigt die eingereichten Ergebnisse getrennt von den eigenen Prüfergebnissen an, ohne dabei die KI aufzurufen oder den ursprünglichen Code zu ändern.

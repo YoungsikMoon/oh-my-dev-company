@@ -6,13 +6,29 @@
 
 **Run an AI development team from a single conversation.** Give the AI director a goal, refine the plan together and follow the work from implementation to independent review. You decide when to apply changes, push to GitHub and close the task.
 
-**[Download v1.1.0 for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip.sha256) · [Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.1.0) · [Screenshots](docs/tour-en.md) · [MIT](LICENSE)
+**[Download v1.3.0 for Windows x64](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.3.0/OMDC-1.3.0-windows-x64.zip)** · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.3.0/OMDC-1.3.0-windows-x64.zip.sha256) · [Release notes](https://github.com/YoungsikMoon/oh-my-dev-company/releases/tag/v1.3.0) · [Screenshots](docs/tour-en.md) · [MIT](LICENSE)
 
-[![An order management task in OMDC with a conversation, workflow and report awaiting review](docs/images/office-en-110.jpg)](docs/tour-en.md#workspace)
+[![An order management task in OMDC with a conversation, workflow and report awaiting review](docs/images/office-en-130.jpg)](docs/tour-en.md#workspace)
+
+## What’s new in v1.3.0
+
+Upgrading from v1.1.0? You can now review work completed in other tools alongside your AI team’s tasks. **Chat** and **Final report** put changes, check results, remaining risks and decisions first. You can reopen older reports without changing the original text or calling AI again.
+
+For work done by your OMDC team, open **Code changes** to see the changes by file and the check results. Expand **Commit and technical details** to confirm the branch and commit before approval. **Mark complete** closes the review. Applying changes to your project or pushing to GitHub requires your approval.
+
+### Review work completed in another tool
+
+1. Open **New task → Record external work**. Choose the project, domain and channel, then enter a title, the original request and the result.
+2. Expand **Add changes and evidence (optional)** to add a summary, individual check results and open questions. Choose **Record for review** to get a new task number under **Awaiting review**.
+3. Open **Final report**. The **External work** label means the results came from the submitter. OMDC records them without running AI, sending source files, verifying the results or changing your project files.
+
+[![An external work report showing the submitter’s summary, check results and remaining risks](docs/images/external-en-130.jpg)](docs/images/external-en-130.jpg)
+
+If a check failed or was skipped, review the warning before closing the task. Expand **Technical details and original text** to read the full submission.
 
 ## Start in your language
 
-1. [Install or upgrade on Windows](#run-on-windows). Extract the entire ZIP and open **omdc.exe**.
+1. [Install or upgrade on Windows](#run-on-windows). Extract the entire ZIP and open **omdc.exe**. Keep `WebView2Loader.dll` in the same folder as the executable.
 2. On first launch, select **English** or **한국어**. OMDC remembers your choice. Existing workspaces open with their saved preferences.
 3. Select **Open sample project** to explore a simulated task without signing in. For a separate demo, run `.\omdc.exe --demo`.
 
@@ -22,7 +38,7 @@
 
 Each new project starts with ten AI roles. For example, Jensen Huang coordinates assignments as AI director, Susan Kare reviews the interface and Grace Hopper checks the result. Open **Team & roles** to rename a member or change their responsibilities. These names are editable aliases and imply no participation or endorsement by the people named.
 
-[![Organization chart for a sample project, with each AI member’s role, specialty and reporting line](docs/images/org-en-110.jpg)](docs/images/org-en-110.jpg)
+[![Organization chart for a sample project, with each AI member’s role, specialty and reporting line](docs/images/org-en-130.jpg)](docs/images/org-en-130.jpg)
 
 Follow work across **Project → Domain → Channel**. Developers make changes in an isolated Git copy. The reviewer checks the result before you decide what to accept.
 
@@ -32,7 +48,7 @@ In **Settings → Language**, switch the interface immediately or choose **Use s
 
 **AI response language** defaults to **Match display language**. Choose **Match the request** or fix a language. To ask for one report in Korean, add “Write the report in Korean.” Existing conversations, employee names and reports stay as saved. [Language guide](docs/i18n.md)
 
-[![Set the display and AI response languages independently](docs/images/language-en-110.jpg)](docs/images/language-en-110.jpg)
+[![Set the display and AI response languages independently](docs/images/language-en-130.jpg)](docs/images/language-en-130.jpg)
 
 ## Find a task and review the result
 
@@ -43,23 +59,23 @@ Open **Dashboard** to find work that needs attention. Open **Final report** to s
 - **Check an interrupted message.** If the delivery status is unclear, choose **Check and retry**. OMDC checks for a saved message and resends the same request only if it finds no record.
 - **Review the result.** Read the conclusion, the decision you need to make and any remaining risks. Expand the original report to inspect the evidence. Reading a report leaves the task in **Awaiting review**. Mark it complete when you’re ready to close it.
 
-[![Discuss an instruction with the director before starting work](docs/images/new-task-en-110.jpg)](docs/images/new-task-en-110.jpg)
+[![Discuss an instruction with the director before starting work](docs/images/new-task-en-130.jpg)](docs/images/new-task-en-130.jpg)
 
 ## Ask about an image and a document together
 
 > Compare the shipment counts in the screenshot with the targets in the Word document. Which site needs help first?
 
-[![Previewing a shipment chart and a Word document in the sample conversation before sending](docs/images/attachments-en-110.jpg)](docs/images/attachments-en-110.jpg)
+[![Previewing a shipment chart and a Word document in the sample conversation before sending](docs/images/attachments-en-130.jpg)](docs/images/attachments-en-130.jpg)
 
 1. Use the paperclip or drop up to six items into task chat or a planning conversation. Mix images with PDFs, Word, Excel or PowerPoint files, code, logs and CSV files.
-2. Click the file name to [preview the text extracted on this PC](docs/images/attachment-preview-en-110.jpg). For scanned pages or embedded pictures, attach the relevant image separately.
+2. Click the file name to [preview the text extracted on this PC](docs/images/attachment-preview-en-130.jpg). For scanned pages or embedded pictures, attach the relevant image separately.
 3. In a live project, check the file names and text for sensitive details. Select **Send to OpenAI for this request only** to share the approved images, file names and extracted text. The demo keeps attachments in the sample conversation.
 
 You can ask a question on a completed task. It stays complete after the reply. Starting a follow-up requires your confirmation. [Example and limits](docs/tour-en.md#attachments)
 
 ## Follow the team’s work
 
-[![OMDC workflow in a sample project with the replay position and the team’s recorded steps](docs/images/flow-en-110.jpg)](docs/images/flow-en-110.jpg)
+[![OMDC workflow in a sample project with the replay position and the team’s recorded steps](docs/images/flow-en-130.jpg)](docs/images/flow-en-130.jpg)
 
 In this simulated task, open the card marked **Revision request** to see why QA requested a revision. Follow the next two cards to check the fix and the second review. Choose **Go live** to return to the latest step.
 
@@ -68,7 +84,7 @@ When every step shares a channel, the workflow shows its path once in the header
 ## Run on Windows
 
 1. **Upgrading from a ZIP?** Close OMDC first. Back up the database, its companion files and any work copies you need under `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`. Exclude the `codex-home` credential folder. The new ZIP uses the same data in normal mode. [Backup and recovery](README.ko.md#기록-보관과-이전-버전-이관)
-2. Verify the [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip) against its [SHA-256 file](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip.sha256). Extract the **entire archive** to a new local folder. The executable is unsigned and Windows may display a warning. Keep all files together. Node.js is included. The app requires [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+2. Verify the [ZIP](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.3.0/OMDC-1.3.0-windows-x64.zip) against its [SHA-256 file](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.3.0/OMDC-1.3.0-windows-x64.zip.sha256). Extract the **entire archive** to a new local folder. The executable is unsigned and Windows may display a warning. Keep all files together. Node.js is included. The app requires [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
 3. Double-click **omdc.exe**. On a new installation, select a language to open **Get started**. Choose **Open sample project** to explore a [sample task](#3-follow-a-sample-task) in a separate window. **Practice assigning a task** lets you draft a request without calling AI or creating a task. If you already have projects, run `.\omdc.exe --demo` from the extracted folder. [Demo screen](docs/tour-en.md#workspace)
 4. **For real work**, use a supported Microsoft Store Codex app. Choose **Sign in with ChatGPT** and sign in through your browser. Instructions and approved materials go to OpenAI and may count toward your account quota. Development tasks also require Git.
 
@@ -80,7 +96,7 @@ Click the version beside the app name to see [release history](CHANGELOG.md), ch
 
 Source builds use a separate data location. When upgrading from 0.5, OMDC verifies a database backup before migrating to schema v4. Reports awaiting your completion decision appear under **Awaiting review**. Existing local notes stay private until you choose to share them.
 
-## More features introduced in v1.0.0
+## Project settings and safeguards
 
 - **Find decisions faster.** The owner dashboard groups approvals, stalled runs and CI issues by project. Open a finished project to see its completed tasks. [Recover unsent drafts](docs/owner.md) after a restart and decide whether to send them.
 - **Keep useful project rules.** Review AI suggestions with their evidence. Decide which notes to save or share in [Project knowledge](docs/knowledge.md). OMDC flags older notes and some conflicting rules for review.
@@ -101,7 +117,7 @@ Open **Project settings → Project knowledge**. Save “Exclude canceled orders
 
 ### Check what each person received
 
-Expand **Usage and inputs by member** in the final report to see file, note and handoff counts alongside recorded input and output tokens. Cached input is part of the input total.
+In **Final report**, expand **Review evidence and execution history**, then **Usage and inputs by member** to see file, note and handoff counts alongside recorded input and output tokens. Cached input is part of the input total.
 
 [Knowledge and sharing (Korean)](docs/knowledge.md) · [CLI and MCP queries](docs/agent-tools.md)
 
@@ -132,7 +148,9 @@ In the desktop app, go to **Settings → External AI**. Grant **Read only** to o
 
 Use the CLI or MCP to look up **shared project notes, historical file paths, test results and token usage** separately. Check `task files` for moved and deleted paths. Verify historical paths against the current checkout. If you already use the integration, update the skill and MCP executable path, then restart Codex.
 
-External access starts off. Work management permission also allows a client to submit and cancel tasks. Only the desktop owner can authorize automatic repairs, complete or reopen tasks, apply changes or approve a push. If you move the ZIP installation, check the connection key and registered paths. [CLI examples and permission levels](docs/agent-tools.md)
+External access is off by default. **Chat and manage tasks** lets a client submit and cancel tasks or record external work. Only the desktop owner can authorize automatic repairs, complete or reopen tasks, apply changes or approve a push. If you move the ZIP installation, check the connection key and registered paths.
+
+For external work, the CLI and MCP let you preview the destination, use a request ID to avoid duplicates and include before-and-after measurements. To read just the summary, checks and risks, use `task external 1 --project Demo --fields summary,checks,risks --json` with your task number and project name. [External work and MCP examples (Korean)](docs/agent-tools.md#외부에서-끝낸-작업-등록)
 
 ## How it works
 
@@ -145,7 +163,7 @@ External access starts off. Work management permission also allows a client to s
 
 The correction uses one extra Codex call. For example, a plan with one initial assignment, one correction, two parallel reviews and independent QA uses five calls. If the call limit is too low or the revised plan fails validation, OMDC stops before the team starts and reports the reason.
 
-[![Workflow step showing why QA requested a revision to how the order list restores its page number](docs/images/flow-detail-en-110.jpg)](docs/images/flow-detail-en-110.jpg)
+[![Workflow step showing why QA requested a revision to how the order list restores its page number](docs/images/flow-detail-en-130.jpg)](docs/images/flow-detail-en-130.jpg)
 
 To reorganize a project, drag a channel into another domain or choose **⋯ → Move channel**. Tasks and their conversations, attachments and reports move together. Copy unsent drafts first. They are deleted when the channel changes domains. With **Get AI suggestions**, review the materials before sending them to OpenAI, then edit and apply the suggestions you want.
 
@@ -161,7 +179,7 @@ With AI chat enabled for the project, type your question in **Chat**. The direct
 
 ### Review the result
 
-[![The sample order task awaiting review with the final report and the option to mark the task complete](docs/images/report-en-110.jpg)](docs/images/report-en-110.jpg)
+[![The sample order task awaiting review with the final report and the option to mark the task complete](docs/images/report-en-130.jpg)](docs/images/report-en-130.jpg)
 
 | Decision | Where to look |
 | --- | --- |
@@ -231,7 +249,7 @@ The native build prepares the Windows helper. The second check verifies the Code
 
 ### Plan before starting work
 
-[![Reviewing the task draft, acceptance criteria and restrictions before starting work on order filters](docs/images/task-draft-en-110.jpg)](docs/images/task-draft-en-110.jpg)
+[![Reviewing the task draft, acceptance criteria and restrictions before starting work on order filters](docs/images/task-draft-en-130.jpg)](docs/images/task-draft-en-130.jpg)
 
 Describe the outcome in **New task**. If the scope is clear, choose **Create draft** to go straight to a draft. Otherwise choose **Discuss** to discuss the request. The director can ask about important decisions and suggest answers. Watch progress and replies as they arrive. Press **Draft a prompt** or ask for a prompt in chat. Edit the proposed title and instructions, check the channel, scope and files, or choose **Keep discussing** to continue. Only the final start button creates a task. Copy any draft you need before restarting the app. Planning attachments stay in memory and are shared only for the request you confirm. Select work materials separately before starting a task.
 

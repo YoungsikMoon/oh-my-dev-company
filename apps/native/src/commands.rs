@@ -1,7 +1,10 @@
 //! Durable office commands. The HTTP boundary supplies normalized input, including
 //! integer versions and trimmed text. Live runs are owned by the Codex bridge.
+#[path = "external_posts.rs"]
+mod external_posts;
 #[path = "workflow.rs"]
 mod workflow;
+pub use external_posts::record_external;
 
 use crate::{Error, Result, digest, now, projects, uuid};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -144,13 +147,7 @@ fn insert_post(db: &Connection, body: &Value, sample: bool) -> Result<Value> {
     settings["responseLanguage"] = language.into();
     let post_id = if sample { "b26".into() } else { uuid() };
     let time = now();
-    db.execute(
-        "INSERT INTO posts(id,projectId,title,instruction,mode,createdAt,updatedAt,boardId,workflow,criteria,restrictions)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-        params![post_id, project_id, body["title"].as_str(), body["instruction"].as_str(),
-                body["mode"].as_str(), time, time, settings["boardId"].as_str(), settings["workflow"].as_str(),
-                settings["criteria"].as_str(), settings["restrictions"].as_str()],
-    )?;
+    insert_post_row(db, &post_id, &input, &settings, &time)?;
     let plan = if legacy {
         workflow::legacy(body, sample, language == "en")?
     } else {
@@ -158,6 +155,23 @@ fn insert_post(db: &Connection, body: &Value, sample: bool) -> Result<Value> {
     };
     let run_id = begin_round(db, &post_id, 1, body, &time, &settings, plan)?;
     Ok(json!({"postId": post_id, "runId": run_id}))
+}
+
+fn insert_post_row(
+    db: &Connection,
+    post_id: &str,
+    body: &Value,
+    settings: &Value,
+    time: &str,
+) -> Result<()> {
+    db.execute(
+        "INSERT INTO posts(id,projectId,title,instruction,mode,createdAt,updatedAt,boardId,workflow,criteria,restrictions)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        params![post_id, body["projectId"].as_str(), body["title"].as_str(), body["instruction"].as_str(),
+                body["mode"].as_str(), time, time, settings["boardId"].as_str(), settings["workflow"].as_str(),
+                settings["criteria"].as_str(), settings["restrictions"].as_str()],
+    )?;
+    Ok(())
 }
 
 struct Post {

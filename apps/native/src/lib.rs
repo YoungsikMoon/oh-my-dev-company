@@ -3,6 +3,7 @@ pub use agent::credential::agent_credential;
 mod commands;
 mod db;
 mod drafts;
+pub mod external_report;
 mod github;
 mod owner;
 mod projects;

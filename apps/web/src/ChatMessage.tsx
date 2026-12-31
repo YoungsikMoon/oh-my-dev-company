@@ -72,8 +72,17 @@ export const MessageBubble = memo(function MessageBubble({
   const report = c?.kind === 'report';
   const director = c?.director === true;
   const instruction = row.kind === 'instruction';
+  const external = c
+    ? c.external === 1
+    : post.comments.some(
+        (item) => item.kind === 'report' && item.round === 1 && item.external === 1,
+      );
   const name =
-    report || director ? c.leadName || c.leadPosition || tr('chat.aiDirector2') : tr('chat.owner');
+    report && external
+      ? tr('tasks.externalWork')
+      : report || director
+        ? c.leadName || c.leadPosition || tr('chat.aiDirector2')
+        : tr('chat.owner');
   const revision = c?.kind === 'instruction' && c.body.startsWith(revisionPrefix);
   const label = report
     ? tr('chat.finalReport')
@@ -87,7 +96,7 @@ export const MessageBubble = memo(function MessageBubble({
       className={'om-message ' + (report ? 'om-report' : director ? 'om-director' : 'om-mine')}
       data-chat-report={report || undefined}
     >
-      <Avatar name={name} role={report || director ? 'lead' : 'owner'} size={32} />
+      <Avatar name={name} role={(report && !external) || director ? 'lead' : 'owner'} size={32} />
       <div className="om-body">
         <div className="om-byline">
           <strong>{name}</strong>
@@ -130,7 +139,9 @@ export const MessageBubble = memo(function MessageBubble({
             </>
           )}
 
-          {report && c.leadPosition && c.leadPosition !== name && <span>{c.leadPosition}</span>}
+          {report && !external && c.leadPosition && c.leadPosition !== name && (
+            <span>{c.leadPosition}</span>
+          )}
           {(report || instruction) && (
             <span className="om-round">{tr('chat.runWithLabel', { round: row.round, label })}</span>
           )}
@@ -182,11 +193,15 @@ export const MessageBubble = memo(function MessageBubble({
         </div>
         {instruction && (
           <div className="om-meta">
-            {workflows[c?.workflow ?? post.workflow]} ·{' '}
-            {executionLabel(actual, c?.mode ?? post.mode)}
+            {!external && <>{workflows[c?.workflow ?? post.workflow]} · </>}
+            {executionLabel(actual, c?.mode ?? post.mode, external)}
           </div>
         )}
-        {report && !actual && <div className="om-meta">{tr('chat.simulationSourceUnchanged')}</div>}
+        {report && !actual && (
+          <div className="om-meta">
+            {external ? tr('tasks.externalNotRun') : tr('chat.simulationSourceUnchanged')}
+          </div>
+        )}
         {notices}
         <div className="om-buttons">
           {children}

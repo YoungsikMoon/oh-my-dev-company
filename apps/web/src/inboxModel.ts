@@ -1,4 +1,5 @@
 import { t as tr, locale } from './i18n.ts';
+import { readableText } from './readableText.ts';
 import { postStatuses, type Post, type PostStatus } from '../../../packages/contracts/index.ts';
 
 export function time(s: string) {
@@ -24,8 +25,8 @@ export function time(s: string) {
 
 // Compact list text only. Preserve the full message, paths and identifiers in the task.
 export function taskPreview(title: string, preview: string) {
-  const text = preview
-    .replace(/\s+/g, ' ')
+  const text = readableText(preview)
+    .text.replace(/\s+/g, ' ')
     .trim()
     .replace(
       /^\[Codex (?:(?:읽기 전용|격리 개발) · 검토 완료|(?:read-only|isolated development) · Reviewed)\]\s*/,

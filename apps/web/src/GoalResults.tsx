@@ -4,8 +4,10 @@ import type { PostDetail, Run } from '../../../packages/contracts/index.ts';
 import { goalRemaining } from '../../../packages/contracts/goal.ts';
 import { isClosed } from './chatTimeline';
 import { linkedText, useSources } from './ChatFiles';
+import { CommitId } from './CommitId';
+import { ReviewChecks } from './DeliveryReview';
 import { reviewOf } from './goalView';
-import { projectFlow } from './graphLayout';
+import { projectFlow, taskProgress } from './graphLayout';
 import './taskGoal.css';
 
 const verdicts = {
@@ -88,29 +90,26 @@ export function GoalEvidence({ step, runId }: { step: GoalStep; runId?: string }
           <b>{tr('workflow.nextPlan')}</b>　{step.plan}
         </p>
       )}
-      {!!step.checks?.length && (
-        <ul>
-          {step.checks.map((line, i) => (
-            <li key={i}>{line}</li>
-          ))}
-        </ul>
-      )}
-      {!!step.files?.length && (
-        <p>
-          <b>{tr('workflow.targetFiles')}</b>　{linkedText(step.files.join(' · '), scope, false)}
-        </p>
-      )}
-      {step.commit && (
-        <p>
-          <b>{tr('delivery.commit')}</b>　{step.commit}
-        </p>
-      )}
-      <small>
-        {tr('workflow.callCount', { count: step.calls })} ·{' '}
-        {step.tokens === undefined
-          ? tr('workflow.tokenCountUnknown')
-          : step.tokens.toLocaleString(locale()) + tr('workflow.tokens')}
-      </small>
+      {!!step.checks?.length && <ReviewChecks checks={step.checks} />}
+      <details>
+        <summary>{tr('workflow.executionDetails')}</summary>
+        {!!step.files?.length && (
+          <p>
+            <b>{tr('workflow.targetFiles')}</b>　{linkedText(step.files.join(' · '), scope, false)}
+          </p>
+        )}
+        {step.commit && (
+          <p>
+            <b>{tr('delivery.commit')}</b>　<CommitId id={step.commit} />
+          </p>
+        )}
+        <small>
+          {tr('workflow.callCount', { count: step.calls })} ·{' '}
+          {step.tokens === undefined
+            ? tr('workflow.tokenCountUnknown')
+            : step.tokens.toLocaleString(locale()) + tr('workflow.tokens')}
+        </small>
+      </details>
     </>
   );
 }
@@ -214,7 +213,7 @@ export function GoalProgress({ goal, post, run }: { goal: Goal; post: PostDetail
     current && !isClosed(post.status)
       ? projectFlow(current, current.seq)
           .nodes.filter((n) => n.state === 'running')
-          .map((n) => (n.member?.name ? n.member.name + ' · ' : '') + n.title)
+          .map((n) => (n.member?.name ? n.member.name + ' · ' : '') + (taskProgress(n) || n.title))
           .join(' / ')
       : '';
   const next =

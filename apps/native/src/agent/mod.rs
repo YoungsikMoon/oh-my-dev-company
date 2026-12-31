@@ -121,6 +121,7 @@ async fn lookup(o: &Arc<Office>, auth: &Access, op: &str, args: &Value) -> Resul
                 "task.usage"
             ]);
             result["taskQuery"] = true.into();
+            result["externalReport"] = true.into();
             result["maxWaitSeconds"] = 20.into();
         }
         let counts = matches!(op, "doctor" | "status");
@@ -264,6 +265,16 @@ fn project_output(mut data: Value, args: &Value, op: &str) -> Result<Value> {
         // A scoped result must be distinguishable from an older server's global totals.
         if COMMON.contains(&op) && args.get("project").is_some() {
             keys.push("projectId");
+        }
+        // Even a narrow projection must preserve the source and missing-data notices.
+        if op == "task.external" {
+            keys.extend([
+                "round",
+                "external",
+                "available",
+                "omittedFiles",
+                "redactedOrShortened",
+            ]);
         }
         let wait = matches!(op, "task.wait" | "ci.wait");
         // The CLI needs the first cursor between long polls even if the

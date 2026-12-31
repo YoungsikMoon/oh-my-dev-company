@@ -6,9 +6,9 @@ Oh My Dev Company（OMDC）是適用於 Windows x64 的 AI 開發團隊管理工
 
 **應用程式介面目前僅支援英文和韓文。** 本指南沿用英文介面的按鈕名稱。
 
-[![英文介面中的訂單管理範例專案、任務清單與對話](../../images/office-en-110.jpg)](../../tour-en.md#workspace)
+[![英文介面中的訂單管理範例專案、任務清單與對話](../../images/office-en-130.jpg)](../../tour-en.md#workspace)
 
-[查看更多英文介面截圖](../../tour-en.md)
+[查看更多英文介面截圖（v1.3.0）](../../tour-en.md)
 
 ## 在 Windows 上安裝或更新
 
@@ -23,7 +23,7 @@ Oh My Dev Company（OMDC）是適用於 Windows x64 的 AI 開發團隊管理工
 按一下 **Open sample project**，無須登入就能在另一個視窗中體驗模擬任務。如果已有自己的專案，可在解壓縮後的資料夾執行 `.\omdc.exe --demo`。
 
 - 開啟任務，在 **Workflow** 查看成員之間如何交接工作，以及審查後做了哪些修改。
-- 在 **Final report** 查看結果。讀完報告後，任務仍會等待審查。確認結果符合需求，再按一下 **Mark complete** 結案。
+- **Final report** 會先列出變更、檢查結果與尚存的風險。審查完畢後，按一下 **Mark complete** 結案。
 
 組織圖上的姓名是 AI 成員的別名。你可以在 **Team & roles** 修改別名與職責。這些名稱不代表相關人士參與或推薦本專案。
 
@@ -34,3 +34,5 @@ Oh My Dev Company（OMDC）是適用於 Windows x64 的 AI 開發團隊管理工
 3. 在 **New task → Discuss** 說明目標。確認執行計畫及要分享的資料後，按一下 **Start task**。
 
 任務指示和你同意分享的資料會傳送至 OpenAI，可能會使用帳戶的額度。傳送前請移除敏感資訊。開發工作在隔離的 Git 副本中進行，將變更套用到原始儲存庫或推送至 GitHub 都需要你的核准。
+
+在其他工具中完成的工作，可以透過 [**New task → Record external work**](../../tour-en.md#external) 登錄為待審查的任務。OMDC 會分開顯示提交的結果與自身的檢查紀錄，登錄時不會呼叫 AI 或修改原始程式碼。

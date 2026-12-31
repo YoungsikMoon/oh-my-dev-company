@@ -25,6 +25,7 @@ const rootFiles = new Set([
 // Reject unknown file types instead of silently dropping new source files.
 export function publicPath(path: string) {
   if (rootFiles.has(path)) return true;
+  if (path === 'packages/contracts/external-report.schema.json') return true;
   // Only bundled UI catalogs. No arbitrary JSON imports or user dictionaries.
   if (
     /^apps\/web\/src\/locales\/(?:ko|en)\/(?:common|desk|projects|tasks|chat|workflow|delivery|tools)\.json$/.test(

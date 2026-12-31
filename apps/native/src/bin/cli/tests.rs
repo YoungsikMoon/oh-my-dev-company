@@ -13,6 +13,119 @@ fn parse(args: &[&str]) -> Result<Command> {
 }
 
 #[test]
+fn record_requires_a_specific_destination_and_external_report_in_cli_and_mcp() {
+    let cli = commands::parse(
+        [
+            "task",
+            "record",
+            "--project",
+            "예제",
+            "--domain",
+            "서비스",
+            "--channel",
+            "검토",
+            "--title",
+            "결과",
+            "--text",
+            "요청",
+            "--report-stdin",
+            "--dry-run",
+            "--json",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        &mut Cursor::new("\u{feff}변경 내역\n검증 통과\r\n"),
+        false,
+    )
+    .unwrap();
+    let params = json!({"name":"omdc_task_write","arguments":{
+        "action":"record","project":"예제","domain":"서비스","channel":"검토",
+        "title":"결과","text":"요청","report":"변경 내역\n검증 통과","dryRun":true
+    }});
+    let mcp = commands::tool_call(&params).unwrap();
+    assert_eq!(cli.op, "task.record");
+    assert_eq!(cli.op, mcp.op);
+    assert_eq!(cli.args, mcp.args);
+    for key in [
+        "project", "domain", "channel", "title", "text", "report", "dryRun",
+    ] {
+        let mut missing = params.clone();
+        missing["arguments"].as_object_mut().unwrap().remove(key);
+        assert!(commands::tool_call(&missing).is_err(), "{key}");
+    }
+    for (key, value) in [
+        ("action", json!("submit")),
+        ("task", json!(1)),
+        ("mode", json!("development")),
+        ("title", json!("💡".repeat(61))),
+        ("text", json!("x".repeat(3001))),
+        ("report", json!("x".repeat(12001))),
+        ("report", json!("bad\0text")),
+        ("confirm", json!(true)),
+    ] {
+        let mut invalid = params.clone();
+        invalid["arguments"][key] = value;
+        assert!(commands::tool_call(&invalid).is_err(), "{key}");
+    }
+    let mut confirmed = params;
+    confirmed["arguments"]["dryRun"] = false.into();
+    confirmed["arguments"]["confirm"] = true.into();
+    assert!(commands::tool_call(&confirmed).is_err());
+    confirmed["arguments"]["requestId"] = "record-001".into();
+    assert_eq!(commands::tool_call(&confirmed).unwrap().op, cli.op);
+    assert!(parse(&["task", "record", "--stdin", "--report-stdin", "--dry-run"]).is_err());
+    assert!(parse(&["task", "submit", "--report-stdin", "--dry-run"]).is_err());
+}
+
+#[test]
+fn cli_and_mcp_import_and_select_the_same_external_fields() {
+    let details = json!({"summary":"External work","checks":[{"name":"UI","status":"failed"}]});
+    let args = [
+        "task",
+        "record",
+        "--project",
+        "Example",
+        "--domain",
+        "Product",
+        "--channel",
+        "Work",
+        "--title",
+        "Summary",
+        "--text",
+        "Request",
+        "--report",
+        "Results",
+        "--dry-run",
+    ];
+    let raw = details.to_string();
+    let cli = parse(&[&args[..], &["--details", &raw]].concat()).unwrap();
+    let piped = commands::parse(
+        args.into_iter()
+            .chain(["--details-stdin"])
+            .map(str::to_owned)
+            .collect(),
+        &mut Cursor::new(format!("\u{feff}{raw}\n")),
+        false,
+    )
+    .unwrap();
+    let mcp = commands::tool_call(&json!({"name":"omdc_task_write","arguments":{
+        "action":"record","project":"Example","domain":"Product","channel":"Work",
+        "title":"Summary","text":"Request","report":"Results","dryRun":true,"details":details
+    }}))
+    .unwrap();
+    assert_eq!(cli.args, mcp.args);
+    assert_eq!(piped.args, mcp.args);
+    assert!(parse(&[&args[..], &["--details", r#"{"approved":true}"#]].concat()).is_err());
+    let cli = parse(&["task", "external", "1", "--fields", "checks,risks"]).unwrap();
+    let mcp = commands::tool_call(&json!({"name":"omdc_task_read","arguments":{
+        "action":"external","task":1,"fields":["checks","risks"]
+    }}))
+    .unwrap();
+    assert_eq!(cli.op, "task.external");
+    assert_eq!(cli.args, mcp.args);
+}
+
+#[test]
 fn project_scope_and_fields_match_for_status_tools() {
     let cli = parse(&["status", "--project", "예제", "--fields", "counts"]).unwrap();
     let mcp = commands::tool_call(&json!({"name":"omdc_status","arguments":{

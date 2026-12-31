@@ -328,6 +328,7 @@ export function Conversation(props: Props) {
                 runId={row.runId}
                 reply={director}
                 report={{ title: post.title, lead: c.leadName }}
+                fileLinks={!c.external}
                 text={row.body}
               />
             )

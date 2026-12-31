@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { productVersion } from '../packages/contracts/product.ts';
+import { officeZip } from '../tests/office-fixture.ts';
 import { verifyNativeDemo } from './goal-ui-verify.mjs';
 import { root } from './native-tools.mjs';
 
@@ -45,7 +47,10 @@ for (const selected of ['en', 'ko']) {
         if (!process.argv.includes('--screens') || !publish) return;
         const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 94 });
         const suffix = name === 'first-run' ? '' : '-' + selected;
-        captures.set(name + suffix + '-110.jpg', Buffer.from(data, 'base64'));
+        captures.set(
+          name + suffix + '-' + productVersion.replaceAll('.', '') + '.jpg',
+          Buffer.from(data, 'base64'),
+        );
       };
       const select = async (i, value) => {
         await evaluate(
@@ -114,7 +119,16 @@ for (const selected of ['en', 'ko']) {
       );
       await click('.job-pick');
       await field('.om-write textarea');
+      assert.equal(
+        await evaluate(() => document.querySelector('.app-version')?.textContent.trim()),
+        'v' + productVersion,
+      );
       await screen('office');
+      await attachments({ en, evaluate, field, click, fill, screen });
+      // Leave the files in the unsent draft. Reload to discard them before testing preferences.
+      await send('Page.reload');
+      await field('.om-write textarea');
+      await wait(() => !document.querySelector('.om-write .om-thumb'));
       const draft = en
         ? 'Draft · {{name}} /src/example.ts'
         : '업무 예시 · {{name}} /src/example.ts';
@@ -135,10 +149,31 @@ for (const selected of ['en', 'ko']) {
       await fill('.om-write textarea', '');
       await click('.site .desk-icon:last-child');
       await wait(() => document.documentElement.dataset.theme === 'dark');
+      await click(en ? 'button[aria-label="Full screen"]' : 'button[aria-label="전체 화면 보기"]');
+      await field('.focus-desk');
       await click('.desk-tabs [role=tab]:nth-child(2)');
       await field('.react-flow');
       await delay(850);
       await screen('flow');
+      const opened = await evaluate((en) => {
+        const nodes = [...document.querySelectorAll('.flow-canvas .flow-task')];
+        const revision = nodes.find((el) =>
+          el.innerText.includes(en ? 'Revision request' : '보완 요청'),
+        );
+        if (!revision) return nodes.map((el) => el.innerText);
+        revision.click();
+        return true;
+      }, en);
+      assert.equal(opened, true);
+      await field('.flow-detail');
+      await screen('flow-detail');
+      await click('.flow-detail .fd-header button:last-child');
+      await wait(() => !document.querySelector('.flow-detail'));
+      await key('Escape', 27);
+      await wait(() => !document.querySelector('.focus-desk'));
+      await click('#task-tab-report');
+      await field('.wr-scroll .report-brief');
+      await screen('report');
       await click('.nav-start .primary');
       await field('.task-dialog textarea');
       await fill(
@@ -152,6 +187,9 @@ for (const selected of ['en', 'ko']) {
       await screen('new-task');
       await click('.plan-tools .outline');
       await field('.plan-review');
+      await click('.plan-review details.plan-section > summary');
+      await field('.plan-review details[open] textarea');
+      await screen('task-draft');
       assert.equal(
         await evaluate(
           (label) => document.querySelector('.task-dialog').innerText.includes(label),
@@ -173,6 +211,9 @@ for (const selected of ['en', 'ko']) {
       assert(names.includes(en ? 'Jensen Huang' : '젠슨 황'));
       assert(names.includes(en ? 'Grace Hopper' : '그레이스 호퍼'));
       await screen('org');
+      await send('Page.navigate', { url });
+      await field('.job-pick');
+      await externalReport({ en, url, send, evaluate, click, field, screen });
       await settings();
       await select(0, 'system');
       await lang(opposite);
@@ -187,3 +228,161 @@ for (const selected of ['en', 'ko']) {
 
 // Update public images only after both native demos and all checks succeed.
 for (const [file, bytes] of captures) writeFileSync(join(root, 'docs/images', file), bytes);
+
+async function attachments({ en, evaluate, field, click, fill, screen }) {
+  const lines = en
+    ? [
+        'Morning shipment targets',
+        'Count orders shipped by noon. Exclude cancellations.',
+        'Targets by site',
+        '• Site A   60 orders',
+        '• Site B   80 orders',
+        '• Site C   75 orders',
+        'Support the site with the largest shortfall first.',
+      ]
+    : [
+        '오전 출고 검수 기준',
+        '정오까지 출고가 완료된 주문만 집계합니다. 취소한 주문은 제외합니다.',
+        '센터별 목표 수량',
+        '• A센터  60건',
+        '• B센터  80건',
+        '• C센터  75건',
+        '목표에 미달한 센터는 부족한 건수가 많은 순서대로 지원합니다.',
+      ];
+  const doc = officeZip({
+    'word/document.xml':
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+      lines.map((line) => '<w:p><w:r><w:t>' + line + '</w:t></w:r></w:p>').join('') +
+      '</w:body></w:document>',
+  });
+  await evaluate(
+    async (en, doc) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 500;
+      canvas.height = 340;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#f4f6ff';
+      ctx.fillRect(0, 0, 500, 340);
+      ctx.fillStyle = '#20254c';
+      ctx.font = 'bold 30px sans-serif';
+      ctx.fillText(en ? 'Orders shipped by noon' : '오전 출고 완료', 32, 52);
+      [58, 84, 65].forEach((count, i) => {
+        const y = 84 + i * 82;
+        ctx.fillStyle = '#20254c';
+        ctx.fillText('ABC'[i], 32, y + 35);
+        ctx.fillText(count + (en ? '' : '건'), 388, y + 35);
+        ctx.fillStyle = ['#7b67e8', '#2377de', '#159980'][i];
+        ctx.fillRect(78, y, count * 3.4, 46);
+      });
+      const files = new DataTransfer();
+      files.items.add(
+        new File(
+          [await new Promise((resolve) => canvas.toBlob(resolve))],
+          en ? 'Shipments.png' : '출고 현황.png',
+          { type: 'image/png' },
+        ),
+      );
+      files.items.add(
+        new File(
+          [Uint8Array.from(atob(doc), (c) => c.charCodeAt(0))],
+          en ? 'Shipment targets.docx' : '출고 검수 기준.docx',
+        ),
+      );
+      for (const name of ['dragover', 'drop'])
+        document
+          .querySelector('.om-write')
+          .dispatchEvent(
+            new DragEvent(name, { dataTransfer: files, bubbles: true, cancelable: true }),
+          );
+    },
+    en,
+    doc.toString('base64'),
+  );
+  await field('.om-write .om-file button[title]');
+  await field('.om-write .om-thumb img');
+  await fill(
+    '.om-write textarea',
+    en
+      ? 'Compare the chart with the targets in the document. Which site needs help first?'
+      : '이미지 속 출고 건수와 문서의 목표를 비교해 주세요. 어느 센터부터 지원하면 좋을까요?',
+  );
+  await screen('attachments');
+  await click('.om-write .om-file button[title]');
+  await field('.om-file-text');
+  assert.equal(
+    await evaluate(() => document.querySelector('.om-file-text').textContent),
+    lines.join('\n'),
+  );
+  await screen('attachment-preview');
+}
+
+async function externalReport({ en, url, send, evaluate, click, field, screen }) {
+  const id = await evaluate(async (en) => {
+    const headers = { 'X-Office-Client': 'board', 'Content-Type': 'application/json' };
+    const read = async (path) => (await fetch('/api/v1/' + path, { headers })).json();
+    const sample = await read('runs/r1');
+    const project = (await read('projects')).find((p) => p.id === 'p-demo');
+    const response = await fetch('/api/v1/external-posts', {
+      method: 'POST',
+      headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify({
+        projectId: project.id,
+        projectVersion: project.version,
+        boardId: sample.settings.boardId,
+        title: en ? 'Restore the last order search' : '주문 검색 결과와 스크롤 위치 복원',
+        instruction: en
+          ? 'Return to the same search results after viewing an order.'
+          : '주문 상세 화면에서 목록으로 돌아올 때 검색 결과를 유지해 주세요.',
+        report: en
+          ? 'The list now restores the last search and scroll position. We checked the change in two tabs with 100 sample orders.'
+          : '주문 상세 화면에서 돌아오면 검색 조건과 스크롤 위치가 복원됩니다. 예시 주문 100건을 두 탭에서 확인했습니다.',
+        details: {
+          summary: en
+            ? 'You can open an order and return to the same row without repeating your search.'
+            : '주문을 열었다가 돌아오면 다시 검색할 필요 없이 보던 행부터 이어서 볼 수 있습니다.',
+          commits: [
+            { id: 'a1b2c3d4', title: en ? 'Keep order filters' : '주문 목록의 검색 조건 유지' },
+            { id: 'b2c3d4e5', title: en ? 'Restore the scroll position' : '이전 스크롤 위치 복원' },
+          ],
+          files: [
+            { path: 'src/orders/list.ts', kind: 'modified', added: 12, removed: 3 },
+            { path: 'test/orders/list.test.ts', kind: 'added', added: 8, removed: 0 },
+          ],
+          checks: [
+            {
+              name: en ? 'Restore filters on return' : '목록 복귀 시 검색 조건 유지',
+              status: 'passed',
+            },
+            {
+              name: en ? 'Keep searches separate across tabs' : '여러 탭의 검색 결과 분리',
+              status: 'passed',
+            },
+          ],
+          metrics: [
+            {
+              name: en ? 'Load 100 sample orders' : '가상 주문 100건 조회',
+              before: '240 ms',
+              after: '180 ms',
+            },
+          ],
+          risks: [
+            en
+              ? 'Load time with real orders still needs verification.'
+              : '실제 주문 데이터에서의 조회 속도는 추가 확인이 필요합니다.',
+          ],
+          original: 'unchanged',
+        },
+      }),
+    });
+    return (await response.json()).postId;
+  }, en);
+  assert(id);
+  await send('Page.navigate', { url: url + '?post=' + encodeURIComponent(id) });
+  await field('#task-tab-report');
+  await click('#task-tab-report');
+  await field('.wr-scroll .report-comparison');
+  const report = await evaluate(() => document.querySelector('.wr-scroll').innerText);
+  assert(report.includes('240 ms') && report.includes('180 ms') && !report.includes('a1b2c3d4'));
+  if (en) assert.doesNotMatch(report, /[가-힣]/);
+  await screen('external');
+}

@@ -212,6 +212,8 @@ export async function runChecks(
 type Timing = {
   verdict: 'verified' | 'missing' | 'unknown';
   reason: string;
+  medians?: { beforeMs: number; afterMs: number; improvementPercent: number };
+  runsPerBatch?: number;
   sample?: { batch: number; beforeMs: number[]; afterMs: number[] };
 };
 const notMeasured = (reason: string): Timing => ({ verdict: 'unknown', reason });
@@ -308,7 +310,12 @@ export function compareTiming(before: number[], after: number[], target: number)
     (changes[2] < target && changes[6] >= target)
   )
     return notMeasured(reason + ' · 편차가 커 재확인 필요');
-  return { verdict: changes[2] >= target ? 'verified' : 'missing', reason };
+  return {
+    verdict: changes[2] >= target ? 'verified' : 'missing',
+    reason,
+    // The median paired change is not the ratio of the two batch medians.
+    medians: { beforeMs: a[4], afterMs: b[4], improvementPercent: changes[4] },
+  };
 }
 
 // No model-chosen command or benchmark. The owner fixes the *same* source,
@@ -447,16 +454,12 @@ export async function measureGoalTimings(
       }
       const timing = compareTiming(pre, post, target);
       const reason = '묶음당 ' + n + '회 · ' + timing.reason;
-      result.set(
-        criterion,
-        fixture
-          ? {
-              ...timing,
-              reason: fixture.description + ' · ' + reason,
-              sample: { batch: n, beforeMs: pre, afterMs: post },
-            }
-          : { ...timing, reason },
-      );
+      result.set(criterion, {
+        ...timing,
+        reason: fixture ? fixture.description + ' · ' + reason : reason,
+        runsPerBatch: n,
+        ...(fixture && { sample: { batch: n, beforeMs: pre, afterMs: post } }),
+      });
     } catch {
       result.set(
         criterion,

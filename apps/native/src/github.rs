@@ -228,9 +228,10 @@ async fn delivery(o: &Arc<Office>, id: &str) -> Result<Value> {
         ));
     }
     d["diffHash"] = digest(diff).into();
-    d.as_object_mut()
-        .ok_or_else(Error::internal)?
-        .remove("diff");
+    let approval = d.as_object_mut().ok_or_else(Error::internal)?;
+    approval.remove("diff");
+    // The message is already bound by the commit. Keep v1.2 approval snapshots stable.
+    approval.remove("commitMessage");
     if !oid(string(&d, "base")?) || !oid(string(&d, "commit")?) || !oid(string(&d, "tree")?) {
         return Err(bad("커밋을 확인할 수 없습니다."));
     }

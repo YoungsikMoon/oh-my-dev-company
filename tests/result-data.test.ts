@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { briefReport } from '../apps/web/src/reportBrief.ts';
+import { briefReport, reportFacts } from '../apps/web/src/reportBrief.ts';
+import { readableText } from '../apps/web/src/readableText.ts';
 import type {
   Delivery,
   FlowEvent,
@@ -90,6 +91,54 @@ function sample(): WorkScope {
   };
 }
 
+test('설명 없는 식별자는 순서를 보존하며 숫자, 명령, 링크와 코드 예시는 그대로 둔다', () => {
+  const items = ['a1b2c3d4', 'b2c3d4e5', 'c3d4e5f6', 'd4e5f6a7', 'e5f6a7b8'];
+  const original = items.join(' · ');
+  const { text, ids } = readableText(original);
+  assert.equal(text, '변경 기록 5건');
+  assert.deepEqual(ids, items);
+  for (const raw of [
+    '214 ms → 160 ms',
+    '20261231 · 20260101',
+    'src/a1b2c3d4.ts',
+    'git show a1b2c3d4',
+    'https://example.org/commit/a1b2c3d4',
+    '`' + original + '`',
+    '~~~\n' + original + '\n~~~',
+    'abc12345@mail.test',
+    '메일 확인 부탁드립니다.',
+  ]) {
+    assert.deepEqual(readableText(raw), { ids: [], text: raw });
+  }
+});
+test('검사 실패가 보고 문구에 우선하며 다른 실행과 미래 이벤트를 섞지 않는다', () => {
+  const s = sample();
+  s.report!.body = '모든 검사를 통과했습니다.';
+  const review: Delivery = { ...delivery, checks: ['run'], checkStatuses: ['failed'] };
+  assert.match(briefReport(s, { review })!.conclusion, /실패/);
+  assert.doesNotMatch(briefReport(s, { review })!.changes, /통과/);
+  s.run.events.push(
+    event(2, {
+      activity: {
+        node: 'I',
+        state: 'failed',
+        names: ['run'],
+        checkStatuses: ['failed'],
+        tokens: 0,
+      },
+    }),
+  );
+  assert.equal(reportFacts(s, { review: { ...review, runId: 'other' } }).failed, false);
+  s.run.seq = 2;
+  assert.equal(reportFacts(s).failed, true);
+  s.run.events.push(
+    event(3, {
+      activity: { node: 'I', state: 'done', names: ['run'], checkStatuses: ['passed'], tokens: 0 },
+    }),
+  );
+  s.run.seq = 3;
+  assert.equal(reportFacts(s).failed, false);
+});
 test('결론부터 대표 결정까지 검증 기록으로 요약하고 경로·식별자·사용량과 과거 승인을 섞지 않는다', () => {
   const s = sample();
   s.run.events = [

@@ -3,7 +3,7 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Dialog, DialogContent, Snackbar } from '@mui/material';
 import { ArrowLeft, MessagesSquare } from 'lucide-react';
-import { api, explain, useConnection } from './api';
+import { api, Failure, useConnection } from './api';
 import type { PostDetail, Project, Run } from '../../../packages/contracts/index.ts';
 import type { SettingsTab } from './Management';
 import { Navigation } from './Navigation';
@@ -39,9 +39,34 @@ function LoadingDialog({ message, close }: { message: string; close: () => void 
 }
 
 function Problem({ retry, error }: { retry: () => unknown; error: unknown }) {
+  const failure = error instanceof Failure ? error : undefined;
+  const raw = failure?.message.trim();
+  const readable = raw && !/^(?:HTTP[ _]?\d{3}|[A-Z][A-Z0-9_]{4,}$)/.test(raw);
+  const details = failure
+    ? [
+        'HTTP ' + failure.status,
+        failure.code,
+        !readable && raw,
+        failure.diagnostic !== raw && failure.diagnostic,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '';
   return (
     <div className="problem" role="alert">
-      {explain(error)}{' '}
+      <div>
+        {readable
+          ? raw
+          : failure?.status === 409
+            ? tr('tasks.conflictRead')
+            : tr('tasks.failedRead')}
+        {details && (
+          <details className="report-original">
+            <summary>{tr('tasks.errorDetail')}</summary>
+            <code className="report-raw">{details}</code>
+          </details>
+        )}
+      </div>
       <button className="link" onClick={() => retry()}>
         {tr('desk.retry')}
       </button>
@@ -454,6 +479,7 @@ export default function App({ dark, toggleTheme }: { dark: boolean; toggleTheme:
             projects={choices}
             edit={drafts.editForm}
             submit={(body, key) => send('/posts', body, key)}
+            record={(body) => send('/external-posts', { ...body })}
             blocked={blocked}
             busy={busy}
             close={drafts.closeTask}

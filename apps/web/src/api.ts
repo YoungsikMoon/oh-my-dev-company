@@ -10,7 +10,7 @@ export const client = new QueryClient({
 });
 export const base = '/api/v1';
 type Payload = Record<string, unknown>;
-class Failure extends Error {
+export class Failure extends Error {
   status: number;
   readonly code?: string;
   readonly params?: Record<string, unknown>;
@@ -243,6 +243,8 @@ export interface Pending {
   path: string;
   body: Payload;
   key: string;
+  // External records have no live policy to distinguish demo from the real office.
+  execution?: Execution;
   language?: { display: 'ko' | 'en'; ai: import('./i18n.ts').AIResponse };
 }
 const pendingName = 'office.pending.v1';
@@ -260,8 +262,9 @@ export function restorePending(execution: Execution): Pending | null {
   if (
     execution === 'codex' &&
     active &&
-    (active.path === '/posts' || /^\/posts\/[^/]+\/follow-ups$/.test(active.path)) &&
-    !Object.hasOwn(active.body, 'live')
+    ((active.path === '/external-posts' && active.execution === 'demo') ||
+      ((active.path === '/posts' || /^\/posts\/[^/]+\/follow-ups$/.test(active.path)) &&
+        !Object.hasOwn(active.body, 'live')))
   ) {
     const original = JSON.stringify(active);
     if (parked && parked !== original) return active;

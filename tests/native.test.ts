@@ -154,6 +154,57 @@ async function session(origin: string) {
 }
 
 test(
+  '외부 작업 · 실제 네이티브 HTTP에서 한 번만 등록하고 최종 보고를 대표 검토로 보낸다',
+  { skip: !executable && 'OFFICE_NATIVE_EXE 미지정', timeout: 30000 },
+  async (t) => {
+    assert(executable);
+    const { request } = await session(await launch(t, executable));
+    const sample = await request<Run>('/runs/r1');
+    const project = (await request<Project[]>('/projects')).find((p) => p.id === 'p-demo')!;
+    const path = '/external-posts';
+    const key = randomUUID();
+    const input = {
+      projectId: project.id,
+      boardId: sample.settings!.boardId,
+      projectVersion: project.version,
+      title: '외부 작업 검증',
+      instruction: '조회 성능을 검증해 주세요.',
+      report: '가'.repeat(12000),
+      details: {
+        summary: '목록을 더 빨리 엽니다.',
+        checks: [{ name: '동시 접속', status: 'failed' }],
+        files: [{ path: 'src/list.ts', added: 1, removed: 0 }],
+        commits: [{ id: 'a1b2c3d4' }],
+        original: 'unknown',
+      },
+    };
+    await request(path, { ...input, completed: true }, 422);
+    await request(path, { ...input, details: { approval: true } }, 422);
+    const saved = await request<Result>(path, input, 201, key);
+    assert.deepEqual(await request<Result>(path, input, 201, key), saved);
+    await request(path, { ...input, report: '다른 결과' }, 409, key);
+    const detail = await request<PostDetail>('/posts/' + saved.postId);
+    assert.equal(detail.external, 1);
+    assert.equal(detail.externalCheck, 'failed');
+    assert.deepEqual(detail.assignees, []);
+    assert.equal(detail.comments.length, 1);
+    assert.equal(detail.comments[0].body, input.report);
+    assert.equal(detail.comments[0].external, 1);
+    const list = await request<ListResult>('/posts?status=pendingReview');
+    assert.equal(list.items.filter((p) => p.id === saved.postId).length, 1);
+    const run = await request<Run>('/runs/' + saved.runId);
+    assert.equal(run.settings?.external, true);
+    assert.deepEqual(run.settings?.externalReport, input.details);
+    assert.equal(run.settings?.live, undefined);
+    assert.deepEqual(
+      run.events.map((e) => e.kind),
+      ['round.closed'],
+    );
+    assert.equal(run.events[0].report?.id, detail.comments[0].id);
+  },
+);
+
+test(
   '대표 초안 · 네이티브 세션에서 전송 결과 대기와 중복 저장을 구별한다',
   { skip: !executable && 'OFFICE_NATIVE_EXE 미지정', timeout: 30000 },
   async (t) => {

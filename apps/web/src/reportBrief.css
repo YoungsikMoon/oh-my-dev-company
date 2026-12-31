@@ -1,7 +1,7 @@
 .om-report .om-body {
   flex: 1;
 }
-.om-report .om-text:has(.report-brief),
+.om-report .om-text:has(.report-brief, .report-submitted),
 .wr-content .wr-summary {
   background: var(--soft);
   border: 1px solid var(--line);
@@ -14,6 +14,141 @@
   font-size: 14px;
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+.report-submitted,
+.report-points,
+.report-comparison {
+  min-width: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  font-size: 14px;
+}
+.report-submitted > p,
+.report-brief dd p {
+  margin: 6px 0;
+}
+.report-submitted .report-lead {
+  font-size: 16px;
+  font-weight: 650;
+}
+.report-caption,
+.report-folder,
+.report-file-list small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.report-folder {
+  display: block;
+}
+.report-submitted .report-caption + .om-markdown {
+  margin-block-start: 8px;
+}
+.report-points,
+.report-comparison {
+  margin: 12px 0;
+}
+.report-points ul,
+.report-brief dd ul {
+  margin: 4px 0;
+  padding-inline-start: 1.35em;
+}
+.report-warning {
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--warning);
+}
+.report-warning > strong,
+.report-attention {
+  color: var(--warning);
+}
+.report-submitted .report-decision {
+  border-top: 1px solid var(--line);
+  margin-block-start: 12px;
+  padding-block-start: 10px;
+  color: var(--ink);
+}
+.report-file-list,
+.report-points .report-file-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.report-file-list > li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-block: 5px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.report-file-list li > span {
+  min-width: 0;
+  max-width: 100%;
+}
+.report-comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+.report-comparison th,
+.report-comparison td {
+  padding: 5px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+.report-comparison th {
+  font-weight: 500;
+}
+.report-comparison th:first-child,
+.report-comparison caption {
+  text-align: left;
+}
+.report-comparison th:first-child {
+  width: 42%;
+}
+.report-comparison caption {
+  font-weight: 650;
+}
+.report-comparison thead {
+  color: var(--muted);
+}
+.report-raw {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.report-identifiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 15px;
+  margin-block-end: 10px;
+}
+.task-dialog:has(.submitted-form) .MuiDialogContent-root {
+  scroll-padding-bottom: 84px;
+}
+.submitted-form > label,
+.submitted-form > .submitted-check {
+  margin: 10px 0;
+}
+.submitted-form label,
+.submitted-form input,
+.submitted-form select {
+  min-width: 0;
+  max-width: 100%;
+}
+.submitted-check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+.submitted-check > label:first-child {
+  flex: 1 1 150px;
+}
+.submitted-check button {
+  min-height: 38px;
 }
 .report-brief > div {
   display: grid;
@@ -76,7 +211,7 @@
   padding-block-end: 8px;
 }
 @container (max-width: 540px) {
-  .om-report .om-text:has(.report-brief),
+  .om-report .om-text:has(.report-brief, .report-submitted),
   .wr-content .wr-summary {
     padding: 11px 12px 6px;
   }

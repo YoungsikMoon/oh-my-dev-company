@@ -664,6 +664,66 @@ async function verify(origin, api) {
     (await api.tool('omdc_task_read', { project, task, action: 'brief' })).status,
     'done',
   );
+  assert.equal(capabilities.externalReport, true);
+  const area = tree.items.find((d) => d.channels.some((c) => c.active));
+  const record = {
+    project,
+    domain: area.id,
+    channel: area.channels.find((c) => c.active).id,
+    title: '외부 작업 기록',
+    text: '목록 조회 확인',
+    report: '목록을 개선했지만 화면 검사가 실패했습니다.',
+  };
+  const details = {
+    summary: record.report,
+    risks: ['화면 검증 필요'],
+    commits: [{ id: 'a1b2c3d4' }],
+    files: [{ path: 'src/list.ts', added: 3, removed: 0 }],
+    checks: [{ name: '화면 검사', status: 'failed' }],
+    original: 'unchanged',
+  };
+  const flags = Object.entries(record).flatMap(([name, value]) => ['--' + name, value]);
+  const preview = cli(['task', 'record', ...flags, '--details-stdin', '--dry-run'], {
+    input: JSON.stringify(details),
+  });
+  assert.equal(preview.callLimit, 0);
+  assert.equal(preview.recorded, false);
+  const requestId = randomUUID();
+  const saved = await api.tool('omdc_task_write', {
+    action: 'record',
+    ...record,
+    details,
+    requestId,
+    confirm: true,
+  });
+  const repeated = cli(
+    ['task', 'record', ...flags, '--details-stdin', '--request-id', requestId, '--confirm'],
+    { input: JSON.stringify(Object.fromEntries(Object.entries(details).reverse())) },
+  );
+  assert.equal(repeated.postId, saved.postId);
+  const external = ['task', 'external', saved.postId, ...selected];
+  const summary = cli(external, { metric: 'CLI external summary' });
+  assert.equal(summary.counts.failed, 1);
+  assert.equal(summary.checks, undefined);
+  const checks = cli([...external, '--fields', 'checks'], { metric: 'CLI external checks' });
+  assert.deepEqual(checks, { external: true, available: true, round: 1, checks: details.checks });
+  assert.deepEqual(
+    await api.tool(
+      'omdc_task_read',
+      {
+        action: 'external',
+        project,
+        task: saved.postId,
+        fields: ['checks'],
+      },
+      'MCP external checks',
+    ),
+    checks,
+  );
+  const imported = cli(['task', 'brief', saved.postId, ...selected]);
+  assert.equal(imported.status, 'review_pending');
+  assert.equal(imported.qa, null);
+  assert.equal(imported.changedFiles, null);
   return task;
 }
 

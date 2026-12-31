@@ -581,18 +581,32 @@ export function verifyWorkspace(
   added: string[] = [],
   removed: string[] = [],
 ) {
+  return verifiedChange(dir, base, commit, tree, paths, added, removed).diff;
+}
+export function verifiedChange(
+  dir: string,
+  base: string,
+  commit: string,
+  tree: string,
+  paths: string[],
+  added: string[] = [],
+  removed: string[] = [],
+) {
   return guarded(() => {
     dir = reviewCopy(dir, base);
     const current = clean(dir, surviving(dir, paths, added, removed), 'review', !!removed.length);
+    const record = query(dir, 'cat-file', 'commit', oid(commit));
     if (
       current.base !== oid(commit) ||
       current.branch !== 'review' ||
-      !query(dir, 'cat-file', 'commit', commit).startsWith(
-        'tree ' + oid(tree) + '\nparent ' + oid(base) + '\nauthor ',
-      )
+      !record.startsWith('tree ' + oid(tree) + '\nparent ' + oid(base) + '\nauthor ')
     )
       reject(changed, 409);
-    return difference(dir, base, tree, paths, added, removed);
+    const separator = record.indexOf('\n\n');
+    return {
+      diff: difference(dir, base, tree, paths, added, removed),
+      commitMessage: separator < 0 ? undefined : record.slice(separator + 2),
+    };
   });
 }
 export function applyWorkspace(

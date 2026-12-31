@@ -22,6 +22,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import {
   applyWorkspace,
+  verifiedChange,
   checkoutCheckBase,
   checkoutCheckTree,
   commitWorkspace,
@@ -185,6 +186,10 @@ test('원본은 승인까지 그대로이고 검토한 커밋만 한 번 반영�
   assert.equal(git(dir, 'rev-list', 'HEAD'), commit + '\n' + base);
   assert.equal(git(dir, 'rev-list', 'HEAD').includes(first), false);
   assert.equal(verifyWorkspace(dir, base, commit, tree, paths), diff);
+  assert.deepEqual(verifiedChange(dir, base, commit, tree, paths), {
+    diff,
+    commitMessage: git(dir, 'log', '-1', '--format=%B', commit),
+  });
   assert.match(diff, /소스\/계산 함수\.ts/);
   assert.match(diff, /\+export const result = 2;/);
   assert.throws(() => verifyWorkspace(dir, base, commit, base, paths), { statusCode: 409 });

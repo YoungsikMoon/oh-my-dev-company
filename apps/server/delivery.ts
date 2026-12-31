@@ -12,7 +12,7 @@ import { projectInfo, aiSettings } from './aiSettings.ts';
 import { assertBrowserScope } from './browserReview.ts';
 import { digest } from './analysisPolicy.ts';
 import { activeBoard, reject } from './projects.ts';
-import { applyWorkspace, verifyWorkspace } from './developmentGit.ts';
+import { applyWorkspace, verifiedChange } from './developmentGit.ts';
 
 export type Snapshot = Pick<
   Delivery,
@@ -184,7 +184,7 @@ export function delivery(
   )
     reject('최신 보고와 검토한 변경이 일치하지 않습니다. 다시 확인해 주세요.', 409);
   const dir = workspacePath(db, id);
-  const diff = verifyWorkspace(dir, base, commit, tree, paths, added, removed);
+  const { diff, commitMessage } = verifiedChange(dir, base, commit, tree, paths, added, removed);
   if (digest(diff) !== snapshot.diffHash) reject('검토한 변경 내역이 달라졌습니다.', 409);
   if (approved && !snapshot.appliedAt) {
     if (snapshot.browserScenarioHash) assertBrowserScope(root, snapshot.browserScenarioHash);
@@ -213,6 +213,7 @@ export function delivery(
     base,
     branch,
     commit,
+    commitMessage,
     tree,
     checks,
     ...(snapshot.checkStatuses !== undefined && {

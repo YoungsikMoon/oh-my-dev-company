@@ -12,6 +12,7 @@ import type { AutomaticGoal, Replan, changedPlan } from './goalLoop.ts';
 import { editPaths, type Edit } from './developmentEdits.ts';
 export type Proposal = { edits: Edit[]; tests: Case[] };
 export type Submission = ReturnType<typeof verifyResult> & {
+  brief?: import('../../packages/contracts/reportBrief.ts').ReportExplanation;
   repair?: ReturnType<typeof changedPlan>;
   goalReview?: import('../../packages/contracts/goal.ts').GoalReview;
   assignments?: Assignment[];

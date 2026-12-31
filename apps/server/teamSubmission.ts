@@ -10,6 +10,7 @@ import { safeNote } from './memoryPolicy.ts';
 import { reject } from './projects.ts';
 import type { Runner, TeamSession } from './teamSession.ts';
 import type { TeamTurn } from './teamTurn.ts';
+import { readExplanation } from './reportBrief.ts';
 
 export type ValidatedSubmission = ReturnType<typeof validateSubmission>;
 
@@ -172,6 +173,8 @@ export function validateSubmission(
     result.questionTo = patch.questionTo;
   }
 
+  const qa = stage === 'qa' ? (patch ?? JSON.parse(answer.text)) : undefined;
+  if (qa) result.brief = readExplanation(qa.brief);
   const memoryProposal =
     stage === 'qa' &&
     !noFiles &&
@@ -179,7 +182,7 @@ export function validateSubmission(
     result.status === 'done' &&
     result.references.length &&
     material.length
-      ? proposedCheck((patch ?? JSON.parse(answer.text)).memoryProposal, material)
+      ? proposedCheck(qa.memoryProposal, material)
       : undefined;
   return { patch, result, fileIssue, memoryProposal };
 }

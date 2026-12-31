@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
+  ExternalPostInput,
   FollowInput,
   Mode,
   PolicyInput,
@@ -9,11 +10,12 @@ import type {
   RunSettings,
 } from '../../packages/contracts/index.ts';
 import { instructionOnly } from '../../packages/contracts/ai.ts';
+import { isExternalReport } from '../../packages/contracts/externalReport.ts';
 import { aiSettings } from './aiSettings.ts';
 import { claimImages } from './chatImages.ts';
 import { repairRequest } from './ciRepair.ts';
 import { access, liveSettings } from './liveQueue.ts';
-import { responseLanguage } from './responseLanguage.ts';
+import { displayLanguage, responseLanguage } from './responseLanguage.ts';
 import { snapshot } from './projects.ts';
 import { scenario } from './scenario.ts';
 import { claimSkillFrames } from './skillFrames.ts';
@@ -81,6 +83,16 @@ export function insertPost(db: DatabaseSync, input: PostInput, sample = false): 
       ? { ...input, workflow: input.mode === 'development' ? 'development' : 'analysis' }
       : input,
   );
+  const { postId, createdAt } = insertPostRow(db, input, settings, sample);
+  if (input.goal !== undefined) {
+    const goal = initialGoal(db, postId, input.goal, input.live);
+    if (input.live) settings.goal = goal;
+  }
+  const runId = beginRound(db, postId, 1, input, createdAt, settings, sample, legacy);
+  return { postId, runId };
+}
+
+function insertPostRow(db: DatabaseSync, input: PostInput, settings: RunSettings, sample = false) {
   const postId = sample ? 'b26' : randomUUID();
   const createdAt = now();
   execute(
@@ -99,12 +111,151 @@ export function insertPost(db: DatabaseSync, input: PostInput, sample = false): 
     settings.criteria,
     settings.restrictions,
   );
-  if (input.goal !== undefined) {
-    const goal = initialGoal(db, postId, input.goal, input.live);
-    if (input.live) settings.goal = goal;
-  }
-  const runId = beginRound(db, postId, 1, input, createdAt, settings, sample, legacy);
-  return { postId, runId };
+  return { postId, createdAt };
+}
+
+function externalInput(value: unknown): ExternalPostInput {
+  const fields = [
+    'projectId',
+    'boardId',
+    'projectVersion',
+    'title',
+    'instruction',
+    'report',
+    'details',
+  ];
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    Object.keys(value).some((k) => !fields.includes(k))
+  )
+    fail(422, '요청 항목을 확인해 주세요.');
+  const data = value as Record<string, unknown>;
+  const text = (field: string, limit: number, id = false) => {
+    const raw = data[field];
+    if (
+      typeof raw !== 'string' ||
+      !raw.trim() ||
+      raw.length > limit ||
+      /[\0\uD800-\uDFFF]/u.test(raw) ||
+      (id && raw.trim() !== raw)
+    )
+      fail(422, '필수 항목 또는 글자 수를 확인해 주세요.');
+    return raw.trim();
+  };
+  const { projectVersion, details } = data;
+  if (details !== undefined && !isExternalReport(details)) fail(422, '요청 항목을 확인해 주세요.');
+  if (
+    typeof projectVersion !== 'number' ||
+    !Number.isSafeInteger(projectVersion) ||
+    projectVersion < 1
+  )
+    fail(422, '요청 항목을 확인해 주세요.');
+  return {
+    projectId: text('projectId', 120, true),
+    boardId: text('boardId', 120, true),
+    projectVersion,
+    title: text('title', 120),
+    instruction: text('instruction', 3000),
+    report: text('report', 12000),
+    ...(details && { details }),
+  };
+}
+
+// Match serde_json::Value::sort_all_objects when a retry changes JSON field order.
+function orderedDetails(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(orderedDetails);
+  if (!value || typeof value !== 'object') return value;
+  const data = value as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.keys(data)
+      .sort()
+      .map((k) => [k, orderedDetails(data[k])]),
+  );
+}
+
+export function recordExternal(db: DatabaseSync, key: string, body: unknown) {
+  const { projectId, boardId, projectVersion, title, instruction, report, details } =
+    externalInput(body);
+  return command(
+    db,
+    key,
+    [
+      'external-post',
+      projectId,
+      boardId,
+      projectVersion,
+      title,
+      instruction,
+      report,
+      ...(details ? [orderedDetails(details)] : []),
+    ],
+    () => {
+      const project = required(
+        one<{ version: number }>(db, 'SELECT version FROM projects WHERE id=?', projectId),
+      );
+      if (project.version !== projectVersion)
+        fail(409, '다른 창에서 설정이 바뀌었습니다. 최신 내용을 확인해 주세요.');
+      const language = displayLanguage();
+      const settings: RunSettings = {
+        ...snapshot(db, projectId, boardId, {}),
+        members: [],
+        collaboration: '',
+        external: true,
+        ...(details && { externalReport: details }),
+        responseLanguage: language,
+      };
+      const { postId, createdAt } = insertPostRow(
+        db,
+        { projectId, boardId, title, instruction, mode: 'analysis' },
+        settings,
+      );
+      const runId = randomUUID();
+      // Publish the supplied report in this same transaction. Never create a
+      // simulation plan, employee assignment, live ticket or delivery manifest.
+      execute(
+        db,
+        `INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt,closedAt,settings)
+        VALUES(?,?,1,?,'analysis','succeeded',?,?,?)`,
+        runId,
+        postId,
+        instruction,
+        createdAt,
+        createdAt,
+        JSON.stringify(settings),
+      );
+      publish(
+        db,
+        { id: runId, postId, seq: 0 },
+        {
+          seq: 1,
+          kind: 'round.closed',
+          status: 'succeeded',
+          add: [
+            {
+              id: 'S',
+              role: 'owner',
+              title: language === 'en' ? 'External work recorded' : '외부 작업 등록',
+              parents: [],
+              state: 'passed',
+            },
+            {
+              id: 'F',
+              role: 'system',
+              title: language === 'en' ? 'External report' : '외부 작업 보고',
+              parents: ['S'],
+              state: 'passed',
+            },
+          ],
+          report: { kind: 'report', source: 'external', owner: 'external', summary: report },
+        },
+        {},
+        createdAt,
+      );
+      return { postId, runId };
+    },
+  );
 }
 
 export function followUp(db: DatabaseSync, key: string, postId: string, input: FollowInput) {

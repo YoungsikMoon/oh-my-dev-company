@@ -1,6 +1,15 @@
 -- Shared by Axum and Node. Callers append the scope and search predicates.
 -- Only public comments update the preview, never tool output or a future plan.
 SELECT p.*, (json_extract(r.settings,'$.live') IS NOT NULL) actual,
+       json_extract(r.settings,'$.external') external,
+       -- A submitted headline may claim success even when the submitter
+       -- marked a check failed. No effect on actual QA or approval state.
+       CASE WHEN json_extract(r.settings,'$.external') THEN (
+           SELECT CASE max(CASE json_extract(c.value,'$.status')
+              WHEN 'failed' THEN 2 WHEN 'passed' THEN 0 ELSE 1 END)
+              WHEN 2 THEN 'failed' WHEN 1 THEN 'partial' END
+           FROM json_each(r.settings,'$.externalReport.checks') c
+       ) END externalCheck,
        r.round, r.id runId, r.status, g.state githubState,
        decision.completedAt, coalesce(decision.revision,0) completionRevision,
        r.closedAt IS NOT NULL AND (g.state IS NULL OR g.state IN ('succeeded','failed','cancelled')) done,

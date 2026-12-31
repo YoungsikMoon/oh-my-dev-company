@@ -3,7 +3,7 @@ import { useId, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
 import { Check, Copy, X, ArrowLeft } from 'lucide-react';
 import { workflows } from './channelPresets.ts';
-import { type PolicyInput, type Project } from '../../../packages/contracts/index.ts';
+import type { ExternalPostInput, PolicyInput, Project } from '../../../packages/contracts/index.ts';
 import { defaultMode, type Execution } from './execution';
 import { useAiChoice } from './AiChoice';
 import { useTaskFrames } from './TaskFrames';
@@ -11,6 +11,7 @@ import { WorkflowSelect, ModeSelect } from './WorkOptions';
 import { startForm, taskTargets, type TaskForm } from './newTaskForm';
 import { channelLabel, boardPath } from './domainView';
 import { TaskDiscussion } from './TaskDiscussion';
+import { ExternalPost } from './ExternalPost';
 import { promptText, resumeDiscussion, type TaskEditor } from './taskPlanning';
 import type { GoalInput } from '../../../packages/contracts/goal.ts';
 import { draftGoal } from './goalView';
@@ -25,6 +26,7 @@ type Props = {
   edit: (next: TaskEditor) => void;
   blocked: boolean;
   busy: boolean;
+  record?: (body: ExternalPostInput) => void;
   close: () => void;
 } & (
   | { practice: true; execution: 'demo'; submit?: never; connect?: never }
@@ -58,7 +60,19 @@ export function NewTask(props: Props) {
       ),
   );
   const [uploading, setUploading] = useState(false);
+  const [recording, setRecording] = useState(false);
   const locked = busy || uploading || recovery.preparing;
+  if (recording && props.record)
+    return (
+      <ExternalPost
+        projects={props.projects}
+        form={form}
+        record={props.record}
+        blocked={props.blocked}
+        busy={busy}
+        back={() => setRecording(false)}
+      />
+    );
   return (
     <Dialog
       open
@@ -87,7 +101,13 @@ export function NewTask(props: Props) {
         {reviewing ? (
           <TaskReview {...props} recovery={recovery} uploading={setUploading} />
         ) : (
-          <TaskDiscussion {...props} recovery={recovery} />
+          <TaskDiscussion
+            {...props}
+            recovery={recovery}
+            openRecord={
+              !props.practice && props.record && !locked ? () => setRecording(true) : undefined
+            }
+          />
         )}
       </DialogContent>
     </Dialog>

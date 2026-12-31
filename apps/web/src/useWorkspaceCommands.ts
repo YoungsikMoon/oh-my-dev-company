@@ -89,7 +89,8 @@ export function useWorkspaceCommands(
   }
 
   const blocked = busy || !!pending || !online;
-  const pendingSupported = pending && acceptsCommand(conn.execution, pending.path, pending.body);
+  const pendingSupported =
+    pending && acceptsCommand(conn.execution, pending.path, pending.body, pending.execution);
 
   async function configure(command: Pending) {
     if (sending.current) return false;
@@ -139,7 +140,7 @@ export function useWorkspaceCommands(
       return;
     }
     if (sending.current || !online || (pending && pending.key !== command.key)) return;
-    if (!acceptsCommand(conn.execution, command.path, command.body)) {
+    if (!acceptsCommand(conn.execution, command.path, command.body, command.execution)) {
       notify(tr('desk.requestUnavailableInThisEnvironment'));
       return;
     }
@@ -193,14 +194,15 @@ export function useWorkspaceCommands(
       }
       const result = await execute(command);
       setPending(null);
-      if (path === '/posts') {
-        drafts.clearTask(command.key);
+      if (path === '/posts' || path === '/external-posts') {
+        if (path === '/posts') drafts.clearTask(command.key);
+        else drafts.closeTask();
         go({
           project: String(command.body.projectId),
           board: typeof command.body.boardId === 'string' ? command.body.boardId : undefined,
           post: result.postId,
         });
-        notify(tr('desk.taskCreated'));
+        notify(path === '/posts' ? tr('desk.taskCreated') : tr('tasks.externalRecorded'));
       } else if (path.endsWith('/cancel')) {
         setStop('');
         notify(tr('desk.stopRequested'));
@@ -234,7 +236,12 @@ export function useWorkspaceCommands(
     }
   }
   function send(path: string, body: Record<string, unknown>, key: string = crypto.randomUUID()) {
-    void submit({ path, body, key });
+    void submit({
+      path,
+      body,
+      key,
+      ...(path === '/external-posts' && { execution: conn.execution }),
+    });
   }
   return {
     onTaskDeleted,

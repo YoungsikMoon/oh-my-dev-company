@@ -14,6 +14,7 @@ import { reject } from './projects.ts';
 import type { TeamSession } from './teamSession.ts';
 import type { TeamTurn } from './teamTurn.ts';
 import type { TeamAttempt } from './teamEvents.ts';
+import { explanationSchema } from './reportBrief.ts';
 
 export function buildTeamPrompt(
   session: TeamSession,
@@ -293,22 +294,27 @@ export function buildTeamPrompt(
 
   return {
     prompt,
-    schema: propose
-      ? {
-          ...output,
-          required: [...output.required, 'memoryProposal'],
-          properties: { ...output.properties, memoryProposal: { type: 'string' } },
-        }
-      : allowQuestion
+    schema:
+      stage === 'qa'
         ? {
             ...output,
-            ...(auto && { required: [...output.required, 'questionTo'] }),
+            required: [...output.required, 'brief', ...(propose ? ['memoryProposal'] : [])],
             properties: {
               ...output.properties,
-              ...(auto && { questionTo: { type: 'string', enum: ['', ...unit!.targets!] } }),
-              status: { type: 'string', enum: ['done', 'blocked', 'needs_help'] },
+              brief: explanationSchema,
+              ...(propose && { memoryProposal: { type: 'string' } }),
             },
           }
-        : output,
+        : allowQuestion
+          ? {
+              ...output,
+              ...(auto && { required: [...output.required, 'questionTo'] }),
+              properties: {
+                ...output.properties,
+                ...(auto && { questionTo: { type: 'string', enum: ['', ...unit!.targets!] } }),
+                status: { type: 'string', enum: ['done', 'blocked', 'needs_help'] },
+              },
+            }
+          : output,
   };
 }

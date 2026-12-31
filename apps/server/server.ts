@@ -540,6 +540,13 @@ export function createOffice(opts: Options) {
       line: q.line === undefined ? undefined : number(q.line, 1),
     });
   });
+  // A complete report may exceed the normal JSON limit in UTF-8. No live
+  // options are accepted on this route, regardless of the office mode.
+  app.post(api + '/external-posts', { bodyLimit: 128 * 1024 }, async (req, reply) => {
+    const result = store.recordExternal(key(req), req.body);
+    reply.code(201);
+    return result;
+  });
   app.post(api + '/posts', async (req, reply) => {
     const b = input(req.body, [
       'projectId',

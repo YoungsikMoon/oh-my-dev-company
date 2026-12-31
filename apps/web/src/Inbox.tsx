@@ -1,4 +1,5 @@
 import { t as tr, locale } from './i18n.ts';
+import { readableText } from './readableText';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import {
@@ -469,7 +470,10 @@ export function Inbox({
             boardPath(owner, row.boardId);
           const action = filter === 'attention' ? decisionTarget(row) : undefined;
           const pinned = pins.ids.includes(row.id);
-          const preview = action?.label || taskPreview(row.title, row.preview || row.instruction);
+          const preview =
+            row.external && row.externalCheck
+              ? tr(row.externalCheck === 'failed' ? 'tasks.failedChecks' : 'tasks.partialChecks')
+              : action?.label || taskPreview(row.title, row.preview || row.instruction);
           return (
             <article
               ref={view.post === row.id ? selectedRow : undefined}
@@ -501,7 +505,7 @@ export function Inbox({
                 </span>
                 <span className="job-title">
                   {row.unread && <i role="img" aria-label={tr('desk.newReports')} />}
-                  <b title={row.title}>{row.title}</b>
+                  <b title={row.title}>{readableText(row.title).text}</b>
                 </span>
                 {preview && (
                   <span className="job-preview" title={preview}>
@@ -510,6 +514,9 @@ export function Inbox({
                 )}
                 <span className="job-foot">
                   <Status post={row} />
+                  {row.external === 1 && (
+                    <span className="job-comments">{tr('tasks.externalWork')}</span>
+                  )}
                   {row.commentCount > 0 && (
                     <span
                       className="job-comments"

@@ -7,6 +7,7 @@ pub(super) const OPS: &[&str] = &[
     "task.discuss",
     "task.draft",
     "task.submit",
+    "task.record",
     "task.comment",
     "task.chat",
     "task.reply",
@@ -112,36 +113,75 @@ fn reserve(
     args: &Value,
     preview: bool,
 ) -> Result<Reservation> {
-    crate::input::fields(
-        args,
-        &[
-            "project",
-            "task",
-            "domain",
-            "channel",
-            "title",
-            "text",
-            "message",
-            "revision",
-            "requestId",
-            "dryRun",
-            "confirm",
-            "draft",
-            "mode",
-            "turns",
-        ],
-    )?;
-    for k in [
-        "project", "domain", "channel", "title", "mode", "message", "text",
-    ] {
-        if args.get(k).is_some() && !args[k].is_string() {
+    if op == "task.record" {
+        crate::input::fields(
+            args,
+            &[
+                "project",
+                "domain",
+                "channel",
+                "title",
+                "text",
+                "report",
+                "details",
+                "requestId",
+                "confirm",
+                "dryRun",
+            ],
+        )?;
+        for k in ["project", "domain", "channel", "title"] {
+            text(&args[k], 120)?;
+        }
+        text(&args["text"], 3000)?;
+        text(&args["report"], 12000)?;
+        if let Some(details) = args.get("details")
+            && !crate::external_report::valid(details)
+        {
             return Err(invalid());
         }
+        if ["confirm", "dryRun"]
+            .iter()
+            .any(|k| args.get(*k).is_some_and(|v| !v.is_boolean()))
+            || preview && args["confirm"] == true
+        {
+            return Err(invalid());
+        }
+        if args.get("requestId").is_some() {
+            request_id(args)?;
+        }
+    } else {
+        crate::input::fields(
+            args,
+            &[
+                "project",
+                "task",
+                "domain",
+                "channel",
+                "title",
+                "text",
+                "message",
+                "revision",
+                "requestId",
+                "dryRun",
+                "confirm",
+                "draft",
+                "mode",
+                "turns",
+            ],
+        )?;
+        for k in [
+            "project", "domain", "channel", "title", "mode", "message", "text",
+        ] {
+            if args.get(k).is_some() && !args[k].is_string() {
+                return Err(invalid());
+            }
+        }
     }
-    if ["text", "title"]
+    if ["text", "title", "report"]
         .iter()
         .filter_map(|k| args[k].as_str())
         .any(reads::sensitive)
+        || args.get("details").is_some_and(reads::sensitive_details)
     {
         return Err(Error::new(
             422,
@@ -157,7 +197,10 @@ fn reserve(
         (reads::resolve_project(&tx, args, &a.grants)?, None)
     };
     let level = a.grants[&project].as_str().ok_or_else(denied)?;
-    let work = matches!(op, "task.submit" | "task.cancel" | "task.report-apply");
+    let work = matches!(
+        op,
+        "task.submit" | "task.record" | "task.cancel" | "task.report-apply"
+    );
     if (work && level != "work") || level == "read" {
         return Err(denied());
     }
@@ -168,11 +211,10 @@ fn reserve(
         // Keep the reservation so an expired private draft never runs a second time.
         clear_private(&tx, false)?;
         let id = key(request_id(args)?);
-        let canonical = args
-            .as_object()
-            .ok_or_else(invalid)?
-            .iter()
-            .collect::<std::collections::BTreeMap<_, _>>();
+        // API 1 arguments were flat. Keep the same ordering for those and
+        // canonicalize nested details when switching between CLI and MCP.
+        let mut canonical = args.clone();
+        canonical.sort_all_objects();
         let fp = digest(&serde_json::to_string(&(op, &project, &task, canonical))?);
         if let Some((prior, result, status)) = tx
             .query_row(
@@ -347,7 +389,7 @@ fn reserve(
     if task.is_none()
         && !matches!(
             op,
-            "task.submit" | "task.preview" | "task.discuss" | "task.draft"
+            "task.submit" | "task.record" | "task.preview" | "task.discuss" | "task.draft"
         )
     {
         return Err(invalid());
@@ -453,6 +495,23 @@ async fn run(
         key(request_id(args)?)
     };
     let action = match op {
+        "task.record" => {
+            body = json!({"projectId":t.project,"boardId":t.board["id"],"projectVersion":t.project_version,
+                "title":args["title"],"instruction":args["text"],"report":args["report"]});
+            meta["title"] = text(&args["title"], 120)?.into();
+            meta["reportLength"] = text(&args["report"], 12000)?.encode_utf16().count().into();
+            if let Some(details) = args.get("details") {
+                body["details"] = details.clone();
+                meta["detailFields"] =
+                    json!(details.as_object().unwrap().keys().collect::<Vec<_>>());
+            }
+            meta["external"] = true.into();
+            meta["recorded"] = (!preview).into();
+            meta["aiExecuted"] = false.into();
+            meta["callLimit"] = 0.into();
+            meta["selectedFiles"] = 0.into();
+            "record"
+        }
         "task.preview" | "task.submit" => {
             body = submission(t, args, o.demo)?;
             meta["mode"] = body["mode"].clone();
@@ -600,8 +659,18 @@ async fn run(
         return Ok(meta);
     }
     let a = auth.clone();
-    o.sql(move |db| a.check(db)).await?;
-    let result = http::post(o, &route, key, body).await?;
+    let result = if op == "task.record" {
+        // No worker or source preview. Recheck the grant in the same database
+        // closure as the desktop command so revoked clients cannot record.
+        o.sql(move |db| {
+            a.check(db)?;
+            crate::commands::record_external(db, &key, &body)
+        })
+        .await?
+    } else {
+        o.sql(move |db| a.check(db)).await?;
+        http::post(o, &route, key, body).await?
+    };
     for k in [
         "postId",
         "runId",

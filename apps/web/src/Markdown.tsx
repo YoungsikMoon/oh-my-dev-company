@@ -5,6 +5,8 @@ import type { Run } from '../../../packages/contracts/index.ts';
 import { blocks, previewText, replyPreview, reportParagraphs, spans } from './chatMarkdown';
 import { linkedText, References, useSources } from './ChatFiles';
 import { reportFiles, reportOutline } from './chatFileLinks';
+import { readableText } from './readableText';
+import { CommitId } from './CommitId';
 import './chat.css';
 
 function Code({ text, lang, preview }: { text: string; lang: string; preview: boolean }) {
@@ -51,6 +53,7 @@ export const Markdown = memo(function Markdown({
   runId,
   report,
   reply = false,
+  fileLinks = true,
   prose = !!report || reply,
 }: {
   text: string;
@@ -58,12 +61,13 @@ export const Markdown = memo(function Markdown({
   runId?: string;
   report?: { title: string; lead?: string; run?: Run };
   reply?: boolean;
+  fileLinks?: boolean;
   prose?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const parent = useSources();
   useTranslation();
-  const scope = parent && runId ? { ...parent, runId } : parent;
+  const scope = !fileLinks ? null : parent && runId ? { ...parent, runId } : parent;
   const { body: source, files } = scope ? reportFiles(text, scope.root) : { body: text, files: [] };
   const members = report?.run?.settings?.members;
   const evidence = report?.run?.evidence;
@@ -80,8 +84,13 @@ export const Markdown = memo(function Markdown({
         review: strip(evidence?.Q2 || evidence?.Q),
       })
     : { main: source };
-  const preview = !collapsible ? body : reply ? replyPreview(body) : previewText(body, prose);
-  const long = preview !== body;
+  const compact = reply ? readableText(body) : { text: body, ids: [] };
+  const preview = !collapsible
+    ? compact.text
+    : reply
+      ? replyPreview(compact.text)
+      : previewText(compact.text, prose);
+  const long = preview !== compact.text;
   const collapsed = long && !open;
   function inline(content: string) {
     return spans(content).map(({ kind, text }, index) => {
@@ -98,7 +107,7 @@ export const Markdown = memo(function Markdown({
       className={prose ? 'om-markdown om-report-text' : 'om-markdown'}
       data-reply={reply || undefined}
     >
-      {blocks(collapsed ? preview : body).map((b, i) => {
+      {blocks(collapsed ? preview : compact.text).map((b, i) => {
         switch (b.kind) {
           case 'code':
             return <Code key={i} text={b.text} lang={b.lang} preview={collapsed} />;
@@ -153,6 +162,17 @@ export const Markdown = memo(function Markdown({
             return <p key={i}>{inline(b.text)}</p>;
         }
       })}
+      {compact.ids.length > 0 && (
+        <details className="report-original">
+          <summary>{tr('tasks.technical')}</summary>
+          <div className="report-identifiers">
+            {compact.ids.map((id) => (
+              <CommitId key={id} id={id} />
+            ))}
+          </div>
+          <div className="report-raw">{body}</div>
+        </details>
+      )}
       {long && (
         <button
           type="button"

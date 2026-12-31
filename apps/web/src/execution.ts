@@ -64,7 +64,8 @@ export function teamChoice(turnBudget?: number) {
   return { auto: true, turns: turnBudget ?? defaultTurnBudget } as const;
 }
 
-export function executionLabel(actual: boolean, mode?: Mode) {
+export function executionLabel(actual: boolean, mode?: Mode, external = false) {
+  if (external) return tr('tasks.externalWork');
   if (!actual) return tr('workflow.simulation');
   return mode === 'development'
     ? tr('workflow.codexIsolatedDevelopment')
@@ -101,7 +102,13 @@ export function unavailableReason(
 }
 
 // A previous session may have left a command pending. Never replay across execution modes.
-export function acceptsCommand(execution: Execution, path: string, body: Record<string, unknown>) {
+export function acceptsCommand(
+  execution: Execution,
+  path: string,
+  body: Record<string, unknown>,
+  original?: Execution,
+) {
+  if (path === '/external-posts') return execution === original;
   if (path.endsWith('/apply')) return execution === 'codex';
   if (path !== '/posts' && !path.endsWith('/follow-ups')) return true;
   return execution === 'demo' ? !body.live : execution === 'codex' && !!body.live;

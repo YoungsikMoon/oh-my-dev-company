@@ -1,8 +1,8 @@
-# OMDC v1.1.0 화면 둘러보기
+# OMDC v1.3.0 화면 둘러보기
 
-[한국어 사용 안내](../README.ko.md) · [English](tour-en.md) · [Windows x64 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip) · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.1.0/OMDC-1.1.0-windows-x64.zip.sha256)
+[한국어 사용 안내](../README.ko.md) · [English](tour-en.md) · [Windows x64 다운로드](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.3.0/OMDC-1.3.0-windows-x64.zip) · [SHA-256](https://github.com/YoungsikMoon/oh-my-dev-company/releases/download/v1.3.0/OMDC-1.3.0-windows-x64.zip.sha256)
 
-주문 목록의 검색 조건을 유지하는 업무를 예로 들어, 첫 의논부터 최종 보고 검토까지 살펴보세요. 화면에는 가상 자료만 사용했습니다. 이미지를 누르면 원래 크기로 볼 수 있습니다.
+주문 목록에서 검색 조건을 유지하는 업무를 의논하고 최종 보고까지 검토해 보세요. [다른 도구에서 끝낸 작업을 등록하는 방법](#external)도 소개합니다. 화면에는 가상 자료만 사용했습니다. 이미지를 누르면 원래 크기로 볼 수 있습니다.
 
 <a id="first-launch"></a>
 
@@ -10,7 +10,7 @@
 
 ZIP 전체를 풀고 **omdc.exe**를 여세요. 처음에는 두 언어가 함께 표시됩니다. **한국어**를 선택하세요. 기존 대표실은 저장한 언어로 바로 열립니다.
 
-[![한국어와 영어 중 하나를 선택하는 첫 화면](images/first-run-110.jpg)](images/first-run-110.jpg)
+[![한국어와 영어 중 하나를 선택하는 첫 화면](images/first-run-130.jpg)](images/first-run-130.jpg)
 
 <a id="workspace"></a>
 
@@ -20,23 +20,23 @@ ZIP 전체를 풀고 **omdc.exe**를 여세요. 처음에는 두 언어가 함�
 
 **주문 관리 → 기본 → 일반 업무**에서 **주문 목록 검색 조건 유지**를 여세요. 대화를 읽으면 직원들이 어떤 작업을 했고 무엇을 검토해야 하는지 알 수 있습니다.
 
-[![예시 프로젝트의 주문 업무와 대화, 검토 대기 상태](images/office-ko-110.jpg)](images/office-ko-110.jpg)
+[![예시 프로젝트의 주문 업무와 대화, 검토 대기 상태](images/office-ko-130.jpg)](images/office-ko-130.jpg)
 
 ### 담당 직원 확인하기
 
 **조직도**에서 업무를 배정하는 기술이사와 개발·검토 담당자를 확인하세요. 이름은 변경할 수 있는 AI 직원의 별칭입니다. 실제 인물의 참여나 보증을 의미하지 않습니다.
 
-[![AI 직원 10명의 역할과 보고 관계](images/org-ko-110.jpg)](images/org-ko-110.jpg)
+[![AI 직원 10명의 역할과 보고 관계](images/org-ko-130.jpg)](images/org-ko-130.jpg)
 
 ## 업무 의논하기
 
 **새 업무 지시 → 의논하기**에서 주문 목록으로 돌아왔을 때 검색 조건과 페이지 번호를 유지해 달라고 요청해 보세요.
 
-[![주문 목록으로 돌아올 때 유지할 조건을 기술이사와 의논하는 화면](images/new-task-ko-110.jpg)](images/new-task-ko-110.jpg)
+[![주문 목록으로 돌아올 때 유지할 조건을 기술이사와 의논하는 화면](images/new-task-ko-130.jpg)](images/new-task-ko-130.jpg)
 
 **프롬프트 만들기**를 누르면 지시 초안이 열립니다. 업무를 시작하기 전에 제목, 완료 기준과 제한 사항을 확인하세요. 초안을 직접 고치거나 더 의논할 수 있습니다.
 
-[![주문 목록의 검색 조건과 페이지를 복원하는 기준과 원본 반영 제한](images/task-draft-ko-110.jpg)](images/task-draft-ko-110.jpg)
+[![주문 목록의 검색 조건과 페이지를 복원하는 기준과 원본 반영 제한](images/task-draft-ko-130.jpg)](images/task-draft-ko-130.jpg)
 
 <a id="attachments"></a>
 
@@ -44,11 +44,11 @@ ZIP 전체를 풀고 **omdc.exe**를 여세요. 처음에는 두 언어가 함�
 
 예시 업무의 **대화**에서 출고 현황 이미지와 센터별 목표를 담은 Word 문서를 입력창에 끌어 놓으세요. 데모에서는 OpenAI에 전송하지 않고도 미리보기를 체험할 수 있습니다.
 
-[![출고 현황 이미지와 검수 기준 문서를 함께 첨부한 질문](images/attachments-ko-110.jpg)](images/attachments-ko-110.jpg)
+[![출고 현황 이미지와 검수 기준 문서를 함께 첨부한 질문](images/attachments-ko-130.jpg)](images/attachments-ko-130.jpg)
 
 문서 이름을 누르면 이 PC에서 읽은 본문이 보입니다. 민감한 내용이 있으면 첨부를 빼고 수정하세요. 실제 업무에서는 **이번 요청에만 OpenAI로 전송**을 선택해야 허용한 자료가 전달됩니다.
 
-[![문서에서 추출한 센터별 목표와 집계 기준 미리보기](images/attachment-preview-ko-110.jpg)](images/attachment-preview-ko-110.jpg)
+[![문서에서 추출한 센터별 목표와 집계 기준 미리보기](images/attachment-preview-ko-130.jpg)](images/attachment-preview-ko-130.jpg)
 
 메시지 하나에 이미지와 파일을 합쳐 **6개**, 추출한 텍스트를 합쳐 **30,000자**까지 첨부할 수 있습니다.
 
@@ -64,23 +64,43 @@ ZIP 전체를 풀고 **omdc.exe**를 여세요. 처음에는 두 언어가 함�
 
 **업무 흐름**을 열어 보세요. 디자이너와 개발자가 나눠서 진행한 일이 독립 검토 단계에서 합쳐집니다.
 
-[![직원 두 명이 나눠 맡은 업무가 독립 검토로 이어지는 과정](images/flow-ko-110.jpg)](images/flow-ko-110.jpg)
+[![직원 두 명이 나눠 맡은 업무가 독립 검토로 이어지는 과정](images/flow-ko-130.jpg)](images/flow-ko-130.jpg)
 
 **보완 요청**을 누르면 3쪽에서 새로고침했을 때 1쪽으로 돌아간다는 검토 결과가 보입니다. 오른쪽에서 선행 작업과 검토 결과, 다음 담당자를 확인하세요. 이어지는 수정과 재검증 카드를 열어 결과를 비교해 보세요.
 
-[![페이지 초기화에 대한 품질 검증 담당자의 보완 요청과 개발자에게 전달된 업무](images/flow-detail-ko-110.jpg)](images/flow-detail-ko-110.jpg)
+[![페이지 초기화에 대한 품질 검증 담당자의 보완 요청과 개발자에게 전달된 업무](images/flow-detail-ko-130.jpg)](images/flow-detail-ko-130.jpg)
 
 ## 최종 보고 검토하기
 
-**최종 보고**에서 결론과 근거, 남은 위험을 읽어 보세요. 대표가 **업무 완료**를 누를 때까지 업무는 **검토 대기**로 남습니다. 원본 반영과 GitHub 푸시에는 별도 승인이 필요합니다.
+**대화**와 **최종 보고**에서 변경 사항과 검증 결과를 먼저 확인하세요. **미확인·위험**과 **대표 결정**을 읽고, 자세한 내용은 **보고 원문과 근거**를 펼쳐 보세요. 이전 보고서를 다시 열어도 AI를 호출하거나 원문을 바꾸지 않습니다.
 
-[![대표의 업무 완료 결정을 기다리는 최종 보고](images/report-ko-110.jpg)](images/report-ko-110.jpg)
+대표가 **업무 완료**를 누를 때까지 업무는 **검토 대기**로 남습니다. 원본 반영과 GitHub 푸시에는 별도 승인이 필요합니다.
+
+[![대표의 업무 완료 결정을 기다리는 최종 보고](images/report-ko-130.jpg)](images/report-ko-130.jpg)
+
+<a id="external"></a>
+
+## 다른 도구에서 끝낸 작업 등록하기
+
+1. **새 업무 지시**를 열고 의논을 시작하기 전에 **외부 작업 등록**을 누르세요. 프로젝트, 도메인, 업무 채널을 선택하세요.
+2. **제목**, **요청 내용**, **작업 결과 및 검증 내역**을 입력하세요. **변경 내용과 검증 자료 추가 (선택)**를 펼치면 검사별 결과, 남은 위험과 원본 반영 여부도 기록할 수 있습니다.
+3. **검토 대기로 등록**을 누르면 새 업무 번호가 생깁니다. **검토 대기**에서 해당 업무를 열고 **최종 보고**를 확인하세요.
+
+OMDC는 외부 작업을 등록할 때 AI를 실행하거나 소스 파일을 전송하지 않습니다. 제출한 결과를 별도로 검증하거나 변경 사항을 원본에 반영하지도 않습니다.
+
+아래 예시에서 제출자는 주문 목록으로 돌아오면 검색 조건과 스크롤 위치가 복원된다고 보고했습니다. 제출 기록에 따르면 가상 주문 100건의 조회 시간은 **240 ms에서 180 ms**로 줄었습니다. 실제 데이터에서는 확인하지 않았습니다.
+
+[![주문 목록 복원에 관한 외부 보고와 제출자가 기록한 조회 시간, 원본 미반영 상태](images/external-ko-130.jpg)](images/external-ko-130.jpg)
+
+**외부 제출 자료**는 OMDC가 직접 검증한 기록과 구분됩니다. 이 업무는 대표의 검토를 기다리고 있으며, 제출자는 원본에 반영하지 않았다고 기록했습니다.
+
+[CLI와 MCP](agent-tools.md#외부-자료를-항목별로-등록하고-확인하기)에서는 변경 전후 측정값을 함께 등록하고 필요한 항목만 조회할 수 있습니다.
 
 ## 언어 바꾸기
 
 **전역 설정 → 언어**에서 표시 언어와 AI 응답 언어를 따로 정할 수 있습니다. 이전 대화는 원문으로 유지됩니다.
 
-[![표시 언어와 AI 응답 언어를 따로 선택하는 설정 화면](images/language-ko-110.jpg)](images/language-ko-110.jpg)
+[![표시 언어와 AI 응답 언어를 따로 선택하는 설정 화면](images/language-ko-130.jpg)](images/language-ko-130.jpg)
 
 <a id="registration"></a>
 

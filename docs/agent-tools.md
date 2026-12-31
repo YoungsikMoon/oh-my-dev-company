@@ -99,6 +99,62 @@ MCP에서는 `omdc_task_read`의 `action`을 각각 `brief`, `goal`, `goal-histo
 - `task comment`는 메모를 남긴다. `task chat`과 `task reply`는 기술이사에게 전달한다. `task discuss`, `task draft`, `task followup`으로 의논하거나 초안을 만든 뒤 내용을 검토한다. 실제 지시는 `task submit`에서 시작한다. 프로젝트에 설정한 실행 한도는 자동으로 적용된다. 도메인만 정하고 채널을 기술이사에게 맡기려면 `task draft`에 `--domain`을 지정한다. 채널까지 확정했다면 `--channel`을 함께 사용한다. 미리보기는 `task preview` 또는 `--dry-run`을 사용한다. 미리보기 자체는 권한이나 실제 실행 성공을 보장하지 않는다.
 - 유료 호출과 변경 요청에는 사용자 지시를 확인한 뒤 `--confirm`과 요청마다 고유한 `--request-id`를 준다. 기존 업무에는 최신 요약의 `--revision`도 필요하다. 응답이 유실되면 동일한 요청 ID와 입력으로 결과를 확인한다. 충돌·결과 불명 상태에서 새 ID로 재실행하지 않는다. 승인 대기와 QA 통과를 구분한다.
 
+## 외부에서 끝낸 작업 등록
+
+프로젝트의 **대화·업무 관리** 권한으로 `task record`를 사용한다. 원래 요청은 `--text`, 변경 내용과 검증 결과, 미확인 사항은 `--report`에 적는다. 긴 보고서는 `--report` 대신 `--report-stdin`으로 UTF-8 표준 입력에서 읽을 수 있다. 인증 정보나 로컬 절대 경로는 제외한다.
+
+```powershell
+.\omdc-cli.exe task record --project "예제" --domain "개발" --channel "기능 개발" --title "목록 조회 개선" --text "조회 지연을 줄여 주세요." --report "격리 환경에서 쿼리를 수정하고 회귀 검사를 통과했습니다. 원본은 그대로입니다." --dry-run --json
+```
+
+1. 미리보기에서 프로젝트, 도메인, 채널과 `selectedFiles: 0`, `callLimit: 0`을 확인한다.
+2. 등록 지시를 확인한 뒤 `--dry-run`을 `--request-id <고유한-ID>`와 `--confirm`으로 바꾼다. MCP에서는 `omdc_task_write`의 `action`을 `record`로 지정하고 `project`, `domain`, `channel`, `title`, `text`, `report`를 전달한다. 미리보기에는 `dryRun`, 등록에는 `requestId`와 `confirm`을 사용한다.
+3. 반환된 `postId`로 `task brief`와 `task report`를 조회한다. 새 업무는 `external: true`, `review_pending`으로 등록된다. OMDC는 소스 전송, AI 실행, QA 검증, 원본 반영을 수행하지 않는다. 대표가 앱에서 보고를 검토한 뒤 직접 업무를 완료한다.
+
+### 외부 자료를 항목별로 등록하고 확인하기
+
+1.3부터는 위의 필수 입력을 유지하면서 선택 자료를 함께 보낼 수 있다. 먼저 `capabilities`의 `externalReport`가 참인지 확인한다. 1.2에서는 기존 `report`만 사용한다. 결론과 사용자가 체감할 변화를 먼저 쓰고, 실패한 검사와 대표가 결정할 사항은 본문에도 짧게 남긴다. 근거가 없는 커밋 설명이나 결과 수치는 비워 둔다.
+
+다음은 PowerShell 7에서 가상의 자료를 미리 보는 예다. CLI에서는 `--details`에 JSON 문자열을 주거나 `--details-stdin`으로 UTF-8 JSON을 전달한다. 표준 입력은 한 항목에만 사용할 수 있다. MCP에서는 `omdc_task_write`의 `record`에 `details` 객체를 추가한다.
+
+```powershell
+$details = @{
+  summary = '검색한 목록을 다시 열 때 대기 시간이 줄었습니다.'
+  changes = @('목록을 다시 열면 직전 검색 결과를 보여 줍니다.')
+  commits = @(@{id='a1b2c3d4'; title='검색 결과 재사용'})
+  files = @(@{path='src/list.ts'; kind='modified'; added=3; removed=1})
+  checks = @(@{name='작은 화면'; status='failed'; detail='검색 버튼이 가려집니다.'})
+  metrics = @(@{name='같은 검색 재시도'; before='2초'; after='1초'})
+  risks = @('실제 운영 환경에서는 아직 측정하지 않았습니다.')
+  original = 'unchanged'
+  next = '작은 화면에서 버튼을 다시 확인한 뒤 반영 여부를 결정해 주세요.'
+}
+$details | ConvertTo-Json -Depth 4 -Compress | .\omdc-cli.exe task record --project "예제" --domain "개발" --channel "기능 개발" --title "목록 조회 개선" --text "조회 지연을 줄여 주세요." --report "다시 여는 시간이 줄었지만 작은 화면 검사는 실패했습니다. 원본은 그대로입니다." --details-stdin --dry-run --json
+```
+
+미리보기에서 `detailFields`로 접수할 항목을 확인한다. 자료가 있어도 `selectedFiles`는 0이다. 입력한 경로는 설명이며 파일이나 작업본을 열지 않는다. 접수할 때도 같은 자료를 함께 전달한다. 공백을 압축한 `details`의 한도는 UTF-8 기준 32 KiB이며, 연동 요청 전체는 64 KiB 이하다. 하나 이상의 항목을 입력하고 상세 한도는 `omdc-cli schema task record --json`에서 확인한다.
+
+| 항목 | 입력 방법 |
+| --- | --- |
+| `summary`, `next` | 핵심 결과와 필요한 결정·후속 조치를 각 600자 이내로 쓴다. |
+| `changes`, `risks` | 주요 변경과 미확인 사항을 각각 20건까지, 건당 400자 이내로 쓴다. |
+| `commits` | 50건까지 7~64자리 16진수 `id`를 기록하고 확인한 `title`만 덧붙인다. |
+| `files` | 100건까지 `/`로 구분한 상대 경로 `path`를 쓴다. `kind`는 `added`, `modified`, `deleted`, `moved` 중 하나다. `added`, `removed`는 줄 수를 알 때만 적는다. |
+| `checks` | 32건까지 `name`과 `status`를 쓴다. `passed`, `failed`, `skipped`, `unknown` 중 하나를 고르고 필요하면 `detail`에 근거를 적는다. |
+| `metrics` | 20건까지 `name`에 측정 조건을, `before`와 `after`에 단위가 같은 측정값을 문자열로 쓴다. |
+| `original` | 제출자가 파악한 원본 상태를 `applied`, `unchanged`, `unknown` 중 하나로 표시한다. |
+
+등록 후에는 `task external` 또는 `omdc_task_read`의 `external`을 사용한다. 기본 응답은 제출된 요약, 위험, 원본 상태, 후속 조치와 항목별 건수다. 검사 자료가 있으면 `counts.failed`가 실패 건수를 알려 준다. 업무 번호와 회차는 실제 값으로 바꾼다.
+
+```powershell
+.\omdc-cli.exe task external 1 --project "예제" --round 1 --fields checks,risks --json
+.\omdc-cli.exe task external 1 --project "예제" --round 1 --fields commits,files --json
+```
+
+MCP의 `fields`에는 `["checks","risks"]`처럼 배열을 쓴다. 전체 자료가 필요할 때만 `--full`을 사용한다. `external: true`는 제출자가 작성했다는 표시다. `available: false`이면 구조화된 자료가 없는 회차이므로 `task report`에서 본문을 읽는다. 누락된 검사는 통과로 해석하지 않는다. 경로가 제외되면 `omittedFiles`로 개수를, 민감한 문구 등이 가려지면 `redactedOrShortened`로 확인한다.
+
+**외부 제출 내용은 승인이나 OMDC의 검증 이력에 영향을 주지 않는다.** `task tests`는 OMDC가 기록한 검사만, `task brief`의 `originalModified`는 OMDC의 원본 변경 여부만 나타낸다. 제출자가 반영했다고 적더라도 OMDC는 실제 원본이나 Git 이력을 조회하지 않는다.
+
 ## Codex 및 다른 MCP 클라이언트
 
 표준 입출력으로 `omdc-cli.exe mcp serve`를 실행한다. 서버는 `omdc_status`, `omdc_workspace`, `omdc_task_list`, `omdc_task_read`, `omdc_task_wait`, `omdc_task_write` 여섯 도구를 제공한다. 프로젝트와 API 권한은 CLI와 동일하다. 같은 동작을 두 경로에서 반복 호출하지 않는다. [MCP 도구 목록 캐시 규격](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching)에 따라 서버와 도구 목록에만 60초짜리 비공개 캐시 정보를 제공한다. 앱에서 등록하면 Codex 설정 파일의 `[mcp_servers.omdc]`에 실행 경로와 인자만 들어간다. 스킬은 Codex 홈의 `skills/omdc` (기본 `~/.codex/skills/omdc`)에 설치한다. 기존 동명 항목과 직접 수정한 파일은 덮어쓰지 않는다.
@@ -111,7 +167,7 @@ MCP에서는 `omdc_task_read`의 `action`을 각각 `brief`, `goal`, `goal-histo
 
 ## 개발 검증
 
-`npm.cmd run build`, `npm.cmd run native:test`, `npm.cmd run qa -- scripts/agent-verify.mjs` 순으로 실행한다. 마지막 검사는 임의 포트와 임시 키를 사용해 데모 업무 하나를 만들고, CLI·MCP의 결과와 권한 차단, 재접속, 중복 요청, 응답 크기를 대조한다. 실제 모델이나 GitHub를 사용하지 않는다. 응답 길이는 요청 내용과 회차에 따라 달라진다.
+`npm.cmd run build`, `npm.cmd run native:test`, `npm.cmd run qa -- scripts/agent-verify.mjs` 순으로 실행한다. 마지막 검사는 임의 포트와 임시 키를 사용해 데모 업무와 외부 보고를 등록하고, CLI·MCP의 선택 조회 결과와 권한 차단, 재접속, 중복 요청, 응답 크기를 대조한다. 실제 모델이나 GitHub를 사용하지 않는다. 응답 길이는 요청 내용과 회차에 따라 달라진다.
 
 v0.7.0 격리 시나리오에서 같은 업무의 HTTP 상세 응답은 2,485바이트, CLI 요약은 704바이트였다. `id,status,round,revision,qa` 다섯 항목을 골라 조회한 결과는 CLI 129바이트, MCP 387바이트였다. 이 비교에는 모델에 전달하는 스킬 지침, 도구 목록, 이전 대화가 포함되지 않는다. 실제 사용 토큰이나 청구액 절감률을 뜻하지 않는다.
 

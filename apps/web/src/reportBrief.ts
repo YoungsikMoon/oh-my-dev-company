@@ -5,8 +5,39 @@ import { isCurrent, matchesDelivery, matchesRound, type WorkScope } from './resu
 
 type Changes = {
   review?: Delivery;
-  parsed?: { files: { path: string }[]; added: number; removed: number } | null;
+  parsed?: { files: { path: string; movedFrom?: string }[]; added: number; removed: number } | null;
 };
+
+// Use the reviewed snapshot, or the last integration run in an older history.
+// A passing headline cannot overwrite an independently recorded failure.
+export function reportFacts(scope: WorkScope, delivery: Changes = {}) {
+  const { run, report } = scope;
+  const events = run.events.filter((e) => e.seq <= run.seq);
+  const closed = events.findLast((e) => e.kind === 'round.closed' && e.report)?.report;
+  const brief = closed && (!closed.id || closed.id === report?.id) ? closed.brief : undefined;
+  const review =
+    delivery.review && matchesDelivery(scope, delivery.review) ? delivery.review : undefined;
+  const last = events.findLast(
+    (e) => e.activity?.node === 'I' && e.activity.names.length,
+  )?.activity;
+  const checks = review?.checkStatuses?.length
+    ? review.checks.map(
+        (text, i) => ({ text, status: review.checkStatuses?.[i] ?? 'unverified' }) as const,
+      )
+    : brief?.checks.length
+      ? brief.checks
+      : (last?.names ?? []).map(
+          (text, i) => ({ text, status: last?.checkStatuses?.[i] ?? 'unverified' }) as const,
+        );
+  return {
+    brief,
+    checks,
+    failed:
+      checks.some((c) => c.status === 'failed') ||
+      !!brief?.checks.some((c) => c.status === 'failed'),
+    partial: checks.some((c) => c.status === 'unverified'),
+  };
+}
 
 // Only use prose for the description. The model cannot set the state of a
 // check, change the file count or claim approval by writing it in the report.
@@ -45,7 +76,7 @@ function lastReview(events: FlowEvent[]) {
 
 export function briefReport(scope: WorkScope, delivery: Changes = {}) {
   const { run, post, report } = scope;
-  if (!report || !matchesRound(scope)) return;
+  if (!report || report.external || run.settings?.external || !matchesRound(scope)) return;
   const events = run.events.filter((e) => e.seq <= run.seq);
   const closed = events.findLast((e) => e.kind === 'round.closed' && e.report);
   if (
@@ -140,10 +171,13 @@ export function briefReport(scope: WorkScope, delivery: Changes = {}) {
       ? tr('workflow.readOnlyNoChanges')
       : tr('workflow.noConfirmedChanges');
   if (dev && passed) {
+    const endpoints =
+      diff && diff.files.flatMap((f) => (f.movedFrom ? [f.movedFrom, f.path] : [f.path]));
     const match =
       diff &&
+      endpoints &&
       (!paths ||
-        (paths.length === diff.files.length && diff.files.every((f) => paths.includes(f.path))));
+        (paths.length === endpoints.length && endpoints.every((path) => paths.includes(path))));
     files = match
       ? diff.files.length +
         tr('workflow.added') +
@@ -181,5 +215,16 @@ export function briefReport(scope: WorkScope, delivery: Changes = {}) {
   else if (post.completedAt) decision = tr('workflow.noFurtherDecisions');
   else if (pending) decision = tr('workflow.decideWhetherToApplyChangesStartingANew');
   else if (dev && !applied) decision = tr('workflow.checkLocalChangesFirst');
+  const facts = reportFacts(scope, delivery);
+  if (live && facts.failed) {
+    return {
+      conclusion: tr('tasks.failedChecks'),
+      changes: tr('workflow.expandTheOriginalReportAndEvidence'),
+      checks: tr('delivery.failed'),
+      files,
+      risk: tr('workflow.reviewIncompleteStepsAndTheReasonForStopping'),
+      decision: tr('workflow.decideWhetherToReviseRemainingWork'),
+    };
+  }
   return { conclusion, changes, checks, files, risk, decision };
 }

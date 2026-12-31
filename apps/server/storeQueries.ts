@@ -263,6 +263,7 @@ export function detail(db: DatabaseSync, id: string, scope?: PostScope): PostDet
         db,
         `
         SELECT c.id,c.postId,c.runId,r.round,r.mode,(json_extract(r.settings,'$.live') IS NOT NULL) actual,json_extract(r.settings,'$.workflow') workflow,
+        json_extract(r.settings,'$.external') external,
         json_extract(r.settings,'$.members[0].name') leadName,json_extract(r.settings,'$.members[0].position') leadPosition,c.parentId,c.kind,c.body,c.createdAt,
                CASE WHEN c.kind='report' AND r.mode='development' AND r.status='succeeded'
                          AND json_extract(r.settings,'$.live') IS NOT NULL AND json_valid(r.plan)

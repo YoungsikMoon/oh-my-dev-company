@@ -1,4 +1,6 @@
 import type { Domain } from './domains.ts';
+import type { ExternalReport } from './externalReport.ts';
+export type { ExternalReport } from './externalReport.ts';
 export type { Domain, DomainFields, DomainMemory, DomainDraft, DomainCommand } from './domains.ts';
 export type Mode = 'analysis' | 'development';
 export const presets = {
@@ -130,6 +132,10 @@ export function parallelTeam(turns: LiveChoice['turns']) {
   return turns === 4 || turns === 6;
 }
 export interface RunSettings {
+  /** A submitted external report has no simulated or live employee activity. */
+  external?: true;
+  /** Statements from the external author. Never grant file access or establish QA or delivery. */
+  externalReport?: ExternalReport;
   /** Fixed when a round is queued. Records from v1.0 used Korean. */
   responseLanguage?: 'ko' | 'en';
   /** This round did not share a stored goal. Do not infer retry consent. */
@@ -163,6 +169,15 @@ export interface Managed {
   projectId: string;
   boardId?: string;
   version: number;
+}
+export interface ExternalPostInput {
+  projectId: string;
+  boardId: string;
+  projectVersion: number;
+  title: string;
+  instruction: string;
+  report: string;
+  details?: ExternalReport;
 }
 export interface PostInput extends PolicyInput {
   goal?: import('./goal.ts').GoalInput;
@@ -204,6 +219,8 @@ export const postStatuses = [
 ] as const;
 export type PostStatus = (typeof postStatuses)[number];
 export interface Post extends Omit<PostInput, 'goal'> {
+  externalCheck?: 'failed' | 'partial' | null;
+  external?: number | null;
   // The CEO's decision belongs to this run, independent of the model's result.
   completedAt?: string | null;
   completionRevision?: number;
@@ -234,6 +251,7 @@ export interface Post extends Omit<PostInput, 'goal'> {
   approvalPending: boolean;
 }
 export interface Comment {
+  external?: number | null;
   localOnly?: true;
   imageCount?: number;
   fileCount?: number;
@@ -340,6 +358,7 @@ export interface FlowEvent {
   evidence?: string[];
   message?: { from: string; to: string; kind: string; text: string };
   report?: {
+    brief?: import('./reportBrief.ts').ReportBrief;
     goalReview?: import('./goal.ts').GoalReview;
     summary: string;
     id?: string;
@@ -356,6 +375,7 @@ export interface FlowEvent {
 }
 export type CheckStatus = 'passed' | 'failed' | 'unverified';
 export interface Delivery {
+  commitMessage?: string;
   approvalScope: string;
   added?: string[];
   removed?: string[];

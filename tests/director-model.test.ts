@@ -104,6 +104,53 @@ function fixture() {
 
 const chat = { purpose: 'chat', text: '그럼 그렇게 해주세요.' } as const;
 const data = (prompt: string) => JSON.parse(prompt.split('\n').at(-1)!);
+test('새 보고를 질문하면 저장된 설명과 검사 상태만 사용하고 원본 로그는 전달하지 않는다', () => {
+  const { post, run } = fixture();
+  const report = post.comments[2];
+  report.body = '취소 주문의 합계가 다릅니다.\n### 검증 범위\n실패 · hidden-test\n잘못된 성공 주장';
+  run.seq++;
+  post.status = run.status = 'failed';
+  run.events.push({
+    seq: run.seq,
+    status: run.status,
+    kind: 'round.closed',
+    createdAt: date,
+    report: {
+      id: report.id,
+      source: 'team_records',
+      summary: report.body,
+      brief: {
+        conclusion: '취소 주문의 합계가 다릅니다.',
+        review: 'skipped',
+        approval: 'none',
+        changes: [],
+        impact: '',
+        problem: '',
+        solution: '',
+        next: '',
+        unverified: [],
+        risks: [],
+        performance: [],
+        references: [],
+        checks: [
+          { status: 'failed', text: '실패 · hidden-test' },
+          { status: 'unverified', text: '미검증 · hidden' },
+        ],
+      },
+    },
+  });
+  const prompt = buildDirectorPrompt(post, run, { ...chat, parentId: report.id }, []);
+  assert.equal(prompt.split('취소 주문의 합계가 다릅니다.').length, 2);
+  assert.doesNotMatch(prompt, /hidden|잘못된 성공 주장/);
+  assert.deepEqual(data(prompt).current.evidence.checkRecords, {
+    passed: 0,
+    failed: 1,
+    unverified: 1,
+  });
+  assert.equal(data(prompt).current.evidence.review, 'skipped');
+  assert.match(report.body, /hidden-test/);
+});
+
 test('선택한 댓글·보고와 반영된 보완을 한 번만 보내고 발화자와 시점은 유지한다', () => {
   const { post, run } = fixture();
   post.comments.at(-1)!.body +=

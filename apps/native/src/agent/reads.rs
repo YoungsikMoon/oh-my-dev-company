@@ -20,6 +20,16 @@ pub(super) fn sanitize(raw: &str, limit: usize) -> String {
 pub(super) fn sensitive(raw: &str) -> bool {
     raw.lines().any(safe::sensitive)
 }
+// Only after validating the contract. Full hexadecimal commit IDs would
+// otherwise match the credential heuristic for long alphanumeric strings.
+pub(super) fn sensitive_details(value: &Value) -> bool {
+    match value {
+        Value::Object(map) => map.iter().any(|(k, v)| k != "id" && sensitive_details(v)),
+        Value::Array(items) => items.iter().any(sensitive_details),
+        Value::String(s) => sensitive(s),
+        _ => false,
+    }
+}
 use safe::{label, text};
 
 // Use the same post and approval semantics as the desktop board.
@@ -201,10 +211,10 @@ fn tasks(db: &Connection, args: &Value, grants: &Value, page: &Page) -> Result<V
         AND ((?3 IS NULL AND ?4 IS NULL) OR EXISTS(
             SELECT 1 FROM task_channels t JOIN boards b ON b.id=t.boardId AND b.projectId=p.projectId
             WHERE t.postId=p.id AND (?3 IS NULL OR b.domainId=?3) AND (?4 IS NULL OR b.id=?4)))),
-        summary AS (SELECT id,number,title,projectId,boardId,round,version,commentCount,updatedAt,{STATUS} state FROM inbox),
+        summary AS (SELECT id,number,title,projectId,boardId,round,version,commentCount,updatedAt,external,{STATUS} state FROM inbox),
         page AS (SELECT *,COUNT(*) OVER() total FROM summary WHERE ?5='all' OR state=?5
                  ORDER BY updatedAt DESC,id DESC LIMIT ?6 OFFSET ?7)
-        SELECT id,number,title,projectId,boardId,round,{REVISION},state,total
+        SELECT id,number,title,projectId,boardId,round,{REVISION},state,total,external
         FROM page s ORDER BY updatedAt DESC,id DESC");
     let mut stmt = db.prepare(&query)?;
     let mut rows = stmt.query(params![
@@ -223,12 +233,14 @@ fn tasks(db: &Connection, args: &Value, grants: &Value, page: &Page) -> Result<V
     let mut total = 0;
     while let Some(row) = rows.next()? {
         total = row.get(8)?;
-        items.push(
-            json!({"id":row.get::<_,String>(0)?,"number":row.get::<_,i64>(1)?,
+        let mut item = json!({"id":row.get::<_,String>(0)?,"number":row.get::<_,i64>(1)?,
             "title":label(&row.get::<_,String>(2)?),"projectId":row.get::<_,String>(3)?,
             "channelId":row.get::<_,String>(4)?,"round":row.get::<_,i64>(5)?,
-            "revision":row.get::<_,i64>(6)?,"status":row.get::<_,String>(7)?}),
-        );
+            "revision":row.get::<_,i64>(6)?,"status":row.get::<_,String>(7)?});
+        if row.get::<_, Option<bool>>(9)?.unwrap_or(false) {
+            item["external"] = true.into();
+        }
+        items.push(item);
     }
     if items.is_empty() && page.offset > 0 {
         return Err(stale());
@@ -287,6 +299,7 @@ pub(super) fn read(db: &Connection, op: &str, args: &Value, grants: &Value) -> R
         | "task.changes"
         | "task.comments"
         | "task.report"
+        | "task.external"
         | "task.report-history"
         | "task.files"
         | "task.diff"

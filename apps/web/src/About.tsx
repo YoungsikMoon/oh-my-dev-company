@@ -87,14 +87,25 @@ function UpdateActions() {
 function Changes({ release }: { release: Release }) {
   const english = language() === 'en';
   const changes =
-    english && release.version === '1.1.0'
+    english && release.version === '1.3.0'
       ? [
-          { title: tr('desk.languagePreferences'), description: tr('desk.newProfiles') },
-          { title: tr('desk.teamAliases'), description: tr('desk.newTeamAliases') },
-          { title: tr('desk.tasksAndChat'), description: tr('desk.futureRuns') },
-          { title: tr('desk.checksAndStatus'), description: tr('desk.statusPolicy') },
+          { title: tr('tasks.reportResults'), description: tr('tasks.reportRelease') },
+          { title: tr('tasks.reviewChanges'), description: tr('tasks.changesRelease') },
+          { title: tr('tasks.externalWork'), description: tr('tasks.detailsRelease') },
         ]
-      : release.changes;
+      : english && release.version === '1.2.0'
+        ? [
+            { title: tr('tasks.recordExternal'), description: tr('tasks.externalRelease') },
+            { title: tr('tasks.externalReview'), description: tr('tasks.externalReviewRelease') },
+          ]
+        : english && release.version === '1.1.0'
+          ? [
+              { title: tr('desk.languagePreferences'), description: tr('desk.newProfiles') },
+              { title: tr('desk.teamAliases'), description: tr('desk.newTeamAliases') },
+              { title: tr('desk.tasksAndChat'), description: tr('desk.futureRuns') },
+              { title: tr('desk.checksAndStatus'), description: tr('desk.statusPolicy') },
+            ]
+          : release.changes;
   return (
     <ul className="about-changes" lang={changes === release.changes ? 'ko' : 'en'}>
       {changes.map((item, i) => (
@@ -127,7 +138,7 @@ function ReleaseHistory() {
           <details key={release.version}>
             <summary>
               {label}
-              {language() === 'en' && release.version !== '1.1.0' && (
+              {language() === 'en' && !['1.1.0', '1.2.0', '1.3.0'].includes(release.version) && (
                 <small lang="ko">한국어</small>
               )}
               <ChevronDown size={16} aria-hidden="true" />

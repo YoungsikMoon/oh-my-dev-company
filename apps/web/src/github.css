@@ -14,20 +14,17 @@
 }
 .gh-panel :is(h2, h3) {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   font-size: 16px;
-}
-.gh-panel h3 span {
-  margin-left: auto;
-  color: var(--accent);
-  font-size: 13px;
 }
 .gh-panel small,
 .gh-panel p {
   color: var(--muted);
 }
 .gh-panel .gh-risk,
+.gh-panel .rd-partial,
 .gh-panel [role='alert'],
 .gh-panel strong {
   color: var(--warning);
@@ -47,6 +44,17 @@
   display: grid;
   min-width: 0;
   gap: 8px;
+}
+.gh-result {
+  border-left: 2px solid var(--line);
+  padding-inline-start: 12px;
+}
+.gh-result summary {
+  color: var(--accent);
+  font-size: 13px;
+}
+.gh-result details[open] > summary {
+  margin-bottom: 8px;
 }
 .gh-panel fieldset {
   margin: 6px 0;

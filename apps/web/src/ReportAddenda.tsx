@@ -270,8 +270,9 @@ export function ReportAddenda({
         ) : (
           <Markdown
             text={report.body}
-            report={{ title: post.title, lead: report.leadName, run }}
-            runId={report.runId}
+            fileLinks={!report.external}
+            report={report.external ? undefined : { title: post.title, lead: report.leadName, run }}
+            runId={report.external ? undefined : report.runId}
             collapsible={false}
           />
         )}

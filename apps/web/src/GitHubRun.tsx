@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { api, explain } from './api';
+import { githubStatus, recordedCommitUrl } from './githubStatus';
 
 export type GitHubStage = {
   id: string;
@@ -88,10 +89,12 @@ export function GitHubSummary({ id }: { id: string }) {
   return (
     <div>
       <div className="om-meta" role="status">
-        {d.report ?? 'GitHub · ' + (d.stages.at(-1)?.detail ?? tr('delivery.checking'))}
+        {githubStatus(d)}
       </div>
-      {d.results.map(
-        ({ target, commitUrl, url, run }, index) =>
+      {d.results.map((result, index) => {
+        const { target, url, run } = result;
+        const commitUrl = recordedCommitUrl(result, d.commit);
+        return (
           (commitUrl || url) && (
             <div className="om-buttons" key={index}>
               <span>
@@ -108,8 +111,9 @@ export function GitHubSummary({ id }: { id: string }) {
                 </GitHubLink>
               )}
             </div>
-          ),
-      )}
+          )
+        );
+      })}
     </div>
   );
 }

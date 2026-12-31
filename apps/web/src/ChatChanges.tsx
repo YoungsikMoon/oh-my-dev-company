@@ -3,11 +3,18 @@ import { useId, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@mui/material';
 import { ChevronDown, Files, X } from 'lucide-react';
 import type { Comment } from '../../../packages/contracts/index.ts';
-import { FileKind, FileReview, useDelivery, type DeliveryState } from './DeliveryReview';
+import {
+  FileKind,
+  FileName,
+  FileReview,
+  LineStats,
+  useDelivery,
+  type DeliveryState,
+} from './DeliveryReview';
 import { ReportBrief } from './ReportBriefPanel';
 import { Markdown } from './Markdown';
 import { isCurrent, matchesRound, type WorkScope } from './resultData';
-import type { ReviewFile } from './reviewDiff';
+import { fileLabel, type ReviewFile } from './reviewDiff';
 import './chatChanges.css';
 
 type Props = WorkScope & {
@@ -16,21 +23,17 @@ type Props = WorkScope & {
   showChanges: (id: string) => void;
 };
 
-function Stats({ counts }: { counts: Pick<ReviewFile, 'added' | 'removed'> }) {
-  const { added, removed } = counts;
-  const summary = [
-    tr('chat.additions', { count: added }),
-    tr('chat.deletions', { count: removed }),
-  ].join(', ');
-  return (
-    <span className="rd-stats" role="img" aria-label={summary} title={summary}>
-      <span>+{added}</span>
-      <span>−{removed}</span>
-    </span>
-  );
-}
-
-function Preview({ file, close }: { file: ReviewFile; close: () => void }) {
+function Preview({
+  file,
+  close,
+  runId,
+  applied,
+}: {
+  file: ReviewFile;
+  close: () => void;
+  runId: string;
+  applied?: boolean;
+}) {
   const label = useId();
   const [expanded, setExpanded] = useState(true);
   return (
@@ -44,6 +47,8 @@ function Preview({ file, close }: { file: ReviewFile; close: () => void }) {
       <DialogContent className="rd-dialog rd-expanded">
         <FileReview
           file={file}
+          runId={runId}
+          applied={applied}
           split={false}
           expanded={expanded}
           toggle={() => setExpanded(!expanded)}
@@ -59,23 +64,23 @@ export function ChatReport(props: Props) {
   // Use the same permission and commit checks as the review tab. The chat has no apply action.
   const delivery = useDelivery({ ...props, blocked: true, send: () => {} });
   return (
-    <ReportBrief scope={props} delivery={delivery}>
-      <Markdown
-        text={report.body}
-        runId={run.id}
-        report={{ title: post.title, lead: report.leadName, run }}
-        collapsible={false}
-      />
+    <>
+      <ReportBrief scope={props} delivery={delivery}>
+        <Markdown
+          text={report.body}
+          fileLinks={!report.external}
+          runId={report.external ? undefined : run.id}
+          report={report.external ? undefined : { title: post.title, lead: report.leadName, run }}
+          collapsible={false}
+        />
+      </ReportBrief>
       <ChatChanges {...props} delivery={delivery} />
-    </ReportBrief>
+    </>
   );
 }
 function ChatChanges(props: Props & { delivery: DeliveryState }) {
   const { run, report, post, showChanges } = props;
   const { review, parsed, notice } = props.delivery;
-  const [all, setAll] = useState(false);
-  const [selected, setSelected] = useState<number>();
-  const listId = useId();
   if (
     !(report.actual ?? run.settings?.live) ||
     report.mode !== 'development' ||
@@ -104,7 +109,6 @@ function ChatChanges(props: Props & { delivery: DeliveryState }) {
       ? tr('chat.awaitingApproval')
       : tr('chat.notApplied');
   const { files } = parsed;
-  const file = selected === undefined ? undefined : files[selected];
   return (
     <section className="om-changes" aria-label={tr('chat.updatedFilesByRun', { round: run.round })}>
       <div className="om-changes-heading">
@@ -112,26 +116,64 @@ function ChatChanges(props: Props & { delivery: DeliveryState }) {
         <div>
           <strong>{tr('chat.filesChanged', { count: files.length })}</strong>
           <div className="om-changes-status">
-            <Stats counts={parsed} />
+            <LineStats counts={parsed} />
             <span>{state}</span>
           </div>
         </div>
         {details}
       </div>
+      <ChangeList files={files} runId={run.id} applied={applied} />
+    </section>
+  );
+}
+
+export function ChangeList({
+  files,
+  runId,
+  applied,
+}: {
+  files: ReviewFile[];
+  runId: string;
+  applied?: boolean;
+}) {
+  const [all, setAll] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const listId = useId();
+  const file = files.find((f) => f.path === selected);
+  // Group by directory. Show the exact path on hover and in the comparison.
+  const groups = new Map<string, ReviewFile[]>();
+  for (const f of files) {
+    const folder = fileLabel(f.path).folder;
+    if (!groups.has(folder)) groups.set(folder, []);
+    groups.get(folder)!.push(f);
+  }
+  const rows = [...groups.values()].flat();
+  return (
+    <div className="om-change-list">
       <div id={listId}>
-        {(all ? files : files.slice(0, limit)).map((item, index) => (
-          <button
-            className="om-changes-file"
-            type="button"
-            aria-haspopup="dialog"
-            key={item.path}
-            onClick={() => setSelected(index)}
-          >
-            {(item.created || item.deleted) && <FileKind file={item} />}
-            <bdi>{item.path}</bdi>
-            <Stats counts={item} />
-          </button>
-        ))}
+        {(all ? rows : rows.slice(0, limit)).map((item, index) => {
+          const folder = fileLabel(item.path).folder;
+          return (
+            <div key={item.path}>
+              {groups.size > 1 && (!index || folder !== fileLabel(rows[index - 1].path).folder) && (
+                <div className="om-change-folder" title={folder}>
+                  <bdi>{folder || tr('delivery.rootFolder')}</bdi>
+                </div>
+              )}
+              <button
+                className="om-changes-file"
+                type="button"
+                aria-haspopup="dialog"
+                title={item.path}
+                onClick={() => setSelected(item.path)}
+              >
+                <FileKind file={item} />
+                <FileName file={item} />
+                <LineStats counts={item} />
+              </button>
+            </div>
+          );
+        })}
       </div>
       {files.length > limit && (
         <button
@@ -145,7 +187,9 @@ function ChatChanges(props: Props & { delivery: DeliveryState }) {
           <ChevronDown size={14} aria-hidden="true" />
         </button>
       )}
-      {file && <Preview file={file} close={() => setSelected(undefined)} />}
-    </section>
+      {file && (
+        <Preview file={file} runId={runId} applied={applied} close={() => setSelected(undefined)} />
+      )}
+    </div>
   );
 }
