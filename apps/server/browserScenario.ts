@@ -7,6 +7,7 @@ import {
   browserAssets,
   capturePage,
   expected,
+  interaction,
   validateBrowserScenario,
   type BrowserPlan,
   type Step,
@@ -84,14 +85,22 @@ function controller(session: BrowserSession, mode: BrowserMode) {
     if (response.exceptionDetails) throw Error();
     return response.result.value;
   }
-  async function page(file: string, visit: boolean) {
+  async function page(file: string, visit: boolean, reload = false) {
     const url = origin + '/' + file;
+    let prior = '';
+    if (reload) {
+      const frame = (await send('Page.getFrameTree')).frameTree.frame;
+      if (frame.url !== url || !frame.loaderId) issue('페이지 이동 실패');
+      prior = frame.loaderId;
+      await send('Page.reload', { loaderId: prior });
+    }
     const target = visit ? await send('Page.navigate', { url }) : undefined;
     if (target?.errorText || (visit && !target?.loaderId)) issue('페이지 이동 실패');
     await waitFor(async () => {
       const frame = (await send('Page.getFrameTree')).frameTree.frame;
       return (
         frame.url === url &&
+        frame.loaderId !== prior &&
         (!target || frame.loaderId === target.loaderId) &&
         (await call(loaded, dark))
       );
@@ -100,10 +109,11 @@ function controller(session: BrowserSession, mode: BrowserMode) {
   }
 
   const probe = (id: string, op: 'focused' | 'focus' | 'point') => call(locate, { op, id });
-  async function click(id: string) {
+  async function click(id: string, prepare: () => Promise<void>) {
     const point = await waitFor(() => probe(id, 'point'), '조작 대상 확인 불가');
     if (typeof point !== 'object' || !Number.isFinite(point.x) || !Number.isFinite(point.y))
       issue('조작 대상 확인 불가');
+    await prepare();
     for (const type of ['mousePressed', 'mouseReleased'])
       await send('Input.dispatchMouseEvent', {
         type,
@@ -129,13 +139,36 @@ function controller(session: BrowserSession, mode: BrowserMode) {
       });
     }
   }
-  async function act(step: Step) {
+  type Result = Extract<Step, { op: 'text' | 'api' }>;
+  const matches = (step: Result) =>
+    call(locate, {
+      id: step.id,
+      op: 'text',
+      value: step.op === 'api' ? expected(step.path, step.field) : step.value,
+    });
+  // Only booleans leave the page. A newly inserted or newly revealed result also
+  // counts as a transition. Plain page checks have no interaction prerequisite.
+  const prior = new Map<Result, boolean>();
+  async function act(step: Step, remaining: Step[]) {
+    const prepare = async () => {
+      prior.clear();
+      for (const next of remaining) {
+        if (interaction(next) || next.op === 'visit' || next.op === 'reload') break;
+        if (next.op === 'api' || (next.op === 'text' && next.mode !== 'static'))
+          prior.set(next, (await matches(next)) === true);
+      }
+      const request = remaining[0];
+      session.beginAction(
+        request?.op === 'request' && request.status === 503 ? request.path : undefined,
+      );
+    };
     switch (step.op) {
       case 'page':
       case 'visit':
-        return page(step.file, step.op === 'visit');
+      case 'reload':
+        return page(step.file, step.op === 'visit', step.op === 'reload');
       case 'click':
-        return click(step.id);
+        return click(step.id, prepare);
       case 'focus':
         await waitFor(() => probe(step.id, 'focus'), '키보드 접근 불가');
         break;
@@ -145,13 +178,15 @@ function controller(session: BrowserSession, mode: BrowserMode) {
         break;
       case 'enter':
         if (!(await probe(step.id, 'focused'))) issue('키보드 초점 이동 실패');
+        await prepare();
         return key('Enter');
       case 'select':
+        await prepare();
         if (!(await call(locate, { op: 'select', id: step.id, index: step.index })))
           issue('선택 실패');
         break;
       case 'fill':
-        await click(step.id);
+        await click(step.id, prepare);
         if (!(await probe(step.id, 'focused'))) issue('입력 실패');
         await key('a');
         await send('Input.insertText', { text: step.value });
@@ -160,13 +195,23 @@ function controller(session: BrowserSession, mode: BrowserMode) {
           '입력 실패',
         );
         break;
+      case 'request': {
+        await waitFor(
+          async () => session.statuses.get(step.path) === step.status,
+          'API 요청·응답 확인 실패',
+        );
+        break;
+      }
       case 'api':
       case 'text': {
-        const value = step.op === 'api' ? expected(step.path, step.field) : step.value;
+        if (step.op === 'text' && step.mode === 'unchanged') {
+          if (!prior.get(step) || !(await matches(step))) issue('동작 전후 상태 불일치');
+          break;
+        }
+        if (prior.get(step)) issue('동작 전부터 결과 표시');
         await waitFor(
           async () =>
-            (step.op !== 'api' || session.responses.includes(step.path)) &&
-            (await call(locate, { id: step.id, op: 'text', value })),
+            (step.op !== 'api' || session.responses.includes(step.path)) && (await matches(step)),
           step.op === 'api' ? 'API 응답과 표시 불일치' : '표시 내용 불일치',
         );
         break;
@@ -244,7 +289,7 @@ async function measure(
     check();
     for (const step of plan.steps) {
       steps++;
-      await ui.act(step);
+      await ui.act(step, plan.steps.slice(steps));
       await delay(45);
       check();
     }

@@ -17,7 +17,10 @@ test('대표실은 보안 세션에서만 열리고 조회해도 실제 검토·
     .get('set-cookie')!
     .split(';')[0];
   const read = (query = '') => fetch(base + '/owner' + query, { headers: { ...headers, cookie } });
+  assert.equal((await fetch(base + '/owner/quality', { headers })).status, 401);
   const before = store.detail('b26');
+  assert.equal((await read('/quality')).status, 200);
+  assert.equal((await read('/quality?projectId=unknown')).status, 404);
   const result = await read('?section=decisions&limit=10');
   assert.equal(result.status, 200);
   const page = (await result.json()) as OwnerPage;
@@ -101,6 +104,17 @@ test('대표실은 미해결인 최신 회차를 한 번만 분류하고 오래 
   event('worker', 3, 'tool.observed', {
     execution: { node: 'D', tokens: 30, toolCalls: [{ tokens: 5 }, {}] },
   });
+  const quality = store.ownerQuality(a);
+  assert.doesNotMatch(JSON.stringify(quality), /private|다른 직원/);
+  const metric = quality.find((row: { post: string }) => row.post === 'worker');
+  assert.equal(metric.staff[0].name, '개발 담당');
+  assert.equal(metric.staff[0].tokens, 30);
+  assert.deepEqual(metric.staff[0].tools, [5, null]);
+  assert.equal(
+    quality.find((row: { post: string }) => row.post === 'review').staff[0].tokens,
+    null,
+  );
+  assert.deepEqual(store.ownerQuality(b), []);
   add('confirm', a, 'reconciling');
   add('ci', a);
   github('ci', a, 'failed');

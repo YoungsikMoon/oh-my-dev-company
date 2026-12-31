@@ -574,6 +574,8 @@ test(
     assert.deepEqual(await request('/ai/diagnostics'), { state: 'demo' });
     await request('/ai/diagnostics?path=other', undefined, 422);
     await request(project + '/choose-source', {}, 403);
+    await request(project + '/check-environment', {}, 403);
+    await request(project + '/check-environment', { path: 'other' }, 422);
     await request(project + '/choose-source', { path: 'elsewhere' }, 422);
     await request('/ai/discover', { version: configured.version }, 403);
     const global = await request<AiGlobalSettings>('/ai');

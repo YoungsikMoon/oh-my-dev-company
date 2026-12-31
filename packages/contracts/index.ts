@@ -286,6 +286,7 @@ export interface FlowRoute {
   boardName: string;
 }
 export interface FlowNode {
+  worker?: string;
   route?: FlowRoute;
   assignment?: string;
   files?: string[];

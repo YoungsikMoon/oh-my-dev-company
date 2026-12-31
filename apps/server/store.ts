@@ -44,7 +44,7 @@ import { sharedDomain } from './domainContext.ts';
 import { browserEvidence } from './browserEvidence.ts';
 import { runSource } from './runSource.ts';
 import { command, execute, fail, one, transaction } from './storeDb.ts';
-import { ownerPage, type OwnerFilter } from './owner.ts';
+import { ownerPage, ownerQuality, type OwnerFilter } from './owner.ts';
 import { advance, cancel, publish, tick } from './storeEvents.ts';
 import { create, insertPost, recordExternal, followUp, ciRepair } from './storeRounds.ts';
 import {
@@ -299,6 +299,9 @@ export class Store {
   }
   changes(after: number) {
     return changes(this.db, after);
+  }
+  ownerQuality(projectId?: string) {
+    return ownerQuality(this.db, projectId);
   }
   owner(filter: OwnerFilter = {}) {
     return ownerPage(this.db, filter);

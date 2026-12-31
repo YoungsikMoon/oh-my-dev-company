@@ -10,6 +10,12 @@ Oh My Dev Company (OMDC) es una aplicación para Windows x64 que te permite diri
 
 [Ver más capturas de la interfaz en inglés (v1.3.0)](../../tour-en.md)
 
+**Avance de la versión 1.4.0 (aún sin publicar)**
+
+Varios agentes con el mismo rol pueden trabajar en paralelo. Puedes consultar el consumo de cada agente. Las pruebas de interacción en el navegador comparan el estado anterior y posterior a la acción. Si se desconoce el resultado de la integración continua, queda pendiente de revisión.
+
+En **Check test environment** puedes consultar los requisitos locales. Para ejecutar la suite completa de Vitest, autoriza un solo paquete de confianza por commit de base. El script de prueba debe ser exactamente `vitest run`. No se admiten comandos de shell arbitrarios.
+
 ## Instalación y actualización en Windows
 
 **Si vas a actualizar**, cierra OMDC. En `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data`, haz una copia de seguridad de la base de datos, sus archivos asociados y las copias de trabajo que quieras conservar. Excluye la carpeta `codex-home`, que contiene credenciales.

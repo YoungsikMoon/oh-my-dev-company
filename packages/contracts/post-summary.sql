@@ -12,7 +12,7 @@ SELECT p.*, (json_extract(r.settings,'$.live') IS NOT NULL) actual,
        ) END externalCheck,
        r.round, r.id runId, r.status, g.state githubState,
        decision.completedAt, coalesce(decision.revision,0) completionRevision,
-       r.closedAt IS NOT NULL AND (g.state IS NULL OR g.state IN ('succeeded','failed','cancelled')) done,
+       r.closedAt IS NOT NULL AND (g.state IS NULL OR g.state IN ('succeeded','failed','cancelled','incomplete')) done,
        (SELECT json_group_array(boardId ORDER BY boardId)
         FROM task_routes WHERE postId=p.id) participantBoards,
        (SELECT COUNT(*) FROM comments c WHERE c.postId=p.id) commentCount,

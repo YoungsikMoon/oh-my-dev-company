@@ -8,12 +8,14 @@ import type { Routing } from './teamRouting.ts';
 
 export type Assignment = {
   role: Role;
+  worker?: string;
   task: string;
-  after: Role[];
+  after: string[];
   files: string[];
   readFiles?: string[];
   route?: FlowRoute;
 };
+export const workerKey = (job: Assignment) => job.worker ?? job.role;
 const list = { type: 'array', items: { type: 'string' } };
 export function teamOutput(routing?: Routing) {
   const refs = routing?.options.map((o) => o.ref) ?? [];
@@ -40,6 +42,7 @@ export function teamOutput(routing?: Routing) {
           additionalProperties: false,
           required: [
             'role',
+            'worker',
             'task',
             'after',
             'files',
@@ -48,6 +51,7 @@ export function teamOutput(routing?: Routing) {
           ],
           properties: {
             role: { type: 'string' },
+            worker: { type: 'string' },
             task: { type: 'string' },
             after: list,
             files: list,
@@ -68,20 +72,21 @@ export function assignmentPrompt(
   fileCount?: number,
   fileOperations = false,
 ) {
-  const capacity = Math.min(staff.length, turns - 2);
+  const capacity = turns - 2;
   return (
     [
       'assignments는 주 담당자(role) 기본 1명. 기술이사·독립 QA 별도.' +
         (capacity > 1
-          ? ' 단순 업무는 추가 금지. 다른 전문 범위가 꼭 필요할 때만 총 ' + capacity + '명까지.'
+          ? ' 전문 검토·독립 분업 필수 시만 총 ' + capacity + '명까지.'
           : ' 추가 금지.'),
-      'role 직무 ID, task 책임·완료 기준, after 필수 선행 직무 ID 목록(독립이면 []로 병렬), files 수정 경로. 순환·중복 배정·공동 수정 금지.',
+      'role=활성 직무, worker=직무별 연속 ID(dev,dev2,dev3). 주 담당은 직무 첫 ID.',
+      'task 책임·완료 기준, after 선행 worker 목록([] 병렬), files 수정 경로. 공통 계약·API 선행. 순환·중복·공동 수정 금지.',
       fileCount === 0
         ? '지시 전용 업무입니다. 전원 readFiles와 files는 빈 배열입니다.'
         : (fileCount === undefined
             ? 'sourceFiles가 비면 전원 readFiles와 files는 빈 배열입니다. 그 외에는 '
             : '') +
-          'readFiles는 각자 필요한 sourceFiles만 1개 이상(기존 files 자동 포함). 중복·새 경로 금지. 부족하면 한계를 밝히세요.',
+          'readFiles는 필요한 sourceFiles ≥1(기존 files 자동 포함). 중복·새 경로 금지. 부족 시 명시.',
       ...(routing
         ? [
             'channel·qaChannel은 목적·전문성·도메인 영향에 맞는 channels.ref를 고르되 적합한 곳이 없으면 최초 채널 C1을 유지하세요. domainFrom은 같은 도메인의 purpose·roles 참조, running은 다른 진행 업무 수입니다. capabilities는 허용 스킬 유형·플러그인 스킬 수·MCP 조회 수입니다(누락은 없음). 권한 부족 시 보류합니다.',
@@ -133,7 +138,8 @@ function validateFiles(
   const shared = new Set(paths.map(key));
   const owners = new Set<string>();
   let additions = 0;
-  for (const { role, files, readFiles } of jobs) {
+  for (const job of jobs) {
+    const { role, files, readFiles } = job;
     if (!Array.isArray(files) || files.length > paths.length + 4)
       throw new FileAssignmentError(
         role,
@@ -147,7 +153,7 @@ function validateFiles(
           'Read-only contributors cannot edit files.',
         ),
       );
-    if (folders && role === primary && !files.length)
+    if (folders && workerKey(job) === primary && !files.length)
       throw new FileAssignmentError(
         role,
         tr(
@@ -230,15 +236,17 @@ export function validatePlan(
   routing?: Routing,
   fileOperations = false,
 ) {
-  if (!Array.isArray(raw) || !raw.length || raw.length > turns - 2 || raw.length > roles.length)
+  if (!Array.isArray(raw) || !raw.length || raw.length > turns - 2)
     reject('주 담당자와 독립 QA를 포함한 실행 예산에 맞춰 업무를 배정해야 합니다.');
-  const byRole = new Map<Role, Assignment>();
+  const workers = new Map<string, Assignment>();
+  const counts = new Map<Role, number>();
   const scopes = new Set<string>();
   for (const item of raw) {
     if (
       !item ||
       !roles.includes(item.role) ||
-      byRole.has(item.role) ||
+      (item.worker !== undefined && typeof item.worker !== 'string') ||
+      workers.has(item.worker ?? item.role) ||
       typeof item.task !== 'string' ||
       !cleanMessage(item.task) ||
       item.task.length > 1000 ||
@@ -259,33 +267,59 @@ export function validatePlan(
       !routing && item.readFiles === undefined ? (paths.length === 1 ? paths : []) : item.readFiles;
     if ('route' in item || (!routing && 'channel' in item))
       reject('허용된 채널 별칭만 배정할 수 있습니다.');
-    byRole.set(role, {
+    const worker = item.worker ?? role;
+    counts.set(role, (counts.get(role) ?? 0) + 1);
+    workers.set(worker, {
       role,
+      worker,
       task,
-      after,
+      after: [...after],
       files,
       readFiles,
       ...(routing && { route: routing.resolve(item.channel).route }),
     });
   }
-  if (!byRole.has(primary)) reject('주 담당자의 배정 범위를 확인해 주세요.');
-  const order: Assignment[] = [];
-  const visiting = new Set<Role>();
-  const done = new Set<Role>();
-  function visit(role: Role) {
-    if (done.has(role)) return;
-    const task = byRole.get(role);
-    if (!task || visiting.has(role)) reject('선행 작업이 누락되거나 순환합니다.');
-    visiting.add(role);
-    for (const parent of task.after) visit(parent);
-    visiting.delete(role);
-    done.add(role);
-    order.push(task);
+  // Do not permit a worker alias to impersonate another role or select another profile.
+  for (const [role, count] of counts) {
+    for (let i = 1; i <= count; i++) {
+      const job = workers.get(i === 1 ? role : role + i);
+      if (!job || job.role !== role) reject('활성 직원과 담당 범위, 선행 작업을 확인해 주세요.');
+      if (count === 1) delete job.worker;
+    }
   }
-  for (const role of byRole.keys()) visit(role);
+  if (!workers.has(primary)) reject('주 담당자의 배정 범위를 확인해 주세요.');
+  function sequence() {
+    const order: Assignment[] = [];
+    const visiting = new Set<string>();
+    const done = new Set<string>();
+    function visit(id: string) {
+      if (done.has(id)) return;
+      const task = workers.get(id);
+      if (!task || visiting.has(id)) reject('선행 작업이 누락되거나 순환합니다.');
+      visiting.add(id);
+      for (const parent of task.after) visit(parent);
+      visiting.delete(id);
+      done.add(id);
+      order.push(task);
+    }
+    for (const id of workers.keys()) visit(id);
+    return order;
+  }
+  const order = sequence();
   // A bad file list must never hide a permission, routing or dependency failure.
   validateFiles(order, primary, paths, folders, fileOperations);
-  return order;
+  // A writer reading another writer's contract needs the proposed version.
+  // Independent reviews can still examine the original. Reject circular contracts.
+  const owners = new Map(order.flatMap((j) => j.files.map((f) => [f, workerKey(j)] as const)));
+  for (const job of order) {
+    if (!job.files.length) continue;
+    for (const file of job.readFiles ?? []) {
+      const writer = owners.get(file);
+      if (writer && writer !== workerKey(job) && !job.after.includes(writer))
+        job.after.push(writer);
+    }
+  }
+  return sequence();
 }
 
 // Stop new dispatches on first failure, but keep collecting outcomes from
@@ -312,18 +346,18 @@ export function parallelGuard() {
 // Start a successor when its own inputs are ready. A slow unrelated branch never forms a barrier.
 export async function runPlan<T>(
   order: Assignment[],
-  run: (job: Assignment, inputs: Map<Role, T>, checkPlan: () => void) => Promise<T>,
+  run: (job: Assignment, inputs: Map<string, T>, checkPlan: () => void) => Promise<T>,
 ) {
-  const running = new Map<Role, Promise<T>>();
-  const dependencies = new Map<Role, Set<Role>>();
+  const running = new Map<string, Promise<T>>();
+  const dependencies = new Map<string, Set<string>>();
   const { checkPlan, fail, settle } = parallelGuard();
   for (const job of order) {
-    const upstream = new Set<Role>();
+    const upstream = new Set<string>();
     for (const parent of job.after) {
       for (const ancestor of dependencies.get(parent)!) upstream.add(ancestor);
       upstream.add(parent);
     }
-    dependencies.set(job.role, upstream);
+    dependencies.set(workerKey(job), upstream);
     const work = Promise.all(
       [...upstream].map(async (role) => [role, await running.get(role)!] as const),
     )
@@ -332,11 +366,11 @@ export async function runPlan<T>(
         return run(job, new Map(inputs), checkPlan);
       })
       .catch(fail);
-    running.set(job.role, work);
+    running.set(workerKey(job), work);
   }
   // Do not release any ownership or report completion while a sibling is still running.
   await settle(running.values());
-  const results = new Map<Role, T>();
+  const results = new Map<string, T>();
   for (const [role, work] of running) results.set(role, await work);
   return results;
 }

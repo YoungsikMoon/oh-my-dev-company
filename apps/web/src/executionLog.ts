@@ -8,6 +8,7 @@ export function executionLog(events: FlowEvent[], node: string) {
   const calls: Lookup[] = [];
   // Keep pre-0.15 name-only events and new correlated calls separate.
   const pending = new Map<string, number[]>();
+  const settled = new Set<string>();
   for (const event of events) {
     const activity = event.activity;
     if (activity?.node !== node) continue;
@@ -16,12 +17,16 @@ export function executionLog(events: FlowEvent[], node: string) {
     for (const name of activity.names) {
       const entry = { name, state: activity.state, at: event.createdAt };
       const key = JSON.stringify([name, activity.callRef]);
+      // A provider may repeat terminal notifications. A new call has a new
+      // reference. Old histories without references still pair by name.
+      if (activity.callRef && settled.has(key)) continue;
       const indices = pending.get(key) ?? [];
       if (entry.state === '호출 중') {
         indices.push(calls.length);
         pending.set(key, indices);
         calls.push(entry);
       } else {
+        if (activity.callRef) settled.add(key);
         const index = indices.pop();
         if (index === undefined) calls.push(entry);
         else calls[index] = entry;

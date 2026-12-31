@@ -50,7 +50,9 @@ pub(super) fn validate(targets: &Value) -> Result<()> {
                 "branch",
                 "workflow",
                 "checks",
+                "pullRequest",
                 "deployment",
+                "databaseChange",
                 "rate",
             ],
         )?;
@@ -60,11 +62,14 @@ pub(super) fn validate(targets: &Value) -> Result<()> {
         if !plain(name)
             || !branch(b)
             || !unique.insert((name, b))
+            || t.get("databaseChange").is_some_and(|v| !v.is_boolean())
+            || t.get("pullRequest")
+                .is_some_and(|v| !v.is_boolean() || (v == true && items.len() != 1))
             || !plain(wf)
             || !(wf.ends_with(".yml") || wf.ends_with(".yaml"))
             || !matches!(
                 t["deployment"].as_str(),
-                Some("none" | "automatic" | "unknown")
+                Some("none" | "automatic" | "unknown" | "test" | "production")
             )
             || t.get("rate")
                 .is_some_and(|v| !v.as_f64().is_some_and(|n| (0.0..=1000.0).contains(&n)))
@@ -102,21 +107,91 @@ fn tool(name: &str) -> Result<PathBuf> {
         .find(|p| p.is_file())
         .ok_or_else(|| bad("Git과 GitHub CLI(gh)를 설치하고 GitHub에 로그인하세요."))
 }
-async fn execute(mut command: Command, seconds: u64, limit: usize, error: &str) -> Result<Vec<u8>> {
+// Inspect bounded diagnostics locally. Never return raw gh output, URLs,
+// headers, credentials or repository text in the journal or API errors.
+fn api_error(stderr: &[u8]) -> Error {
+    let text = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+    if text.contains("rate limit") || text.contains("http 429") {
+        Error::new(
+            429,
+            "GitHub API 호출 한도에 도달했습니다. 잠시 후 다시 확인하세요.",
+        )
+    } else if [
+        "http 401",
+        "http 403",
+        "authentication",
+        "gh auth login",
+        "not accessible by integration",
+    ]
+    .iter()
+    .any(|hint| text.contains(hint))
+    {
+        Error::new(
+            403,
+            "GitHub 로그인과 저장소 및 Actions 조회 권한을 확인하세요.",
+        )
+    } else {
+        Error::new(
+            503,
+            "GitHub에서 결과를 확인할 수 없습니다. 연결과 저장소를 확인하세요.",
+        )
+    }
+}
+pub(super) fn mark_unavailable(result: &mut Value, error: &Error) {
+    let (issue, detail) = match error.status {
+        403 => ("permission", "GitHub 로그인 및 조회 권한을 확인하세요."),
+        429 => (
+            "rateLimit",
+            "GitHub API 호출 한도에 도달했습니다. 잠시 후 다시 확인하세요.",
+        ),
+        _ => (
+            "unavailable",
+            "GitHub 응답을 확인할 수 없습니다. 연결과 실행 기록을 확인하세요.",
+        ),
+    };
+    result["issue"] = issue.into();
+    result["status"] = "waiting".into();
+    result["detail"] = detail.into();
+}
+async fn execute(command: Command, seconds: u64, limit: usize, error: &str) -> Result<Vec<u8>> {
+    run_command(command, seconds, limit, Some(error)).await
+}
+async fn run_command(
+    mut command: Command,
+    seconds: u64,
+    limit: usize,
+    error: Option<&str>,
+) -> Result<Vec<u8>> {
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(if error.is_none() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x08000000);
-    let mut child = command.spawn().map_err(|_| bad(error))?;
+    let mut child = command
+        .spawn()
+        .map_err(|_| bad(error.unwrap_or("GitHub CLI 실행을 확인하세요.")))?;
+    let diagnostics = child.stderr.take();
     let stdout = child.stdout.take().ok_or_else(Error::internal)?;
     let task = async {
         let mut buf = Vec::new();
-        stdout.take(limit as u64 + 1).read_to_end(&mut buf).await?;
-        if buf.len() > limit || !child.wait().await?.success() {
-            return Err(bad(error));
+        let mut diagnostics_buf = Vec::new();
+        let mut stdout = stdout.take(limit as u64 + 1);
+        tokio::try_join!(stdout.read_to_end(&mut buf), async {
+            if let Some(stderr) = diagnostics {
+                stderr.take(8193).read_to_end(&mut diagnostics_buf).await?;
+            }
+            Ok::<_, std::io::Error>(())
+        })?;
+        if buf.len() > limit || diagnostics_buf.len() > 8192 || !child.wait().await?.success() {
+            return Err(error
+                .map(bad)
+                .unwrap_or_else(|| api_error(&diagnostics_buf)));
         }
         Ok(buf)
     };
@@ -157,8 +232,15 @@ fn command(name: &str) -> Result<Command> {
     Ok(cmd)
 }
 pub(super) async fn api(endpoint: &str) -> Result<Value> {
+    request("GET", endpoint, &[]).await
+}
+pub(super) async fn request(
+    method: &str,
+    endpoint: &str,
+    fields: &[(&str, &str)],
+) -> Result<Value> {
     #[cfg(test)]
-    if let Ok(reply) = OFFLINE.try_with(|fixture| fixture.reply(endpoint)) {
+    if let Ok(reply) = OFFLINE.try_with(|fixture| fixture.reply(method, endpoint, fields)) {
         return reply;
     }
     let mut cmd = command("gh")?;
@@ -167,16 +249,13 @@ pub(super) async fn api(endpoint: &str) -> Result<Value> {
         "--hostname",
         "github.com",
         "--method",
-        "GET",
+        method,
         endpoint,
     ]);
-    let data = execute(
-        cmd,
-        20,
-        6 * 1024 * 1024,
-        "GitHub에서 확인할 수 없습니다. 연결·로그인·저장소와 Actions 읽기 권한을 확인하세요.",
-    )
-    .await?;
+    for &(key, value) in fields {
+        cmd.arg("--raw-field").arg(format!("{key}={value}"));
+    }
+    let data = run_command(cmd, 20, 6 * 1024 * 1024, None).await?;
     serde_json::from_slice(&data).map_err(|_| bad("GitHub 응답을 확인할 수 없습니다."))
 }
 pub(super) async fn failure_class(repo: &str, id: u64, attempt: u64) -> Option<&'static str> {
@@ -240,18 +319,30 @@ fn unsafe_path(p: &Path, directory: bool) -> bool {
     !std::fs::symlink_metadata(p)
         .is_ok_and(|m| !crate::db::is_link(&m) && if directory { m.is_dir() } else { m.is_file() })
 }
-async fn config(path: &Path, key: &str) -> Result<String> {
+async fn config(path: &Path, key: &str) -> Result<Vec<String>> {
     let mut cmd = git()?;
     cmd.arg("config")
         .arg("--no-includes")
         .arg("--file")
         .arg(path.join(".git/config"))
-        .args(["--get-all", key]);
+        .args(["--null", "--get-all", key]);
     let out = execute(cmd, 5, 4096, "프로젝트 Git 원격 이름을 확인하세요.").await?;
     let out = String::from_utf8(out).map_err(|_| bad("원격 주소 형식을 확인하세요."))?;
-    Ok(out.trim_end_matches(['\r', '\n']).to_owned())
+    let values = out
+        .strip_suffix('\0')
+        .ok_or_else(|| bad("원격 주소 목록을 확인하세요."))?;
+    values.split('\0').map(repository).collect()
 }
+#[cfg(test)]
 pub(super) async fn remote(path: &str, name: &str) -> Result<String> {
+    let repos = remotes(path, name).await?;
+    if repos.len() != 1 {
+        return Err(bad("단일 테스트 원격만 사용할 수 있습니다."));
+    }
+    Ok(repos[0].clone())
+}
+
+async fn remotes(path: &str, name: &str) -> Result<Vec<String>> {
     let dir = root(path)?;
     if !plain(name) {
         return Err(bad("Git 원격 이름을 확인하세요."));
@@ -263,7 +354,11 @@ pub(super) async fn remote(path: &str, name: &str) -> Result<String> {
         .arg(dir.join(".git/config"))
         .args(["--name-only", "--list"]);
     let list = execute(cmd, 5, 128 * 1024, "Git 설정을 읽을 수 없습니다.").await?;
+    let mut push_url = false;
     for k in String::from_utf8_lossy(&list).lines() {
+        if k.eq_ignore_ascii_case(&format!("remote.{name}.pushurl")) {
+            push_url = true;
+        }
         let key = k.to_ascii_lowercase();
         if key.starts_with("include.")
             || key.starts_with("includeif.")
@@ -271,15 +366,56 @@ pub(super) async fn remote(path: &str, name: &str) -> Result<String> {
             || key.starts_with("filter.")
             || key.starts_with("extensions.")
             || key.starts_with("core.worktree")
-            || key == format!("remote.{}.pushurl", name.to_ascii_lowercase())
             || key.ends_with(".promisor")
         {
             return Err(bad(
-                "별도 푸시 주소, URL 재작성 또는 외부 Git 설정이 있는 프로젝트는 직접 확인하세요.",
+                "URL 재작성 또는 외부 Git 설정이 있는 프로젝트는 직접 확인하세요.",
             ));
         }
     }
-    repository(&config(&dir, &format!("remote.{name}.url")).await?)
+    let suffix = if push_url { "pushurl" } else { "url" };
+    let repos = config(&dir, &format!("remote.{name}.{suffix}")).await?;
+    let mut seen = std::collections::HashSet::new();
+    if repos.len() > 4
+        || repos
+            .iter()
+            .any(|repo| !seen.insert(repo.to_ascii_lowercase()))
+    {
+        return Err(bad("중복 없는 GitHub 대상 네 곳까지만 연결할 수 있습니다."));
+    }
+    Ok(repos)
+}
+
+// Resolve every actual destination before presenting the approval screen.
+// The caller provides only local remote names, never a repository URL.
+pub(super) async fn expand(path: &str, raw: &Value) -> Result<Vec<Value>> {
+    validate(raw)?;
+    let mut targets = Vec::new();
+    for t in raw.as_array().ok_or_else(Error::internal)? {
+        let repos = remotes(path, string(t, "remote")?).await?;
+        if targets.len() + repos.len() > 4 || t["pullRequest"] == true && repos.len() != 1 {
+            return Err(bad("직접 푸시는 최대 네 곳, PR은 한 저장소만 지정하세요."));
+        }
+        for repo in &repos {
+            let mut dest = t.clone();
+            dest["repo"] = repo.clone().into();
+            if repos.len() > 1 {
+                dest["pushRepos"] = json!(repos);
+            }
+            targets.push(dest);
+        }
+    }
+    Ok(targets)
+}
+async fn same_destinations(path: &str, t: &Value) -> Result<bool> {
+    let repos = remotes(path, string(t, "remote")?).await?;
+    let repo = string(t, "repo")?;
+    Ok(repos.iter().any(|r| r == repo)
+        && if repos.len() == 1 {
+            t.get("pushRepos").is_none()
+        } else {
+            t["pushRepos"] == json!(repos)
+        })
 }
 pub(super) async fn local(path: &str) -> Result<Value> {
     let dir = root(path)?;
@@ -308,8 +444,8 @@ pub(super) async fn local(path: &str) -> Result<Value> {
     }
     Ok(json!({"branch":branch_name,"head":head}))
 }
-pub(super) async fn snapshot(path: &str, target: &Value) -> Result<Value> {
-    let repo = remote(path, string(target, "remote")?).await?;
+pub(super) async fn snapshot(target: &Value) -> Result<Value> {
+    let repo = string(target, "repo")?.to_owned();
     let login = api("user").await?;
     let r = api(&format!("repos/{repo}")).await?;
     if !string(&r, "full_name")?.eq_ignore_ascii_case(&repo)
@@ -345,6 +481,12 @@ pub(super) async fn snapshot(path: &str, target: &Value) -> Result<Value> {
     v["workflowName"] = string(&w, "name")?.into();
     v["workflowId"] = w["id"].clone();
     v["protected"] = b["protected"].clone();
+    if target["pullRequest"] == true {
+        // Fail closed if this token could bypass restrictions, or if the repository
+        // forbids a merge commit. Such merges remain a GitHub maintainer action.
+        v["canMerge"] =
+            (r["permissions"]["admin"] == false && r["allow_merge_commit"] == true).into();
+    }
     Ok(v)
 }
 pub(super) async fn tip(t: &Value) -> Result<String> {
@@ -363,12 +505,19 @@ pub(super) async fn tip(t: &Value) -> Result<String> {
 pub(super) async fn push(path: &str, t: &Value, commit: &str) -> Result<()> {
     let repo = string(t, "repo")?;
     let expected = string(t, "head")?;
-    let b = string(t, "branch")?;
-    if remote(path, string(t, "remote")?).await? != repo
+    let create = t["pullRequest"] == true;
+    let work = pr::branch(commit);
+    let b = if create {
+        work.as_str()
+    } else {
+        string(t, "branch")?
+    };
+    if !same_destinations(path, t).await?
         || !branch(b)
         || !oid(commit)
         || !oid(expected)
-        || t["protected"] != false
+        || (!create && t["protected"] != false)
+        || create && (b == string(t, "branch")? || t["head"] == commit)
     {
         return Err(bad("승인한 GitHub 대상과 일치하지 않습니다."));
     }
@@ -378,10 +527,10 @@ pub(super) async fn push(path: &str, t: &Value, commit: &str) -> Result<()> {
         let url = OFFLINE
             .try_with(|fixture| fixture.destination(repo))
             .map_err(|_| Error::internal())?;
-        return push_exact(&root(path)?, &url, expected, commit, b, true).await;
+        return push_exact(&root(path)?, &url, expected, commit, b, true, create).await;
     }
     let url = format!("https://github.com/{repo}.git");
-    push_exact(&root(path)?, &url, expected, commit, b, false).await
+    push_exact(&root(path)?, &url, expected, commit, b, false, create).await
 }
 async fn push_exact(
     dir: &Path,
@@ -390,6 +539,7 @@ async fn push_exact(
     commit: &str,
     b: &str,
     fixture: bool,
+    create: bool,
 ) -> Result<()> {
     if !branch(b) || !oid(commit) || !oid(base) || (fixture && !cfg!(test)) {
         return Err(bad("푸시 범위를 확인하세요."));
@@ -424,7 +574,14 @@ async fn push_exact(
     let mut cmd = git()?;
     cmd.current_dir(tmp.path())
         .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", objects)
-        .env("OMDC_BASE", base)
+        .env(
+            "OMDC_BASE",
+            if create {
+                "0000000000000000000000000000000000000000"
+            } else {
+                base
+            },
+        )
         .env("OMDC_COMMIT", commit)
         .env("OMDC_REF", format!("refs/heads/{b}"))
         .arg("-c")
@@ -461,6 +618,21 @@ async fn push_exact(
 mod tests {
     use super::*;
     #[test]
+    fn classify_only_known_diagnostics() {
+        for (msg, status) in [
+            ("rate limit exceeded (HTTP 403)", 429),
+            ("HTTP 401", 403),
+            ("HTTP 403", 403),
+            ("HTTP 429", 429),
+            ("network inaccessible", 503),
+        ] {
+            let error = api_error(format!("{msg} secret-test").as_bytes());
+            assert_eq!(error.status, status);
+            assert!(!error.message.contains("secret-test"));
+        }
+    }
+
+    #[test]
     fn reject_untrusted_destinations_and_mixed_actions() {
         for url in [
             "https://x@github.com/me/x",
@@ -490,6 +662,16 @@ mod tests {
         let t = json!({"branch":"work","remote":"origin","workflow":"qa.yml","checks":["suite"],"deployment":"none"});
         assert!(validate(&json!([t])).is_ok());
         assert!(validate(&json!([t, t])).is_err());
+        let effects = impacts(&[
+            json!({"deployment":"production","already":false,"databaseChange":true}),
+            json!({"deployment":"test","already":false}),
+            json!({"deployment":"production","already":false}),
+        ]);
+        assert_eq!(effects, ["test", "production", "database"]);
+        assert!(
+            impacts(&[json!({"deployment":"production","databaseChange":true,"already":true})])
+                .is_empty()
+        );
     }
     #[tokio::test]
     async fn real_bare_repo_only_receives_the_reviewed_child() {
@@ -529,25 +711,47 @@ mod tests {
         let two = run(&local, &["rev-parse", "HEAD"]);
         let url = bare.to_str().unwrap();
         assert!(
-            push_exact(&local, url, &base, &two, "sample", true)
+            push_exact(&local, url, &base, &two, "sample", true, false)
                 .await
                 .is_err()
         );
         assert!(
-            push_exact(&local, url, &one, &two, "sample", true)
+            push_exact(&local, url, &one, &two, "sample", true, false)
                 .await
                 .is_err()
         );
         assert!(
-            push_exact(&local, url, &base, &one, "missing", true)
+            push_exact(&local, url, &base, &one, "missing", true, false)
                 .await
                 .is_err()
         );
         assert_eq!(run(&bare, &["rev-parse", "HEAD"]), base);
-        push_exact(&local, url, &base, &one, "sample", true)
+        push_exact(&local, url, &base, &one, "sample", true, false)
             .await
             .unwrap();
         assert_eq!(run(&bare, &["rev-parse", "HEAD"]), one);
         assert_eq!(run(&local, &["rev-parse", "HEAD"]), two);
+        let project = local.to_str().unwrap();
+        let raw = json!([{"remote":"origin","branch":"sample","workflow":"qa.yml","checks":[],"deployment":"unknown"}]);
+        run(
+            &local,
+            &[
+                "config",
+                "remote.origin.url",
+                "https://github.com/source/read-only.git",
+            ],
+        );
+        let add = |url: &str| run(&local, &["config", "--add", "remote.origin.pushurl", url]);
+        add("https://github.com/org/first.git");
+        add("git@github.com:org/second.git");
+        let expanded = expand(project, &raw).await.unwrap();
+        assert_eq!(expanded.len(), 2);
+        assert_eq!(expanded[0]["repo"], "org/first");
+        assert_eq!(expanded[1]["repo"], "org/second");
+        assert!(same_destinations(project, &expanded[0]).await.unwrap());
+        add("https://github.com/org/third");
+        assert!(!same_destinations(project, &expanded[0]).await.unwrap());
+        add("https://example.invalid/denied");
+        assert!(expand(project, &raw).await.is_err());
     }
 }

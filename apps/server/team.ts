@@ -6,7 +6,8 @@ import { assertRepairBase } from './developmentGit.ts';
 import { reject } from './projects.ts';
 import { prepareTeam, type Ticket, type Dependencies } from './teamSession.ts';
 import { executeTurn } from './teamAttempt.ts';
-import { parallelGuard } from './teamPlan.ts';
+import { parallelGuard, workerKey } from './teamPlan.ts';
+import { workerMember } from '../../packages/contracts/team.ts';
 import { inRunLanguage, runText as tr } from './responseLanguage.ts';
 import { checkText } from './checkStatus.ts';
 import { reportBrief, reportLines } from './reportBrief.ts';
@@ -58,11 +59,23 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
       ),
     );
   }
+  if (session.qaFirst) {
+    const acceptance = await execute(
+      'qa',
+      qa,
+      'A0',
+      tr('구현 전 독립 인수 검사 설계', 'Independent checks before implementation'),
+      { [leadNode]: plan.summary },
+    );
+    if (acceptance.status !== 'done')
+      reject('사전 QA가 완료되지 않아 개발을 시작하지 않았습니다.', 409);
+    leadNode = 'A0';
+  }
   const analyst = actor(plan.role);
   // Allocate optional calls only after the lead has assigned the workers.
   // Every worker and the independent QA keep their mandatory turn.
   if (auto && automation) {
-    const primaryRoute = plan.assignments!.find((job) => job.role === analyst.role)?.route;
+    const primaryRoute = plan.assignments!.find((job) => workerKey(job) === analyst.role)?.route;
     const primary = choose(
       data,
       analyst,
@@ -169,6 +182,7 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
         goal: loop,
         holdRepairs: !!settings.manualGoal || (!!settings.goal && !loop),
         plan,
+        assistants: session.assistants,
         leadNode,
         actor,
         execute,
@@ -194,7 +208,12 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
       ...plan.assignments,
       ...(qaRan ? [{ role: qa.role, route: session.stages.qa }] : []),
     ];
-    for (const { role, route } of participants) {
+    for (const participant of participants) {
+      const { role, route } = participant;
+      const employee = workerMember(
+        actor(role),
+        'worker' in participant ? participant.worker : undefined,
+      );
       const channel = findChannel(route);
       if (!channel) continue;
       const context = domainContext(channel.scope, '');
@@ -203,9 +222,9 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
           ' / ' +
           context.channel +
           ' · ' +
-          actor(role).name +
+          employee.name +
           ' (' +
-          actor(role).position +
+          employee.position +
           ')',
       );
     }

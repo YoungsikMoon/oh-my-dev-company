@@ -9,6 +9,7 @@ import {
   runUrl,
   useDeliveryQuery,
   type TargetReview,
+  type Proposal,
   type TargetResult,
   type GitHubRun,
 } from './GitHubRun';
@@ -17,15 +18,18 @@ import type { DeliveryState } from './DeliveryReview';
 import { LineStats, RemovedFiles } from './DeliveryReview';
 import { ChangeList } from './ChatChanges';
 import { CommitId } from './CommitId';
-import { githubStatus, recordedCommitUrl } from './githubStatus';
+import { githubIssue, githubStatus, recordedCommitUrl } from './githubStatus';
 import './github.css';
 
+type Impact = 'test' | 'production' | 'database';
 type Preview = {
+  impacts?: Impact[];
   repairOffer?: { turns: number; paths: string[] };
   approval: string;
   project: string;
   targets: TargetReview[];
-  delivery: Omit<Delivery, 'diff'>;
+  delivery: Omit<Delivery, 'diff'> & { workflowChange?: boolean };
+  proposal?: Proposal;
 };
 const labels: Record<string, string> = {
   get succeeded() {
@@ -42,6 +46,9 @@ const labels: Record<string, string> = {
   },
   get cancelled() {
     return tr('delivery.stopped');
+  },
+  get incomplete() {
+    return tr('delivery.remoteIncomplete');
   },
   get unknown() {
     return tr('delivery.checkRemoteState');
@@ -70,10 +77,11 @@ function Remote({ t, i, preview }: { t: TargetReview; i: number; preview?: boole
       </b>
       <small>
         {t.remote} · @{t.login} ·{' '}
-        {preview && (
+        {preview && !t.pullRequest && (
           <>{t.already ? tr('delivery.sameShaPushSkipped') : tr('delivery.pushOneCommit')} · </>
         )}
         {deployment(t.deployment)}
+        {t.databaseChange && ' · ' + tr('delivery.databaseImpact')}
       </small>
       <span>
         {tr('delivery.remoteChecks')} · {t.workflowName} ·{' '}
@@ -89,6 +97,58 @@ function Remote({ t, i, preview }: { t: TargetReview; i: number; preview?: boole
     </div>
   );
 }
+function PullRequest({ p, id }: { p: Proposal; id?: string }) {
+  return (
+    <div className="gh-target">
+      <b>
+        {p.number && 'PR #' + p.number + ' · '}
+        <code>{p.branch}</code> → <code>{p.base}</code>
+      </b>
+      {p.exists && <span>{tr('delivery.prExisting')}</span>}
+      {p.title && (
+        <details open>
+          <summary>{p.title}</summary>
+          <pre>{p.body}</pre>
+        </details>
+      )}
+      {p.mergeState && (
+        <span>
+          {tr('delivery.prReviewStatus')} ·{' '}
+          {p.draft
+            ? tr('delivery.prDraft')
+            : p.review === 'APPROVED'
+              ? tr('delivery.prApproved')
+              : p.review === 'CHANGES_REQUESTED'
+                ? tr('delivery.prChanges')
+                : tr('delivery.prWaiting')}
+          {p.requested != null && ' · ' + tr('delivery.prReviewCount', { count: p.requested })}
+          {' · '}
+          {tr('delivery.prMergeState')} · {p.mergeState}
+        </span>
+      )}
+      {p.checks && (
+        <span>
+          {tr('delivery.prCheck')} · {labels[p.checks.status] ?? p.checks.status}
+        </span>
+      )}
+      {p.merged && (
+        <span>
+          {tr('delivery.prMerged')} <CommitId id={p.merged} />
+        </span>
+      )}
+      {id && p.url && (
+        <GitHubLink runId={id} url={p.url}>
+          {tr('delivery.prOpen')}
+        </GitHubLink>
+      )}
+      {id && p.checks?.url && (
+        <GitHubLink runId={id} url={p.checks.url}>
+          Actions #{p.checks.run} · {p.checks.attempt}
+        </GitHubLink>
+      )}
+    </div>
+  );
+}
 function Outcome({
   r,
   i,
@@ -101,21 +161,29 @@ function Outcome({
   commit?: string;
 }) {
   const commitUrl = recordedCommitUrl(r, commit);
+  const issue = githubIssue(r.issue);
   return (
     <div className="gh-result">
       <b>
         {i + 1}. {r.target.repo} / {r.target.branch}
       </b>
       <p>
-        <b>{commitUrl ? tr('delivery.remoteMatched') : tr('delivery.remoteUnconfirmed')}</b>
+        <b>
+          {r.issue === 'remoteChanged'
+            ? tr('delivery.remoteIncomplete')
+            : commitUrl
+              ? tr('delivery.remoteMatched')
+              : tr('delivery.remoteUnconfirmed')}
+        </b>
         {' · '}
         {commitUrl ? tr('delivery.remoteChecks') : tr('delivery.githubDelivery')} ·{' '}
         {labels[r.status] ?? r.status}
         {r.category && <strong> · {activityLabel(r.category)}</strong>}
       </p>
-      {['failed', 'cancelled', 'unknown'].includes(r.status) && (
-        <p className="rd-partial">{r.detail}</p>
+      {['failed', 'cancelled', 'unknown', 'incomplete'].includes(r.status) && (
+        <p className="rd-partial">{issue ?? r.detail}</p>
       )}
+      {r.proposal && <PullRequest p={r.proposal} id={id} />}
       {r.jobs
         ?.filter((j) => j.status === 'failure' || j.status === 'failed')
         .map((j, n) => (
@@ -127,11 +195,18 @@ function Outcome({
       <details>
         <summary>{tr('delivery.ciRecords')}</summary>
         <Remote t={r.target} i={i} />
-        {!['failed', 'cancelled', 'unknown'].includes(r.status) && <p>{r.detail}</p>}
+        {!['failed', 'cancelled', 'unknown', 'incomplete'].includes(r.status) && (
+          <p>{issue ?? r.detail}</p>
+        )}
         <div className="rd-actions">
           {commitUrl && (
             <GitHubLink runId={id} url={commitUrl}>
               {tr('delivery.viewCommit')}
+            </GitHubLink>
+          )}
+          {r.mergeUrl && (
+            <GitHubLink runId={id} url={r.mergeUrl}>
+              {tr('delivery.prMerged')}
             </GitHubLink>
           )}
           {r.url && (
@@ -202,6 +277,9 @@ export function GitHubDelivery({
   const [preview, show] = useState<Preview>();
   const [pending, busy] = useState(false);
   const [deploy, confirm] = useState(false);
+  const [push, confirmPush] = useState(false);
+  const [policy, confirmPolicy] = useState(false);
+  const [consents, confirmImpacts] = useState<Impact[]>([]);
   const [repair, allowRepair] = useState(false);
   const [error, notice] = useState('');
   const { review, parsed } = delivery;
@@ -227,7 +305,16 @@ export function GitHubDelivery({
     !automatic &&
     review &&
     run.enabled &&
-    ['idle', 'failed', 'cancelled'].includes(run.status);
+    ['idle', 'failed', 'cancelled', 'incomplete'].includes(run.status);
+  const recheck =
+    run.status === 'unknown' ||
+    (eligible &&
+      !automatic &&
+      run.enabled &&
+      ['incomplete', 'failed', 'cancelled'].includes(run.status) &&
+      run.results.some(
+        (r) => r.status === run.status && (!!r.proposal || !!recordedCommitUrl(r, run.commit)),
+      ));
   const valid =
     preview &&
     review &&
@@ -241,7 +328,9 @@ export function GitHubDelivery({
     preview.delivery.reportId === review.reportId &&
     preview.delivery.approvalScope === review.approvalScope &&
     preview.delivery.base === review.base;
-  const risk = preview?.targets.some((t) => !t.already && t.deployment !== 'none');
+  const pr = preview?.proposal;
+  const needsBranch = pr?.mode === 'create' && !pr.exists;
+  const risk = !!pr || preview?.targets.some((t) => !t.already && t.deployment !== 'none');
   async function send(
     action: 'preview' | 'approve' | 'reconcile',
     body: Record<string, unknown> = {},
@@ -255,6 +344,9 @@ export function GitHubDelivery({
       const path = runUrl(id) + '/' + action;
       if (action === 'preview') {
         confirm(false);
+        confirmPush(false);
+        confirmPolicy(false);
+        confirmImpacts([]);
         allowRepair(false);
         show(await api<Preview>(path, opts));
       } else {
@@ -321,16 +413,19 @@ export function GitHubDelivery({
       {run.paused && (
         <p role="alert">{tr('delivery.connectionCheckLimitReachedCheckAccessAndConnectivity')}</p>
       )}
-      {run.status === 'unknown' && (
-        <button
-          type="button"
-          className="outline"
-          disabled={pending}
-          onClick={() => void send('reconcile', { revision: run.revision })}
-        >
-          <RefreshCw size={14} />
-          {tr('delivery.recheckRemoteCommit')}
-        </button>
+      {recheck && (
+        <>
+          <p>{tr('delivery.readOnlyCheck')}</p>
+          <button
+            type="button"
+            className="outline"
+            disabled={pending}
+            onClick={() => void send('reconcile', { revision: run.revision })}
+          >
+            <RefreshCw size={14} />
+            {tr('delivery.resultOnly')}
+          </button>
+        </>
       )}
       {run.repair && (
         <p role="status">
@@ -439,10 +534,55 @@ export function GitHubDelivery({
               </details>
             </>
           )}
-          {risk && (
+          {pr && <PullRequest p={pr} />}
+          {pr?.mode === 'observe' && <p>{tr('delivery.prReview')}</p>}
+          {needsBranch && (
+            <label className="gh-risk">
+              <input
+                type="checkbox"
+                checked={push}
+                onChange={(e) => confirmPush(e.target.checked)}
+              />
+              {tr('delivery.prPush')}
+            </label>
+          )}
+          {preview.delivery.workflowChange && pr?.mode !== 'observe' && (
+            <label className="gh-risk">
+              <input
+                type="checkbox"
+                checked={policy}
+                onChange={(e) => confirmPolicy(e.target.checked)}
+              />
+              {tr('delivery.prPolicyChange')}
+            </label>
+          )}
+          {pr?.mode !== 'observe' &&
+            preview.impacts?.map((impact) => (
+              <label key={impact} className="gh-risk">
+                <input
+                  type="checkbox"
+                  checked={consents.includes(impact)}
+                  onChange={(e) =>
+                    confirmImpacts(
+                      e.target.checked
+                        ? [...consents, impact]
+                        : consents.filter((entry) => entry !== impact),
+                    )
+                  }
+                />
+                {impact === 'test'
+                  ? tr('delivery.approveTest')
+                  : impact === 'production'
+                    ? tr('delivery.approveProduction')
+                    : tr('delivery.approveDatabase')}
+              </label>
+            ))}
+          {risk && pr?.mode !== 'observe' && (
             <label className="gh-risk">
               <input type="checkbox" checked={deploy} onChange={(e) => confirm(e.target.checked)} />
-              {tr('delivery.iReviewedEachDestinationAndExplicitlyApproveAny')}
+              {pr
+                ? tr('delivery.prRisk')
+                : tr('delivery.iReviewedEachDestinationAndExplicitlyApproveAny')}
             </label>
           )}
           <div className="rd-actions">
@@ -454,24 +594,44 @@ export function GitHubDelivery({
             >
               {tr('chat.close')}
             </button>
-            <button
-              type="button"
-              className="primary"
-              disabled={pending || (!!risk && !deploy)}
-              onClick={() =>
-                void send('approve', {
-                  approval: preview.approval,
-                  apply: !review.applied,
-                  deploy: !!risk && deploy,
-                  ...(repair && preview.repairOffer ? { allowRepair: true } : {}),
-                })
-              }
-            >
-              {!review.applied ? tr('delivery.applyLocally') : ''}
-              {preview.targets.every((t) => t.already)
-                ? tr('delivery.recheckCi')
-                : tr('delivery.approveGithubPush')}
-            </button>
+            {pr?.mode !== 'observe' && (
+              <button
+                type="button"
+                className="primary"
+                disabled={
+                  pending ||
+                  (!!risk && !deploy) ||
+                  preview.impacts?.some((impact) => !consents.includes(impact)) ||
+                  (needsBranch && !push) ||
+                  (!!preview.delivery.workflowChange && !policy)
+                }
+                onClick={() =>
+                  void send('approve', {
+                    approval: preview.approval,
+                    apply: !review.applied,
+                    impacts: preview.impacts?.filter((impact) => consents.includes(impact)),
+                    ...(pr
+                      ? {
+                          prAction: pr.mode,
+                          branchConsent: needsBranch && push,
+                          workflowConsent: !!preview.delivery.workflowChange && policy,
+                        }
+                      : {}),
+                    deploy: !!risk && deploy,
+                    ...(repair && preview.repairOffer ? { allowRepair: true } : {}),
+                  })
+                }
+              >
+                {!review.applied ? tr('delivery.applyLocally') : ''}
+                {pr
+                  ? pr.mode === 'create'
+                    ? tr('delivery.prCreate')
+                    : tr('delivery.prMerge')
+                  : preview.targets.every((t) => t.already)
+                    ? tr('delivery.recheckCi')
+                    : tr('delivery.approveGithubPush')}
+              </button>
+            )}
           </div>
         </>
       )}

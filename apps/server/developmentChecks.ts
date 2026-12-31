@@ -8,24 +8,43 @@ import { provesConnection } from './integrationContract.ts';
 import { orderBenchmark, orderPreset, validOrderProbe } from './orderBenchmark.ts';
 
 export type Case = { name: string; expression: string };
-export function parseCases(raw: unknown): Case[] {
-  if (!Array.isArray(raw) || !raw.length || raw.length > 6)
-    reject('검증할 인수 조건 1~6개가 필요합니다.');
-  return raw.map((c) => {
-    if (
-      !c ||
-      typeof c.name !== 'string' ||
-      !c.name.trim() ||
-      c.name.length > 80 ||
-      /^(?:실제\s|격리 테스트|두 모듈 연결|브라우저 QA|검사 환경)/.test(c.name.trim()) ||
-      /[\r\n\x00-\x1f]/.test(c.name) ||
-      typeof c.expression !== 'string' ||
-      c.expression.length > 1800 ||
-      !/\b(?:load|text|exists)\s*\(/.test(c.expression) ||
-      sensitive(c.name + '\n' + c.expression)
-    )
-      reject('격리 테스트의 이름과 검사식을 확인해 주세요.');
-    return { name: c.name.trim(), expression: c.expression };
+const qaPrefix = '독립 QA · ';
+const reservedName = /^(?:실제\s|격리 테스트|두 모듈 연결|독립 QA|브라우저 QA|검사 환경)/;
+
+// Only unwrap presentation added by the model. Never infer an assertion,
+// modify the expected value or discard a check that did not pass.
+function unwrapExpression(raw: string) {
+  const fence = /^```(?:js|javascript)?[ \t]*\r?\n([\s\S]+?)\r?\n```$/i.exec(raw.trim());
+  const body = fence && !fence[1].includes('```') ? fence[1] : raw;
+  return body.replace(/([^;\s])[ \t]*;[ \t]*$/, '$1');
+}
+
+export function parseCases(raw: unknown, model?: 'developer' | 'qa'): Case[] {
+  const limit = model === 'qa' ? 4 : 6;
+  if (!Array.isArray(raw) || !raw.length || raw.length > limit)
+    reject(
+      model === 'qa' ? '독립 검사 1~4개가 필요합니다.' : '검증할 인수 조건 1~6개가 필요합니다.',
+    );
+  return raw.map((c, i) => {
+    const item = (model === 'qa' ? '독립 QA 검사 ' : '격리 검사 ') + (i + 1);
+    if (!c || typeof c.name !== 'string' || typeof c.expression !== 'string')
+      reject(item + '의 이름과 검사식은 문자열이어야 합니다.');
+    if (c.expression.length > 1800) reject(item + '의 검사식이 1,800자를 초과했습니다.');
+    if (sensitive(c.name + '\n' + c.expression)) reject(item + '에 민감 정보가 있어 중단했습니다.');
+
+    let name = c.name.trim();
+    if (model === 'qa' && name.startsWith(qaPrefix)) name = name.slice(qaPrefix.length).trim();
+    if (reservedName.test(name))
+      reject(item + '의 이름에 시스템 전용 접두어를 사용할 수 없습니다.');
+    if (!name || (model ? name : c.name).length > 80 || /[\x00-\x1f\u2028\u2029]/.test(c.name)) {
+      if (!model) reject(item + '의 이름은 한 줄로 1~80자여야 합니다.');
+      name = '검사 항목 ' + (i + 1);
+    }
+    const expression = model ? unwrapExpression(c.expression) : c.expression;
+    if (!/\b(?:load|text|exists)\s*\(/.test(expression))
+      reject(item + '의 검사식에 load, text 또는 exists를 통한 대상 파일 확인이 없습니다.');
+    if (sensitive(name + '\n' + expression)) reject(item + '에 민감 정보가 있어 중단했습니다.');
+    return { name, expression };
   });
 }
 
@@ -84,6 +103,7 @@ export async function runChecks(
   tests: Case[],
   ownerFiles: string[][] = [],
   criteria: string[] = [],
+  independent = false,
 ) {
   let after: string;
   try {
@@ -105,7 +125,16 @@ export async function runChecks(
       vm.runtime.setMaxStackSize(256 * 1024);
       const deadline = Date.now() + 500;
       vm.runtime.setInterruptHandler(() => Date.now() > deadline);
-      const result = vm.evalCode(code + '\n;(' + expression + '\n) === true;', 'case.js', {
+      // Require an actual source read for an independent check. A mention in
+      // a comment or an unexecuted branch is not evidence.
+      const assertion = independent
+        ? `(() => {
+          let read = false;
+          const observe = fn => p => { const value = fn(p); read = true; return value; };
+          return ((load,text,exists) => (\n${expression}\n))(observe(load),observe(text),observe(exists)) === true && read;
+        })()`
+        : expression;
+      const result = vm.evalCode(code + '\n;(' + assertion + '\n) === true;', 'case.js', {
         type: 'global',
       });
       if (result.error) {
@@ -123,7 +152,9 @@ export async function runChecks(
   }
   let ok = true,
     detectsChange = false;
-  const checks = tests.map(({ name, expression }) => {
+  const checks = tests.map(({ name: label, expression }) => {
+    // Keep system labels in the execution record, outside the next model's input cases.
+    const name = independent ? qaPrefix + label : label;
     const passed = test(after, expression);
     if (!passed) {
       ok = false;
@@ -133,6 +164,9 @@ export async function runChecks(
     detectsChange = true;
     return '통과 · ' + name + (before ? ' (변경 전 실패)' : ' (변경 전 구문 오류로 비교 불가)');
   });
+  // A regression case may legitimately pass on the original. The developer
+  // suite still needs its own evidence of a change.
+  if (independent) return { ok, checks };
   // A performance-only edit must preserve output. Only an owner-specified
   // measurement may replace the usual failing-before/passing-after witness.
   if (ok && criteria.length && criteria.every(timingTarget)) {

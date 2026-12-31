@@ -251,6 +251,20 @@
   line-height: 1.65;
   word-break: keep-all;
 }
+.mg-stack-hint {
+  color: var(--muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.mg-stack-hint strong {
+  color: var(--ink);
+}
+.mg-stack-hint p {
+  margin: 4px 0;
+}
+.mg-stack-hint button {
+  margin: 4px 0 8px;
+}
 .mg-registration-summary strong {
   color: var(--ink);
 }

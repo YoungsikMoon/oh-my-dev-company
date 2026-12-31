@@ -46,7 +46,7 @@ const REVISION: &str = "s.version + s.commentCount +
      LEFT JOIN github_runs gh ON gh.runId=rr.id AND gh.projectId=s.projectId
      WHERE rr.postId=s.id)";
 const STATUS: &str = "CASE WHEN githubState IN ('failed','cancelled') THEN githubState
-    WHEN githubState='unknown' THEN 'waiting'
+    WHEN githubState IN ('unknown','incomplete') THEN 'waiting'
     WHEN githubState='waiting' THEN 'approval_pending'
     WHEN githubState IN ('applying','pushing','checking') THEN 'running'
     WHEN status IN ('failed','cancelled','queued') THEN status

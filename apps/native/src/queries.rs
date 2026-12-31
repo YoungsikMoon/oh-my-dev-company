@@ -9,22 +9,22 @@ const COMPLETED: &str = "done AND status='succeeded' AND NOT approvalPending
     AND (githubState IS NULL OR githubState='succeeded') AND completedAt IS NOT NULL";
 const FILTERS: &[(&str, &str)] = &[
     ("all", "1"),
-    ("running", "NOT done"),
+    ("running", "NOT done AND assigned"),
     ("done", "done"),
     (
         "stopped",
         "status IN ('cancelled','failed') OR githubState IN ('failed','cancelled')",
     ),
     ("unread", "unread"),
-    ("queued", "status='queued'"),
-    ("waiting", "waitingForAnswer"),
-    ("review", "reviewing"),
-    ("rework", "reworking"),
+    ("queued", "status='queued' AND assigned"),
+    ("waiting", "waitingForAnswer AND assigned"),
+    ("review", "reviewing AND assigned"),
+    ("rework", "reworking AND assigned"),
     ("approval", "approvalPending OR githubState='waiting'"),
     ("pendingReview", PENDING_REVIEW),
     (
         "attention",
-        "status='reconciling' OR githubState IN ('unknown','waiting') OR approvalPending OR (done AND status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded') AND completedAt IS NULL)",
+        "status='reconciling' OR githubState IN ('unknown','waiting','incomplete') OR approvalPending OR (done AND status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded') AND completedAt IS NULL)",
     ),
     (
         "goals",
@@ -289,8 +289,8 @@ pub(crate) fn agent_counts(db: &Connection, project_ids: &str) -> Result<Value> 
         .join(", ");
     Ok(db.query_row(
         &format!(
-            "WITH matches AS ({BOARD} WHERE owner.archived=0
-           AND p.projectId IN (SELECT value FROM json_each(?1)))
+            "WITH matches AS (SELECT *,1 assigned FROM ({BOARD} WHERE owner.archived=0
+           AND p.projectId IN (SELECT value FROM json_each(?1))))
          SELECT {totals} FROM matches"
         ),
         [project_ids],
@@ -306,7 +306,7 @@ pub fn list(db: &Connection, query: &Value) -> Result<Value> {
         .ok_or_else(|| Error::new(422, "목록 상태를 확인해 주세요."))?;
     let order = match query["sort"].as_str().unwrap_or("updated") {
         "updated" if status == "attention" => {
-            "CASE WHEN status='reconciling' OR githubState='unknown' THEN 0 WHEN approvalPending OR githubState='waiting' THEN 1 ELSE 2 END, updatedAt"
+            "CASE WHEN status='reconciling' OR githubState IN ('unknown','incomplete') THEN 0 WHEN approvalPending OR githubState='waiting' THEN 1 ELSE 2 END, updatedAt"
         }
         "updated" => "updatedAt",
         "created" => "createdAt",
@@ -388,12 +388,26 @@ pub fn list(db: &Connection, query: &Value) -> Result<Value> {
     }
     // Use the same narrow snapshot as storeQueries.ts. Page IDs are internal
     // to this transaction and have already passed the scope and filter checks.
-    matches.push_str(
+    let assigned = if let Some(scope) = board.or(domain) {
+        args.push(scope);
+        let column = if board.is_some() {
+            "boardId"
+        } else {
+            "domainId"
+        };
+        format!(
+            "CASE WHEN NOT done THEN EXISTS (SELECT 1 FROM run_channels c
+             WHERE c.runId=candidates.runId AND c.{column}=?) ELSE 0 END"
+        )
+    } else {
+        "1".to_owned()
+    };
+    matches.push_str(&format!(
         "), matches AS MATERIALIZED (
           SELECT id,updatedAt,createdAt,done,status,githubState,approvalPending,completedAt,
-                 unread,waitingForAnswer,reviewing,reworking FROM candidates
-        ) ",
-    );
+                 unread,waitingForAnswer,reviewing,reworking,{assigned} assigned FROM candidates
+        ) "
+    ));
     let totals = FILTERS
         .iter()
         .map(|(name, filter)| format!("COUNT(*) FILTER (WHERE {filter}) AS \"{name}\""))
@@ -741,8 +755,28 @@ mod tests {
             )
             .is_err()
         );
+        db.execute_batch("UPDATE github_runs SET state='incomplete'")?;
+        let counts = &list(&db, &scope)?["statusCounts"];
+        assert_eq!(counts["attention"], 1);
+        assert_eq!(counts["failed"], 0);
+        assert_eq!(counts["running"], 0);
         db.execute_batch("UPDATE github_runs SET state='failed'")?;
         assert_eq!(list(&db, &scope)?["statusCounts"]["failed"], 1);
+        db.execute_batch(
+            "INSERT INTO runs(id,postId,round,instruction,mode,status,createdAt)
+             VALUES ('r2','b',2,'추가 업무','analysis','queued','5')",
+        )?;
+        let history = list(&db, &scope)?;
+        assert_eq!(history["total"], 1);
+        assert_eq!(history["statusCounts"]["running"], 0);
+        assert_eq!(history["statusCounts"]["queued"], 0);
+        assert_eq!(agent_counts(&db, r#"["p-demo"]"#)?["running"], 1);
+        db.execute(
+            "INSERT INTO events(postId,runId,seq,kind,createdAt,payload)
+             VALUES('b','r2',1,'task.assigned','6',?)",
+            [json!({"seq":1,"add":[route]}).to_string()],
+        )?;
+        assert_eq!(list(&db, &scope)?["statusCounts"]["running"], 1);
         Ok(())
     }
 

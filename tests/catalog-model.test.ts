@@ -240,6 +240,35 @@ test('MCP 연결 확인과 권한을 구분하고 등록 전용 서버, 기술�
   assert.match(itemIssue({ ...ctx, role: 'lead' }, inbox), /기술이사/);
 });
 
+test('같은 도구 호출의 중복 완료는 한 번만 표시하고 재시도와 이름이 다른 도구는 구분한다', () => {
+  const step = (state: string, callRef: string, seq: number, name = 'lookup'): FlowEvent => ({
+    seq,
+    createdAt: 't' + seq,
+    status: 'running',
+    kind: 'tool.observed',
+    activity: { node: 'D', names: [name], state, callRef },
+  });
+  const events = [
+    step('호출 중', '1.1', 1),
+    step('호출 완료', '1.1', 2),
+    step('호출 완료', '1.1', 3),
+    step('호출 실패', '1.2', 4),
+    step('호출 완료', '1.1', 5, 'search'),
+  ];
+  assert.deepEqual(
+    executionLog(events, 'D').calls.map((c) => [c.at, c.state]),
+    [
+      ['t2', '호출 완료'],
+      ['t4', '호출 실패'],
+      ['t5', '호출 완료'],
+    ],
+  );
+  assert.equal(
+    executionLog([step('호출 완료', '', 6), step('호출 완료', '', 7)], 'D').calls.length,
+    2,
+  );
+});
+
 test('재생 시점까지 해당 직원의 지침 전달과 도구 조회만 표시하고 재시도를 구분한다', () => {
   const steps = (states: string[], node = 'Q'): FlowEvent[] =>
     states.map((state, index) => ({

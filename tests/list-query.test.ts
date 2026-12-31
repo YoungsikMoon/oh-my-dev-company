@@ -62,6 +62,13 @@ test('동일 시각의 페이지 경계·대표 승인 순위와 참여 채널 �
     );
     assert.equal(projects(db)[0].unreadReports, 5);
     assert.equal(projects(db)[0].boards[1].unreadReports, 3);
+    db.prepare("UPDATE github_runs SET state='incomplete' WHERE runId=?").run(ids[0]);
+    const recheck = list(db, { status: 'attention' });
+    assert.equal(recheck.items[0].githubState, 'incomplete');
+    assert.equal(recheck.statusCounts.failed, 0);
+    assert.equal(recheck.statusCounts.running, 1); // Only the pending approval.
+    assert.equal(recheck.statusCounts.pendingReview, 3);
+    assert.equal(projects(db)[0].boards[1].running, 0);
     const unread = db
       .prepare(
         `EXPLAIN QUERY PLAN SELECT postId FROM comments

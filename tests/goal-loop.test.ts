@@ -70,6 +70,41 @@ test('재계획은 동일 지시 반복과 권한 밖 수정 및 기존 담당 �
   }
 });
 
+test('담당자를 교체해도 선택한 실행자의 파일과 채널만 유지하고 임의 직무·파일 추가를 거부한다', () => {
+  const jobs = ['dev', 'dev2'].map((worker) => ({
+    role: 'dev' as const,
+    worker,
+    files: [worker + '.ts'],
+    after: [],
+    task: worker + ' 처리',
+    route: { boardId: worker, boardName: worker, domainId: 'd', domainName: 'test' },
+  }));
+  const original = {
+    worker: 'dev2',
+    role: 'front',
+    files: ['dev2.ts'],
+    cause: '표시 형식 오류',
+    change: '문자열 예외 처리',
+    verification: '오류 입력 확인',
+  };
+  const args = { jobs, changes: [], substitutes: ['front' as const, 'security' as const] };
+  const result = changedPlan(original, args)!;
+  assert.equal(result.owner, 'dev2');
+  assert.equal(result.assignment.role, 'front');
+  assert.equal(result.assignment.route?.boardId, 'dev2');
+  assert.equal(result.assignment.worker, undefined);
+  for (const invalid of [
+    { worker: 'dev3' },
+    { role: 'qa' },
+    { role: 'security' },
+    { worker: 'front' },
+    { files: ['dev.ts'] },
+    { files: ['dev2.ts', 'dev.ts'] },
+  ])
+    assert.equal(changedPlan({ ...original, ...invalid }, args), undefined);
+  assert.equal(changedPlan(original, { jobs, changes: [] }), undefined);
+});
+
 test('외부 CI와 성능, 실제 테스트를 코드 한 줄로 통과시킬 수 없다', () => {
   const result = review([]);
   verifiedScope(result, ['GitHub Actions 성공', '브라우저 속도 45% 개선', '회귀 테스트 통과']);

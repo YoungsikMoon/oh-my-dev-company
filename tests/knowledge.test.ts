@@ -15,6 +15,8 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../apps/server/store.ts';
+import { inspectProjectChecks } from '../apps/server/checkEnvironment.ts';
+import { assertVitestGrant } from '../apps/server/verifiedVitest.ts';
 import { advisoryMemory } from '../apps/server/knowledge.ts';
 import { selectSources } from '../apps/server/sourceSelection.ts';
 
@@ -111,6 +113,70 @@ function fixture(t: TestContext) {
     commit,
   };
 }
+
+test('검사 환경은 실행하지 않고 도구만 알려주며 승인과 패키지 정의, 커밋을 함께 대조한다', async (t) => {
+  const f = fixture(t);
+  const read = () => inspectProjectChecks(f.store, f.projectId, {});
+  const script = (test: string, hooks = {}) =>
+    f.write(
+      'src/package.json',
+      JSON.stringify({
+        packageManager: 'pnpm@9.0.0',
+        dependencies: { react: '1', prettier: '1', eslint: '1' },
+        scripts: { test, lint: 'private-linter', build: 'private-build', ...hooks },
+      }),
+    );
+  script('vitest run');
+  f.write('src/tsconfig.json', '{}');
+  f.write('src/AGENTS.md', 'private-guidance');
+  f.commit();
+  const view = read();
+  assert.equal(view.git, true);
+  assert.equal(view.runtimes.node, process.versions.node);
+  const pkg = view.packages.find((item) => item.path === 'src')!;
+  for (const name of ['pnpm', 'TypeScript', 'React', 'ESLint', 'Prettier', 'AGENTS.md'])
+    assert.ok(pkg.tools.includes(name), name);
+  assert.ok(pkg.checks.some((entry) => entry.name === 'build' && entry.state === 'unsupported'));
+  assert.ok(pkg.checks.some((entry) => entry.name === 'Vitest' && entry.state !== 'available'));
+  assert.doesNotMatch(JSON.stringify(view), /private-|test@example/);
+  assert.throws(() => inspectProjectChecks(f.store, f.projectId, { path: '../other' }));
+  const grant = pkg.fullVitest!;
+  assert.ok(grant);
+  const save = (fullVitest: unknown, localChecks = true) => {
+    const { version, project, members } = f.store.ai(f.projectId);
+    return f.store.changeAi(
+      { scan: () => assert.fail(), connect: async () => assert.fail() },
+      f.projectId,
+      randomUUID(),
+      'save',
+      {
+        version,
+        members,
+        project: { ...project, localChecks, fullVitest },
+      },
+    );
+  };
+  await assert.rejects(save(grant, false));
+  await assert.rejects(save({ ...grant, pkg: '../src' }));
+  await assert.rejects(save({ ...grant, command: 'anything' }));
+  await save(grant);
+  assert.deepEqual(f.store.ai(f.projectId).project.fullVitest, grant);
+  assertVitestGrant(f.root, grant);
+  for (const modified of ['vitest run && echo private', 'vitest run --watch', 'node custom.mjs']) {
+    script(modified);
+    assert.equal(read().packages.find((row) => row.path === 'src')?.fullVitest, undefined);
+    assert.throws(() => assertVitestGrant(f.root, grant));
+    await assert.rejects(save(grant));
+  }
+  script('vitest run', { pretest: 'custom command' });
+  assert.throws(() => assertVitestGrant(f.root, grant));
+  script('vitest run');
+  f.write('src/main.test.ts', 'export const test = true;');
+  f.commit();
+  assert.throws(() => assertVitestGrant(f.root, grant));
+  await save(undefined, false);
+  assert.equal(f.store.ai(f.projectId).project.fullVitest, undefined);
+});
 
 test('개발 환경은 허용된 패키지의 고정된 도구 이름만 보관하고 설정이 바뀌면 숨긴다', (t) => {
   const f = fixture(t);

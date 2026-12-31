@@ -1,4 +1,10 @@
 {
+  "stackHint": "Detected from project files · {{stack}}",
+  "recommendedGroup": "Keep development, analysis and bugs in the default domain to split work from the first assignment.",
+  "adoptSuggestion": "Add suggested channels",
+  "reviewParticipants": "Available team and roles",
+  "scopeNote": "Registration does not share files with AI. Choose the materials and confirm their scope when starting a task.",
+  "reviewPermission": "AI can read the selected materials during a task. Edits stay in a separate workspace. Applying to the original and pushing to GitHub require separate approvals.",
   "project": "Project",
   "description": "Description",
   "sharedDomains": "Shared domains",

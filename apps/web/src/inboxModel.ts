@@ -120,6 +120,7 @@ export function reviewState(p: Reviewable) {
 export function decisionTarget(p: Reviewable): { tab: TaskTab; label: string } | undefined {
   if (p.status === 'reconciling')
     return { tab: 'flow', label: tr('desk.checkTheLastRecordOfTheInterruptedRun') };
+  if (p.githubState === 'incomplete') return { tab: 'changes', label: tr('delivery.checkAgain') };
   if (p.githubState === 'unknown')
     return { tab: 'changes', label: tr('desk.checkRemoteStatusBeforeRetrying') };
   if (p.githubState === 'waiting')
@@ -143,6 +144,8 @@ export function stateLabel(
         return tr('desk.pushingToGithub');
       case 'checking':
         return tr('desk.checkingCi');
+      case 'incomplete':
+        return tr('delivery.remoteIncomplete');
       case 'unknown':
         return tr('desk.checkRemoteResult');
       case 'waiting':

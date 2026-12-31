@@ -295,6 +295,18 @@ export function discoverSources(
       : undefined;
   const terms = keywords(task);
   if (!terms.length && !direct.length && !domainPaths.length) return result();
+  // A path in the task is only a ranking hint, never a filesystem argument.
+  const mentioned = new Set(
+    (
+      task
+        .slice(0, 8192)
+        .replaceAll('\\', '/')
+        .match(/[\p{L}\p{M}\p{N}_@+./-]+/gu) ?? []
+    )
+      .filter((word) => code.test(word))
+      .map((word) => normalize(word.replace(/^\.\//, ''))),
+  );
+  const exact = new Set<string>();
   const selected = new Set(files.map((f) => normalize(f.path)));
   const available = new Map<string, string>();
   const tests = new Map<string, string[]>();
@@ -318,6 +330,7 @@ export function discoverSources(
     const key = normalize(path);
     if (!discoveryAllowed(path, scopes)) continue;
     available.set(key, path);
+    if (mentioned.has(key)) exact.add(path);
     if (selected.has(key)) continue;
     const name = stem(path);
     if (isTest(path) && name.toLowerCase() !== 'index') {
@@ -327,7 +340,11 @@ export function discoverSources(
     }
     const score = (isTest(path) ? 8 : 12) * hits(name) + 2 * hits(posix.dirname(path));
     const domain = matchesDomainPath(path, domainPaths);
-    entries.push({ path, domain, score: score + (recent?.has(path) ? 1000 : 0) });
+    entries.push({
+      path,
+      domain,
+      score: score + (exact.has(path) ? 2000 : recent?.has(path) ? 1000 : 0),
+    });
   }
   // Index data is only a ranking hint. Re-open every candidate under today's allowlist.
   const indexed = new Map(index.map((file) => [file.path, file]));
@@ -368,15 +385,18 @@ export function discoverSources(
   const callers = new Map<string, string[]>();
   function related(file: Source, depth: number) {
     if (depth > 2) return;
-    for (const path of imports(file, available)) offer(path, 10 - depth, '참조 파일', depth);
+    // Keep direct dependencies and relevant tests ahead of broad keyword hits.
+    const boost = exact.has(file.path) ? 1500 : 0;
+    for (const path of imports(file, available))
+      offer(path, boost + 10 - depth, '참조 파일', depth);
     if (!isTest(file.path)) {
       for (const path of (tests.get(stem(file.path).toLowerCase()) ?? []).slice(0, 3))
-        offer(path, 12 - depth, '관련 테스트', depth);
+        offer(path, boost + 12 - depth, '관련 테스트', depth);
     }
     for (const path of (callers.get(file.path) ?? []).slice(0, 4))
       offer(
         path,
-        (isTest(path) ? 12 : 7) - depth,
+        boost + (isTest(path) ? 12 : 7) - depth,
         isTest(path) ? '관련 테스트' : '호출 파일',
         depth,
       );
@@ -386,8 +406,16 @@ export function discoverSources(
   const priority = (e: (typeof entries)[number]) => e.score + (e.domain ? 15 : 0);
   entries.sort((x, y) => priority(y) - priority(x) || order(x.path, y.path));
   const fallback: string[] = [];
+  const maxFiles = 24;
+  // With a precise file reference, spend one selection window on unrelated
+  // candidates in large trees. Indexed callers and direct imports still qualify.
+  const focused = exact.size > 0 && entries.length > 256 && !recent;
   for (const { path, score, domain } of entries) {
-    if (seen.size >= 256 || budget <= 2 * 1024 * 1024) {
+    if (
+      seen.size >= 256 ||
+      budget <= 2 * 1024 * 1024 ||
+      (focused && seen.size >= maxFiles && !score && !domain)
+    ) {
       truncated = true;
       break;
     }
@@ -432,7 +460,7 @@ export function discoverSources(
   if (!pending.size && !direct.length)
     for (const path of fallback) offer(path, 1, '도메인 경로 일치', 0);
   for (const file of direct) related(file, 1);
-  while (pending.size && files.length < 24) {
+  while (pending.size && files.length < maxFiles) {
     const [path, { reason, depth }] = [...pending.entries()].sort(
       ([a, x], [b, y]) => y.score - x.score || order(a, b),
     )[0];

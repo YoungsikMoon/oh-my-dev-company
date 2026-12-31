@@ -26,6 +26,7 @@ const maxTime = 5 * 60_000;
 
 export interface CheckPermission {
   localChecks?: boolean;
+  fullVitest?: import('../../packages/contracts/checkEnvironment.ts').VitestGrant;
   languageChecks?: boolean;
   signal: AbortSignal;
   exclude?: string[];

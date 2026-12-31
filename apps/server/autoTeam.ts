@@ -6,7 +6,8 @@ import type { Development } from './development.ts';
 import type { Tick } from './team.ts';
 import type { Case } from './developmentChecks.ts';
 import { reject } from './projects.ts';
-import { runPlan, type Assignment } from './teamPlan.ts';
+import { runPlan, workerKey, type Assignment } from './teamPlan.ts';
+import { workerMember } from '../../packages/contracts/team.ts';
 import type { AutomaticGoal, Replan, changedPlan } from './goalLoop.ts';
 
 import { editPaths, type Edit } from './developmentEdits.ts';
@@ -16,15 +17,16 @@ export type Submission = ReturnType<typeof verifyResult> & {
   repair?: ReturnType<typeof changedPlan>;
   goalReview?: import('../../packages/contracts/goal.ts').GoalReview;
   assignments?: Assignment[];
-  questionTo?: Role;
+  questionTo?: string;
   proposal?: Proposal;
 };
 export type Unit = {
   reworkOf?: string;
   assignment: Assignment;
   sources: Source[];
-  targets?: Role[];
+  targets?: string[];
   answering?: string;
+  consulted?: boolean;
   resuming?: string;
   writers?: number;
   checkPlan?: () => void;
@@ -45,6 +47,7 @@ type Options = {
   goal?: AutomaticGoal;
   holdRepairs?: boolean;
   plan: Submission;
+  assistants: Role[];
   leadNode: string;
   actor: (role: Role) => Member;
   execute: Execute;
@@ -63,6 +66,7 @@ export async function runAutomatic({
   goal,
   holdRepairs,
   plan,
+  assistants,
   leadNode,
   actor,
   execute,
@@ -76,30 +80,47 @@ export async function runAutomatic({
   dev,
   title,
 }: Options) {
-  const jobs = plan.assignments!;
-  const byRole = new Map(jobs.map((j) => [j.role, j]));
-  const primary = actor(plan.role);
+  // Never mutate the dispatched DAG. Record later participants separately in the report.
+  const jobs = [...plan.assignments!];
+  const workers = new Map(jobs.map((job) => [workerKey(job), job]));
+  const employeeFor = (id: string) => {
+    const job = workers.get(id)!;
+    return workerMember(actor(job.role), job.worker);
+  };
+  function enroll(job: Assignment) {
+    if (workers.has(workerKey(job))) return;
+    workers.set(workerKey(job), job);
+    plan.assignments!.push(job);
+  }
+  const primary = employeeFor(plan.role);
   const writers = jobs.filter((j) => j.files.length);
   const qa = actor('qa');
-  const nodes = new Map<Role, string>();
+  const nodes = new Map<string, string>();
   let peers = 0;
-  for (const job of jobs) nodes.set(job.role, job.role === plan.role ? 'D' : 'W' + ++peers);
+  for (const id of workers.keys()) nodes.set(id, id === plan.role ? 'D' : 'W' + ++peers);
   // Reserve independent QA first. A question costs an answer plus a resumed submission.
   const questionSlots = Math.floor((turns - jobs.length - 2) / 2);
-  const mayAsk = [plan.role, ...jobs.map((j) => j.role).filter((r) => r !== plan.role)].slice(
+  const mayAsk = [plan.role, ...[...workers.keys()].filter((id) => id !== plan.role)].slice(
     0,
     questionSlots,
   );
-  const questions = new Map<Role, string>();
-  function resultFor(role: Role, { result }: Completed) {
-    const job = byRole.get(role)!;
+  // Reserve at most one extra lead call for a new specialist. Peer replies,
+  // resumptions, tool allowances and final QA must still fit the same cap.
+  const candidates = assistants.filter(
+    (role) => !workers.has(role) && role !== 'lead' && role !== 'qa',
+  );
+  const canConsult = candidates.length && turns - jobs.length - 2 > mayAsk.length * 2;
+  let consultations = 0;
+  const questions = new Map<string, string>();
+  function resultFor(id: string, { result }: Completed) {
+    const job = workers.get(id)!;
     const changed = new Set(result.proposal?.edits.flatMap(editPaths));
     // Distinguish assigned scope, proposed changes and checked references.
     // Keep full source-line digests in the local record only. A predecessor's
     // test proposal is not execution evidence or an approval.
     const lines = result.references.map((ref) => ref.replace(/ · [0-9a-f]{10}$/, ''));
     return [
-      actor(role).position + ' · ' + job.task,
+      employeeFor(id).position + ' · ' + job.task,
       '결과 · ' + result.summary,
       ...(lines.length ? ['근거 · ' + lines.join(', ')] : []),
       ...(changed.size ? ['수정안 · ' + [...changed].join(', ')] : []),
@@ -119,17 +140,17 @@ export async function runAutomatic({
     if (!selected.length) reject('담당자의 검토 자료를 확인해 주세요.', 409);
     return selected;
   }
-  const busy = new Map<Role, Promise<void>>();
+  const busy = new Map<string, Promise<void>>();
   let stopped = false;
   // One employee cannot answer while still drafting. Never wait for an entire task
   // (two colleagues can ask each other), and never hold a Codex slot while waiting.
-  async function call(role: Role, action: () => Promise<Submission>) {
-    const work = (busy.get(role) ?? Promise.resolve()).then(() => {
+  async function call(id: string, action: () => Promise<Submission>) {
+    const work = (busy.get(id) ?? Promise.resolve()).then(() => {
       if (stopped) reject('다른 담당자 작업이 중단됐습니다.', 409);
       return action();
     });
     busy.set(
-      role,
+      id,
       work.then(
         () => {},
         () => {
@@ -140,8 +161,9 @@ export async function runAutomatic({
     return work;
   }
   const completed = await runPlan<Completed>(jobs, async (job, inputs, checkPlan) => {
-    const node = nodes.get(job.role)!;
-    const employee = actor(job.role);
+    const id = workerKey(job);
+    const node = nodes.get(id)!;
+    const employee = employeeFor(id);
     const label = job.files.length ? '개발 및 검사안 작성' : '자료 검토';
     const transfers: Transfer = {
       [leadNode]: plan.summary + '\n배정된 업무 · ' + job.task,
@@ -156,41 +178,83 @@ export async function runAutomatic({
     const available = dev && upstream.length ? dev.propose(upstream).next : sources;
     const material = materials(job, available, parents);
     const unit: Unit = { checkPlan, assignment: job, sources: material, writers: writers.length };
-    const targets = mayAsk.includes(job.role)
-      ? jobs.map((j) => j.role).filter((r) => r !== job.role)
-      : [];
-    const result = await call(job.role, () =>
+    const targets = mayAsk.includes(id) ? [...nodes.keys()].filter((other) => other !== id) : [];
+    if (canConsult && id === mayAsk[0]) targets.push('lead');
+    const result = await call(id, () =>
       execute('analyst', employee, node, label, transfers, false, { ...unit, targets }),
     );
     if (result.status !== 'needs_help') return { node, result };
-    const colleague = result.questionTo!;
+    let colleague = result.questionTo!;
     if (!targets.includes(colleague)) reject('질문할 담당자를 확인해 주세요.', 409);
-    const index = mayAsk.indexOf(job.role) + 1;
+    const index = mayAsk.indexOf(id) + 1;
     const answerId = 'H' + index;
     const resumeId = 'R' + index;
     const question = employee.position + tr(' 질문 · ', ' question · ') + evidence[node];
-    const peer = byRole.get(colleague)!;
-    const assignment = {
-      role: colleague,
-      task: '동료 질문 검토 · ' + job.task,
-      files: [],
-      after: [],
-      route: peer.route,
-    };
+    let parent = node;
+    const consulted = colleague === 'lead';
+    let assignment: Assignment;
+    if (consulted) {
+      // Only the lead selects a previously unassigned role. A question never
+      // changes the requester's files, channel, policy or available material.
+      consultations++;
+      parent = 'C' + index;
+      const choices = candidates.map((role) => ({
+        role,
+        task: job.task,
+        files: [],
+        after: [],
+        route: job.route,
+      }));
+      const decision = await call('lead', () =>
+        execute(
+          'lead',
+          actor('lead'),
+          parent,
+          tr('추가 전문가 배정', 'Assign a specialist'),
+          { [node]: question },
+          false,
+          undefined,
+          { jobs: choices, changes: [], consult: { checkPlan } },
+        ),
+      );
+      checkPlan();
+      const choice = choices.find((j) => j.role === decision.role);
+      if (!choice || decision.status !== 'done') reject('질문할 담당자를 확인해 주세요.', 409);
+      assignment = { ...choice, task: decision.summary };
+      colleague = choice.role;
+      enroll(assignment);
+    } else {
+      const peer = workers.get(colleague)!;
+      assignment = {
+        role: peer.role,
+        worker: peer.worker,
+        task: '동료 질문 검토 · ' + job.task,
+        files: [],
+        after: [],
+        route: peer.route,
+      };
+    }
     const reply = await call(colleague, () =>
       execute(
         'analyst',
-        actor(colleague),
+        employeeFor(colleague),
         answerId,
         '동료 질문 답변',
-        { [node]: question },
+        { [parent]: question },
         false,
-        { checkPlan, assignment, sources: materials(peer, available, [result]), answering: node },
+        {
+          checkPlan,
+          assignment,
+          sources: consulted ? material : materials(workers.get(colleague)!, available, [result]),
+          answering: node,
+          consulted,
+        },
       ),
     );
-    const answer = actor(colleague).position + tr(' 답변 · ', ' answer · ') + evidence[answerId];
-    questions.set(job.role, question + '\n' + answer);
-    const final = await call(job.role, () =>
+    const answer =
+      employeeFor(colleague).position + tr(' 답변 · ', ' answer · ') + evidence[answerId];
+    questions.set(id, question + '\n' + answer);
+    const final = await call(id, () =>
       execute(
         'analyst',
         employee,
@@ -206,13 +270,13 @@ export async function runAutomatic({
   check();
   const extra: string[] = [];
   let transfers: Transfer = {};
-  for (const [role, work] of completed) {
+  for (const [id, work] of completed) {
     const { node } = work;
-    const text = resultFor(role, work);
-    if (questions.has(role)) extra.push(questions.get(role)!);
+    const text = resultFor(id, work);
+    if (questions.has(id)) extra.push(questions.get(id)!);
     // Keep assignment instructions in the handoff, not in the final answer.
-    if (!goal && role !== plan.role) extra.push(actor(role).position + ' · ' + evidence[node]);
-    transfers[node] = [questions.get(role), text].filter(Boolean).join('\n');
+    if (!goal && id !== plan.role) extra.push(employeeFor(id).position + ' · ' + evidence[node]);
+    transfers[node] = [questions.get(id), text].filter(Boolean).join('\n');
   }
   let findings = completed.get(plan.role)!.result;
   if (dev) {
@@ -269,8 +333,8 @@ export async function runAutomatic({
     let parent = review === findings ? 'I' : 'Q';
     let attempt = 0;
     const steps: Replan = { jobs: dev ? writers : jobs, changes: [] };
-    const assigned = new Map([...completed].map(([role, { node }]) => [role, node]));
-    let lastRole = plan.role;
+    const assigned = new Map([...completed].map(([id, { node }]) => [id, { id, node }]));
+    let lastWorker: string = plan.role;
     while (true) {
       check();
       const state =
@@ -295,6 +359,9 @@ export async function runAutomatic({
       goal.reserve(++attempt);
       const suffix = String(attempt + 1);
       const leadId = 'P' + suffix;
+      steps.substitutes = candidates.filter(
+        (role) => !workers.has(role) && (!dev || role === 'dev' || role === 'front'),
+      );
       const response = await execute(
         'lead',
         actor('lead'),
@@ -311,7 +378,8 @@ export async function runAutomatic({
         review.status = 'needs_changes';
         break;
       }
-      const { assignment, change } = response.repair;
+      const { owner, assignment, change } = response.repair;
+      enroll(assignment);
       steps.changes.push(change);
       goal.record(
         attempt,
@@ -325,20 +393,20 @@ export async function runAutomatic({
         tr('자동 보완 ', 'Automatic retry ') +
           attempt +
           ' · ' +
-          actor(assignment.role).position +
+          employeeFor(workerKey(assignment)).position +
           ' · ' +
           state.reason +
           ' → ' +
           change,
       );
       const repairId = 'D' + suffix;
-      const prior = assigned.get(assignment.role)!;
+      const prior = assigned.get(owner)!.node;
       // Keep unchanged peers' evidence for QA. Give the selected specialist
       // only its own prior result, the rejected criteria and the revised plan.
       const handoff = [request, assignment.task, evidence[prior]].join('\n');
       findings = await execute(
         'analyst',
-        actor(assignment.role),
+        employeeFor(workerKey(assignment)),
         repairId,
         '자동 보완 ' + attempt + ' · ' + (dev ? '수정 및 재검사' : '분석 보완'),
         { [leadId]: handoff },
@@ -349,15 +417,15 @@ export async function runAutomatic({
           sources: materials(assignment, dev?.sources ?? sources, []),
         },
       );
-      assigned.set(assignment.role, repairId);
-      lastRole = assignment.role;
+      lastWorker = workerKey(assignment);
+      assigned.set(owner, { id: lastWorker, node: repairId });
       if (findings.status !== 'done') {
         review = findings;
         parent = repairId;
         continue;
       }
-      const latest = [...assigned].map(
-        ([role, node]) => actor(role).position + ' · ' + evidence[node],
+      const latest = [...assigned.values()].map(
+        ({ id, node }) => employeeFor(id).position + ' · ' + evidence[node],
       );
       parent = 'Q' + suffix;
       review = await execute(
@@ -371,11 +439,12 @@ export async function runAutomatic({
     }
     // The final answer uses the latest result only. Earlier attempts remain
     // visible in the workflow without contradicting the corrected findings.
-    for (const [role, node] of assigned)
-      if (role !== lastRole) extra.push(actor(role).position + ' · ' + evidence[node]);
+    for (const { id, node } of assigned.values())
+      if (id !== lastWorker) extra.push(employeeFor(id).position + ' · ' + evidence[node]);
     return { findings, review, extra, ids: Object.keys(evidence) };
   }
-  const remaining = turns - 1 - jobs.length - questions.size * 2 - (review === findings ? 0 : 1);
+  const remaining =
+    turns - 1 - jobs.length - questions.size * 2 - consultations - (review === findings ? 0 : 1);
   if (
     !holdRepairs &&
     !dev?.browserSummary.startsWith('미검증') &&
@@ -396,10 +465,11 @@ export async function runAutomatic({
     // their assigned sources and the evidence actually cited by the team/QA.
     const assignment: Assignment = {
       role: plan.role,
-      route: byRole.get(plan.role)!.route,
+      worker: workers.get(plan.role)!.worker,
+      route: workers.get(plan.role)!.route,
       files: writers.flatMap((w) => w.files),
       readFiles: jobs
-        .filter((job) => job.role === plan.role || job.files.length)
+        .filter((job) => workerKey(job) === plan.role || job.files.length)
         .flatMap((job) => job.readFiles ?? []),
       after: [],
       task: repair,

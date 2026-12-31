@@ -6,6 +6,7 @@ import type { ServerResponse } from 'node:http';
 import { chooseFolder, chooseSource, inspectFolder } from './folders.ts';
 import { workflow } from './projects.ts';
 import { Store } from './store.ts';
+import { inspectProjectChecks } from './checkEnvironment.ts';
 import { withLanguage } from './responseLanguage.ts';
 import { goalInput } from './taskGoal.ts';
 import { productVersion } from '../../packages/contracts/product.ts';
@@ -268,6 +269,11 @@ export function createOffice(opts: Options) {
       invalid('실제 프로젝트에서만 소스를 분석할 수 있습니다.');
     return store.knowledge(id(req), key(req), req.body);
   });
+  app.post(api + '/projects/:id/check-environment', async (req) => {
+    if (demo) invalid('실제 프로젝트에서만 검사 환경을 확인할 수 있습니다.');
+    key(req);
+    return inspectProjectChecks(store, id(req), req.body);
+  });
   app.post(api + '/projects/:id/source-preview', async (req) => {
     if (demo) invalid('실제 업무에서만 자동 탐색할 수 있습니다.');
     key(req);
@@ -477,6 +483,10 @@ export function createOffice(opts: Options) {
   }
   app.addHook('preClose', async () => {
     accountRequest?.abort();
+  });
+  app.get(api + '/owner/quality', async (req) => {
+    const q = input(req.query, ['projectId']);
+    return store.ownerQuality(optional(q.projectId));
   });
   app.get(api + '/owner', async (req) => {
     const q = input(req.query, ['section', 'projectId', 'offset', 'limit']);

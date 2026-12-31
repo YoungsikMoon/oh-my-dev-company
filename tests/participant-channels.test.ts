@@ -105,3 +105,97 @@ test('이관은 같은 업무의 조회 범위만 넓히고 도메인과 프로�
   });
   assert.equal(db.prepare('SELECT count(*) n FROM task_routes').get()!.n, 0);
 });
+
+test('이전 회차 채널은 기록만 유지하고 이번 회차에 다시 참여할 때 부하와 잠금을 갱신한다', (t) => {
+  const dir = mkdtempDisposableSync(join(tmpdir(), 'round-routes-'));
+  const file = join(dir.path, 'routes.sqlite');
+  let store = new Store(file, false);
+  const db = new DatabaseSync(file);
+  t.after(() => {
+    db.close();
+    store.close();
+    dir.remove();
+  });
+  const projectId = 'p-tools';
+  const project = () => store.projects().find((p) => p.id === projectId)!;
+  const change = (command: object) =>
+    store.configure(randomUUID(), 'domains', projectId, { version: project().version, ...command });
+  const [origin, old, current] = project().boards;
+  const domainId = change({ op: 'create', items: [{ name: '검토팀', presets: [] }] }).domainId!;
+  for (const board of [old, current]) change({ op: 'move', boardId: board.id, targetId: domainId });
+  const { postId, runId } = store.create(randomUUID(), {
+    projectId,
+    boardId: origin.id,
+    title: '회차별 참여',
+    instruction: '검토팀에 전달',
+    mode: 'analysis',
+  });
+  const assign = (run: string, ...boards: string[]) =>
+    db
+      .prepare(
+        "INSERT INTO events(postId,runId,kind,createdAt,seq,payload) VALUES(?,?,'task.assigned','1',90,?)",
+      )
+      .run(
+        postId,
+        run,
+        JSON.stringify({ add: boards.map((boardId) => ({ route: { boardId, domainId } })) }),
+      );
+  let steps = 0;
+  while (store.tick()) assert.ok(++steps < 200);
+  assign(runId!, old.id, current.id);
+  const task = store.detail(postId);
+  const next = store.followUp(randomUUID(), postId, {
+    reportId: task.comments.find((c) => c.kind === 'report')!.id,
+    expectedRound: task.round,
+    expectedVersion: task.version,
+    instruction: '최초 채널에서만 재검토',
+    mode: 'analysis',
+  });
+  store.close();
+  store = new Store(file, false);
+  const scope = { projectId, domainId };
+  const running = (id: string) => project().boards.find((b) => b.id === id)!.running;
+  const group = () => channelGroups(project()).find((g) => g.domain?.id === domainId)!;
+  assert.equal(running(origin.id), 1);
+  assert.equal(running(old.id), 0);
+  assert.equal(group().running, 0);
+  assert.equal(store.list(scope).total, 1);
+  assert.equal(store.list(scope).counts.running, 0);
+  assert.equal(store.list({ ...scope, boardId: old.id, status: 'running' }).total, 0);
+  assert.equal(store.run(runId!, undefined, { ...scope, postId, boardId: old.id }).id, runId);
+  assign(next.runId!, current.id, current.id);
+  assert.equal(group().running, 1);
+  assert.equal(group().unreadReports, 1);
+  assert.equal(store.list({ ...scope, status: 'running' }).total, 1);
+  assert.equal(running(current.id), 1);
+  assert.equal(running(old.id), 0);
+  assert.equal(project().running, 1);
+  const archive = ({
+    id: boardId,
+    name,
+    icon,
+    description,
+    workflow,
+    collaboration,
+    active,
+  }: typeof old) =>
+    store.configure(randomUUID(), 'boards', projectId, {
+      boardId,
+      name,
+      icon,
+      description,
+      workflow,
+      collaboration,
+      active,
+      archived: true,
+      version: project().version,
+    });
+  assert.throws(() => archive(current), /진행 중/);
+  assert.throws(
+    () => change({ op: 'move', boardId: current.id, targetId: origin.domainId }),
+    /진행 중/,
+  );
+  archive(old);
+  change({ op: 'move', boardId: old.id, targetId: origin.domainId });
+  assert.equal(store.list({ projectId, boardId: old.id }).total, 1);
+});

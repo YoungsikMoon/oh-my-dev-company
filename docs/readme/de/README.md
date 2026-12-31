@@ -10,6 +10,12 @@ Mit Oh My Dev Company (OMDC) steuerst du unter Windows x64 ein Entwicklungsteam 
 
 [Weitere Screenshots der englischen Oberfläche (v1.3.0)](../../tour-en.md)
 
+**Vorschau auf v1.4.0 (noch nicht veröffentlicht)**
+
+Mehrere KI-Mitarbeiter mit derselben Rolle können parallel arbeiten. Du kannst die Nutzung je Teammitglied einsehen. Bei interaktiven Browserprüfungen vergleicht OMDC den Zustand vor und nach der Aktion. Ein unbekanntes CI-Ergebnis bleibt zur Prüfung offen.
+
+Unter **Check test environment** siehst du die lokalen Voraussetzungen. Für den vollständigen Vitest-Lauf kannst du pro Basis-Commit ein vertrauenswürdiges Paket mit dem Testskript `vitest run` freigeben. Beliebige Shell-Befehle sind ausgeschlossen.
+
 ## Installation und Updates unter Windows
 
 **Vor einem Update** schließt du OMDC. Sichere aus `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data` die Datenbank samt zugehörigen Dateien und alle Arbeitskopien, die du behalten möchtest. Lass den Ordner `codex-home` aus, da er Zugangsdaten enthält.

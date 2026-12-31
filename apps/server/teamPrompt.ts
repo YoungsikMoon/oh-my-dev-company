@@ -1,5 +1,5 @@
 import { goalGuidance, goalSchema } from './taskGoal.ts';
-import { repairGuidance, repairOutput } from './goalLoop.ts';
+import { repairGuidance, repairOutput, replanRoles } from './goalLoop.ts';
 import { assignmentPrompt, teamOutput } from './teamPlan.ts';
 import { revisionGuidance } from './ciRevision.ts';
 import { analysisOutput, parallelAssignment, digest, promptFor } from './analysisPolicy.ts';
@@ -96,8 +96,9 @@ export function buildTeamPrompt(
     ...(noFiles && { instructionOnly: true }),
     ...(references.length && { externalReferences: distinctBodies(references, usage) }),
     role: member.role,
+    ...(unit?.assignment.worker && { worker: unit.assignment.worker }),
     job: member.responsibility,
-    ...(stage === 'lead' ? { sourceFiles: paths } : {}),
+    ...(stage === 'lead' && !replanning?.consult ? { sourceFiles: paths } : {}),
     ...(excluded.length && { omittedReadOnly: excluded.map((s) => s.path) }),
     ...(autoLead && routing && { channels: routing.choices(members), capabilities }),
     ...(autoLead && revision && { ciRevision: revision }),
@@ -159,10 +160,11 @@ export function buildTeamPrompt(
                 ((unit.writers ?? 1) > 1
                   ? '개인 상한 edits ' +
                     Math.floor(16 / unit.writers!) +
-                    '개·tests ' +
-                    Math.floor(6 / unit.writers!) +
                     '개가 일반 상한보다 우선합니다.'
                   : '')
+              : '',
+            unit.targets?.includes('lead')
+              ? '추가 전문가 필수 시 questionTo=lead. 승인 범위 밖은 blocked.'
               : '',
             allowQuestion
               ? 'questionTo="". 동료 답변 필수 시에만 needs_help, questionTo는 ' +
@@ -173,7 +175,7 @@ export function buildTeamPrompt(
             .filter(Boolean)
             .join('\n') + '\n'
         : auto && stage === 'qa'
-          ? '최종 통합본과 전원 결과·근거 대조, 누락·이견 확인.\n'
+          ? '통합본·전원 근거 대조, 누락·이견 확인.\n'
           : planning
             ? '주 담당자의 role·summary와 별도로 원본 분석을 병행할 직무 ID를 specialist에, 주 담당자와 구별되는 검토 범위를 assignment에 500자 이내로 작성하세요. 두 직무는 달라야 합니다. specialist 후보는 ' +
               assistants.join(', ') +
@@ -220,8 +222,9 @@ export function buildTeamPrompt(
         .filter(Boolean)
         .join('\n') + '\n'
     : '';
-  const goal = stage === 'qa' ? settings.goal : undefined;
-  const propose = stage === 'qa' && !noFiles && !!scope;
+  const design = stage === 'qa' && node === 'A0';
+  const goal = stage === 'qa' && !design ? settings.goal : undefined;
+  const propose = stage === 'qa' && !design && !noFiles && !!scope;
   const buildPrompt = () =>
     (excluded.length ? omittedGuidance : '') +
     (references.length
@@ -247,14 +250,16 @@ export function buildTeamPrompt(
       : '') +
     (autoLead && revision ? revisionGuidance + '\n' : '') +
     skillGuidance +
-    guidance +
+    (design
+      ? '개발 전 독립 QA입니다. 아직 수정안은 없습니다. 원본과 대표의 지시·완료 기준만으로 정상·경계·실패·기존 동작 인수 조건을 정하세요. 검증할 수 없으면 blocked와 이유를 반환하세요.\n'
+      : guidance) +
     (dev && !support && !replanning
-      ? dev.prompt(stage, context, roles, material, usage)
+      ? dev.prompt(stage, context, roles, material, usage, design, rework ? 1 : unit?.writers)
       : promptFor(
           stage,
           context,
           stage === 'lead' ? [] : material,
-          replanning?.jobs.map((j) => j.role) ?? roles,
+          replanning ? replanRoles(replanning) : roles,
           allowQuestion,
           !!replanning,
           noFiles ? undefined : usage,
@@ -279,7 +284,9 @@ export function buildTeamPrompt(
   if (meta.promptBytes > limit)
     reject('입력 자료가 너무 큽니다. 스킬이나 소스 범위를 줄여 주세요.');
   const output = replanning
-    ? repairOutput
+    ? replanning.consult
+      ? analysisOutput
+      : repairOutput
     : goal
       ? goalSchema
       : autoLead
@@ -298,10 +305,16 @@ export function buildTeamPrompt(
       stage === 'qa'
         ? {
             ...output,
-            required: [...output.required, 'brief', ...(propose ? ['memoryProposal'] : [])],
+            required: [
+              ...output.required,
+              ...(design ? [] : ['brief']),
+              ...(dev ? ['independentChecks'] : []),
+              ...(propose ? ['memoryProposal'] : []),
+            ],
             properties: {
               ...output.properties,
-              brief: explanationSchema,
+              ...(!design && { brief: explanationSchema }),
+              ...(dev && { independentChecks: patchOutput.properties.tests }),
               ...(propose && { memoryProposal: { type: 'string' } }),
             },
           }

@@ -14,6 +14,8 @@ import { boardPath } from './domainView';
 import type { View } from './Navigation';
 import { ownerActions, ownerLabels, ownerProjectTarget, usageLabel } from './ownerModel';
 import './ownerDashboard.css';
+import './ownerQuality.css';
+import { OwnerQuality } from './OwnerQuality';
 
 const size = 12;
 type Props = { view: View; projects: Project[]; go: (view: View, replace?: boolean) => void };
@@ -107,6 +109,22 @@ export default function OwnerDashboard({ view, go, projects }: Props) {
           </button>
         ))}
       </div>
+      {owner === 'overview' && (
+        <OwnerQuality
+          key={project ?? ''}
+          project={project}
+          projects={projects}
+          openRound={(r) =>
+            go({
+              project: r.project,
+              board: r.board,
+              post: r.post,
+              roundRun: r.runId,
+              tab: 'report',
+            })
+          }
+        />
+      )}
       <p className="owner-rule">
         {owner === 'projects'
           ? tr('desk.projectsWithTheMostDecisionsAppearFirst')

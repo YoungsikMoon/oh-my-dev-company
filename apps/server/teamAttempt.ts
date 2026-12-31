@@ -39,7 +39,7 @@ export async function executeTurn(
     unit,
   } = turn;
   const editing = dev && turn.editing;
-  const checkPlan = unit?.checkPlan ?? session.checkPlan;
+  const checkPlan = unit?.checkPlan ?? replanning?.consult?.checkPlan ?? session.checkPlan;
   const attemptWork = async (): Promise<Submission> => {
     const attempt = startAttempt(session, turn, checkPlan);
     const { meta, onEvent, verifyInputs } = attempt;
@@ -153,7 +153,11 @@ export async function executeTurn(
       }
       if (primary || (!loop && node === 'D2') || (stage === 'qa' && !(loop && rework)))
         references.push(...toolResults);
-      for (const entry of correcting || replanning || (loop && rework)
+      for (const entry of node === 'A0' ||
+      correcting ||
+      replanning ||
+      unit?.consulted ||
+      (loop && rework)
         ? []
         : assignedLookups(data, member.role)) {
         const name = entry.item.name + ' / ' + entry.tool.name;
@@ -209,10 +213,36 @@ export async function executeTurn(
 
     const submission = validateSubmission(session, turn, answer);
     const { result, patch } = submission;
+    if (dev && stage === 'qa' && result.status !== 'blocked') {
+      const qaChecks = await dev.qaChecks(
+        (patch ?? JSON.parse(answer.text)).independentChecks,
+        node === 'A0',
+      );
+      check();
+      if (qaChecks.length) {
+        const failed = qaChecks.filter((c) => checkStatus(c) === 'failed');
+        if (failed.length) {
+          result.status = 'needs_changes';
+          result.summary =
+            tr('독립 검사에 실패했습니다. ', 'Independent checks failed. ') + failed.join(', ');
+          delete result.goalReview;
+          delete result.brief;
+        }
+        publish({
+          kind: 'tool.observed',
+          activity: {
+            node,
+            state: 'done',
+            names: qaChecks,
+            checkStatuses: qaChecks.map(checkStatus),
+          },
+        });
+      }
+    }
     if (editing && result.status === 'done' && unit && !rework) {
       const { parseCases } = await import('./developmentChecks.ts');
       const writers = unit.writers ?? 1;
-      const tests = parseCases(patch.tests);
+      const tests = parseCases(patch.tests, 'developer');
       const edits: Proposal['edits'] = patch.edits;
       if (
         !Array.isArray(edits) ||

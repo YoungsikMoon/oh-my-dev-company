@@ -52,16 +52,22 @@ pub(super) fn github(
         if op == "ci.failures"
             && !matches!(
                 result["status"].as_str(),
-                Some("failed" | "cancelled" | "unknown")
+                Some("failed" | "cancelled" | "unknown" | "incomplete")
             )
         {
             continue;
         }
         let jobs = array(&result["jobs"]);
         let mut item = json!({"target":target(&result["target"]),"status":property(&result["status"]),
+            "actionsRunId":result["runId"].as_u64(),"issue":property(&result["issue"]),
             "run":result["run"].as_u64(),"attempt":result["attempt"].as_u64(),"category":property(&result["category"]),
             "jobCount":jobs.len(),"detail":property(&result["detail"]),"estimatedMinutes":result["minutes"].as_u64(),
             "estimatedCost":result["cost"].as_f64()});
+        let pr = &result["proposal"];
+        if let Some(number) = pr["number"].as_u64() {
+            item["pullRequest"] = json!({"number":number,"review":property(&pr["review"]),"requested":pr["requested"].as_u64(),
+                "mergeState":property(&pr["mergeState"]),"checks":property(&pr["checks"]["status"]),"merged":sha(&pr["merged"])});
+        }
         if let Some(url) = run_url(result) {
             item["url"] = url.into();
         }

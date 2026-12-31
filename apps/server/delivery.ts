@@ -10,6 +10,7 @@ import {
 } from './sourceDiscovery.ts';
 import { projectInfo, aiSettings } from './aiSettings.ts';
 import { assertBrowserScope } from './browserReview.ts';
+import { assertVitestGrant } from './verifiedVitest.ts';
 import { digest } from './analysisPolicy.ts';
 import { activeBoard, reject } from './projects.ts';
 import { applyWorkspace, verifiedChange } from './developmentGit.ts';
@@ -25,6 +26,7 @@ export type Snapshot = Pick<
   moved?: { from: string; to: string }[];
   fileOperations?: true;
   languageChecks?: true;
+  fullVitest?: import('../../packages/contracts/checkEnvironment.ts').VitestGrant;
   browserScenarioHash?: string;
   diffHash: string;
   // Only eligible, source-only rounds record a baseline for one opt-in CI revision.
@@ -188,6 +190,21 @@ export function delivery(
   if (digest(diff) !== snapshot.diffHash) reject('검토한 변경 내역이 달라졌습니다.', 409);
   if (approved && !snapshot.appliedAt) {
     if (snapshot.browserScenarioHash) assertBrowserScope(root, snapshot.browserScenarioHash);
+    if (snapshot.fullVitest) {
+      const grant = settings.fullVitest;
+      if (
+        !settings.localChecks ||
+        !grant ||
+        grant.pkg !== snapshot.fullVitest.pkg ||
+        grant.stamp !== snapshot.fullVitest.stamp
+      )
+        return reject('패키지 전체 검사 허용 범위가 바뀌었습니다.', 409);
+      try {
+        assertVitestGrant(root, grant, root, base);
+      } catch {
+        return reject('패키지 검사 정의가 바뀌었습니다. 다시 검증하세요.', 409);
+      }
+    }
     if (
       db
         .prepare(

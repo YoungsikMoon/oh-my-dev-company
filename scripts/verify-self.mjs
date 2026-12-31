@@ -1,5 +1,6 @@
 // Opt in explicitly. One local source snapshot. Three or at most seven live Codex calls. No remote changes.
 // npm.cmd run qa -- scripts/verify-self.mjs --live-codex
+// --live-codex --acceptance uses the v1.3.0 snapshot and an independent QA turn.
 // --live-codex --repair simulates the first rejection and runs the repair with three real calls.
 // --rehearse [--screen] uses only the offline provider for both phases.
 import assert from 'node:assert/strict';
@@ -16,12 +17,16 @@ import { root } from './native-tools.mjs';
 const qa = process.env.OMDC_QA_DIR;
 const simulated = process.argv[2] === '--rehearse';
 const liveRepair = process.argv[2] === '--live-codex' && process.argv[3] === '--repair';
+const acceptance = process.argv[2] === '--live-codex' && process.argv[3] === '--acceptance';
 const inject = simulated || liveRepair;
 if (
   !qa ||
   !(simulated || process.argv[2] === '--live-codex') ||
   process.argv.length > 4 ||
-  (process.argv[3] && !liveRepair && process.argv[3] !== (simulated ? '--screen' : '--multi'))
+  (process.argv[3] &&
+    !acceptance &&
+    !liveRepair &&
+    process.argv[3] !== (simulated ? '--screen' : '--multi'))
 )
   throw new Error('실제 Codex 검증은 qa 실행기로 --live-codex를 명시해야 합니다.');
 const project = realpathSync.native(process.cwd());
@@ -42,8 +47,10 @@ const git = (...args) =>
     },
   }).trim();
 
-// The public v0.7.1 tree, not the caller's working copy or any parent history.
-const sourceRef = 'c50c7c0c4053797b4493ada9e7c434c2436e51b9';
+// Frozen OMDC source only, never the caller's working copy or its parent history.
+const sourceRef = acceptance
+  ? '3ecbf75ee76e57764485cfcfdb136f9736886013'
+  : 'c50c7c0c4053797b4493ada9e7c434c2436e51b9';
 const files = ['apps/web/src/executionLog.ts', 'packages/contracts/goal.ts'];
 const archive = execFileSync('git', ['archive', '--format=tar', sourceRef], {
   cwd: root,
@@ -161,7 +168,7 @@ try {
   if (!connection?.ready) throw new Error(connection?.message ?? 'Codex 연결 실패');
   const ai = store.ai(projectId);
   const complex = process.argv[3] === '--multi';
-  const turns = complex ? 7 : inject ? 6 : 3;
+  const turns = complex ? 7 : inject || acceptance ? 6 : 3;
   const { version } = await store.changeAi(providers, projectId, randomUUID(), 'save', {
     version: ai.version,
     members: {},
@@ -206,6 +213,14 @@ try {
         mode: 'development',
         live: { auto: true, turns, version, projectVersion: current().version },
       };
+  if (acceptance) {
+    task.title = '도구 조회 이력의 중복 표시 확인';
+    task.instruction =
+      'OMDC 업무 흐름에서 같은 도구 호출의 완료 통지가 반복될 때 중복으로 표시될 수 있는지 executionLog 원본을 검토하세요. 성립하면 가장 작게 수정하고 검증하세요. 프런트엔드 한 명과 독립 QA가 필요합니다.';
+    task.criteria =
+      'tool.observed에서 동일 노드, 동일 이름, 동일한 비어 있지 않은 activity.callRef의 호출 중→호출 완료→호출 완료를 한 건으로 표시하세요. 다른 callRef의 재시도는 별개입니다. callRef 없는 기존 이벤트, 타 노드 제외, context.sent의 sentAt을 유지하세요. 실제 함수 실행으로 검사하세요.';
+    task.restrictions = '[qa-first] 기존 공개 함수와 반환 구조 유지. 외부 전송과 원본 반영 금지.';
+  }
   if (inject)
     task.goal = {
       objective: '노드별 전송 횟수를 정확히 표시한다',
@@ -286,6 +301,41 @@ try {
           );
         }
         assert.ok(report.goalReview.checks.every((check) => check.source));
+      }
+      if (acceptance) {
+        assert.ok(calls.some((e) => e.execution.node === 'A0'));
+        assert.ok(calls.some((e) => /^Q/.test(e.execution.node)));
+        assert.ok(delivery.checks.some((c) => c.includes('독립 QA')));
+        const candidate = join(qa, 'development-' + runId);
+        const show = (cwd, ref) =>
+          execFileSync('git', ['show', ref + ':' + files[0]], {
+            cwd,
+            encoding: 'utf8',
+            windowsHide: true,
+          });
+        const { runChecks } = await import('../apps/server/developmentChecks.ts');
+        const cases = [
+          {
+            name: '중복 완료',
+            expression: `load("apps/web/src/executionLog.ts").executionLog(["호출 중","호출 완료","호출 완료"].map((state,i)=>({kind:"tool.observed",createdAt:"t"+i,activity:{node:"Q",names:["tool"],state,callRef:"1.1"}})),"Q").calls.length===1`,
+          },
+          {
+            name: '다른 참조',
+            expression: `load("apps/web/src/executionLog.ts").executionLog(["1.1","1.2"].map(callRef=>({kind:"tool.observed",activity:{node:"Q",names:["tool"],state:"호출 완료",callRef}})),"Q").calls.length===2`,
+          },
+          {
+            name: '기존 재시도',
+            expression: `load("apps/web/src/executionLog.ts").executionLog(["호출 중","호출 실패","호출 중","호출 완료"].map(state=>({kind:"tool.observed",activity:{node:"Q",names:["tool"],state}})),"Q").calls.map(c=>c.state).join(",")==="호출 실패,호출 완료"`,
+          },
+        ];
+        const checked = await runChecks(
+          [{ path: files[0], text: show(project, original) }],
+          [{ path: files[0], text: show(candidate, delivery.commit) }],
+          cases,
+        );
+        console.log('Independent candidate check', checked);
+        assert.ok(checked.ok);
+        assert.equal(store.detail(postId).approvalPending, true);
       }
       assert.equal(delivery.applied, false);
       assert.ok(

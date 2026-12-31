@@ -10,6 +10,12 @@ Oh My Dev Company（OMDC）是適用於 Windows x64 的 AI 開發團隊管理工
 
 [查看更多英文介面截圖（v1.3.0）](../../tour-en.md)
 
+**v1.4.0 候選版預覽（尚未發布）**
+
+多位相同角色的 AI 成員可以並行作業，你也能查看每位成員的用量。瀏覽器互動測試會比較操作前後的狀態。CI 結果不明時，會保留待確認狀態。
+
+選擇 **Check test environment** 可查看本機測試環境。如需執行完整的 Vitest 測試套件，每個基準提交只能授權一個可信任的套件，且測試指令碼必須與 `vitest run` 完全一致。不支援任意 Shell 指令。
+
 ## 在 Windows 上安裝或更新
 
 **更新前**請先關閉 OMDC。備份 `%LOCALAPPDATA%\Oh My Dev Company\ai-office-os-data` 裡的資料庫及其相關檔案，並保留需要的工作副本。備份時請排除存放登入憑證的 `codex-home` 資料夾。

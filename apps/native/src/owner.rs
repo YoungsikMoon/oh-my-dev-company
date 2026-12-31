@@ -5,6 +5,20 @@ use serde_json::Value;
 
 const QUERY: &str = include_str!("../../../packages/contracts/owner.sql");
 
+pub(crate) fn quality(db: &Connection, args: &Value) -> Result<Value> {
+    let project = args["projectId"].as_str();
+    if project.is_some_and(|p| p.is_empty() || p.encode_utf16().count() > 200) {
+        return Err(Error::new(422, "대표실 조회 조건을 확인해 주세요."));
+    }
+    let result: Option<String> = db.query_row(
+        include_str!("../../../packages/contracts/owner-quality.sql"),
+        named_params! { "$project": project },
+        |row| row.get(0),
+    )?;
+    let raw = result.ok_or_else(|| Error::new(404, "활성 프로젝트를 찾을 수 없습니다."))?;
+    Ok(serde_json::from_str(&raw)?)
+}
+
 pub(crate) fn page(db: &Connection, args: &Value) -> Result<Value> {
     let section = args["section"].as_str().unwrap_or("overview");
     let project = args["projectId"].as_str();

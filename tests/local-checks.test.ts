@@ -16,6 +16,7 @@ import test, { type TestContext } from 'node:test';
 import { Development } from '../apps/server/development.ts';
 import { readSources } from '../apps/server/inventory-files.ts';
 import { vitestCounts } from '../apps/server/localChecks.ts';
+import { vitestGrant } from '../apps/server/verifiedVitest.ts';
 import { runtime } from '../apps/server/runtimePaths.ts';
 import { withSandbox } from '../apps/server/localSandbox.ts';
 
@@ -290,6 +291,45 @@ test(
     assert.ok(!existsSync(join(f.dir, 'frontend', '.env')));
     assert.equal(readFileSync(join(f.dir, 'notes.txt'), 'utf8'), '기존 커밋');
     assert.equal(readFileSync(join(f.root, 'notes.txt'), 'utf8'), '사용자 작업');
+    assert.equal(readFileSync(join(f.root, code), 'utf8'), original);
+  },
+);
+
+test(
+  '명시 허용한 vitest run은 선택 파일 외 기존 테스트도 격리 실행한다',
+  { skip: requiresModules },
+  async (t) => {
+    const f = fixture(t);
+    writeFileSync(
+      join(f.root, 'frontend/package.json'),
+      JSON.stringify({ type: 'module', scripts: { test: 'vitest run' } }),
+    );
+    writeFileSync(
+      join(f.root, 'frontend/src/other.test.ts'),
+      "import { it, expect } from 'vitest'; it('other',()=>expect(3).toBe(3));",
+    );
+    f.git('add', '--', 'frontend');
+    f.git(
+      '-c',
+      'user.name=fixture',
+      '-c',
+      'user.email=test@localhost',
+      'commit',
+      '-qm',
+      '패키지 테스트',
+    );
+    f.install();
+    const fullVitest = vitestGrant(f.root, 'frontend', f.git('rev-parse', 'HEAD').trim());
+    assert.ok(fullVitest);
+    const paths = [code, spec];
+    const d = new Development(f.root, f.dir, paths, readSources(f.root, paths), false, [], {
+      ...permission(),
+      localChecks: true,
+      fullVitest,
+    });
+    await d.edit([{ path: code, before: original, after: fixed }], cases);
+    assert.ok(d.passed, d.checks.join(' / '));
+    assert.match(d.checks.join(' / '), /승인한 test · vitest run · 패키지 전체 · 통과 2건/);
     assert.equal(readFileSync(join(f.root, code), 'utf8'), original);
   },
 );

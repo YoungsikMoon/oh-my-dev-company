@@ -4,7 +4,7 @@ import { responseLanguage } from './responseLanguage.ts';
 // messages are untrusted and must never determine the recorded status.
 export function checkStatus(check: string): 'passed' | 'failed' | 'unverified' {
   const tag = check.split(' · ', 1)[0];
-  if (tag === '통과') return 'passed';
+  if (tag === '통과' || tag === '유지') return 'passed';
   if (tag === '실패' || tag === '미달') return 'failed';
   return 'unverified';
 }
@@ -49,6 +49,7 @@ export function checkText(check: string): string {
   const detail = Object.hasOwn(details, body)
     ? details[body]
     : body
+        .replace(/^독립 QA · /, 'Independent QA · ')
         .replace(/ \(변경 전 실패\)$/, ' (failed before the change)')
         .replace(
           / \(변경 전 구문 오류로 비교 불가\)$/,

@@ -1,7 +1,7 @@
-// npm.cmd run qa -- scripts/registration-verify.mjs [--inspect] [--screens]
+// npm.cmd run qa -- scripts/registration-verify.mjs [--inspect] [--stack] [--screens]
 // Use the QA launcher's blank project and a private SQLite database.
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { schema } from '../apps/server/schema.ts';
@@ -10,6 +10,9 @@ import { browserTest } from './goal-ui-verify.mjs';
 import { root } from './native-tools.mjs';
 
 assert.deepEqual(readdirSync(process.cwd()), []);
+const withStack = process.argv.includes('--stack');
+let suggestion;
+if (withStack) writeFileSync(join(process.cwd(), 'tsconfig.json'), '{}', { flag: 'wx' });
 const database = join(process.env.OMDC_QA_DIR, 'registration.sqlite');
 const db = new DatabaseSync(database);
 try {
@@ -90,6 +93,33 @@ async function register({ url, send, click, field, fill, evaluate, wait, size, k
   await wait(
     () => document.querySelector('input[placeholder="프로젝트 이름"]').value === 'project',
   );
+  if (withStack) {
+    await wait(() => document.querySelector('.mg-stack-hint')?.textContent.includes('TypeScript'));
+    if (process.argv.includes('--screens')) {
+      await size(1440, 1080);
+      // Only capture the recommendation, never the local project path above it.
+      const clip = await evaluate(async () => {
+        await document.fonts.ready;
+        const hint = document.querySelector('.mg-stack-hint');
+        hint.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const { x, y, width, height } = hint.getBoundingClientRect();
+        if (y < 0 || y + height > innerHeight || hint.innerText.includes('\\')) return null;
+        return { x, y, width, height, scale: 1 };
+      });
+      assert.ok(clip);
+      const { data } = await send('Page.captureScreenshot', { format: 'jpeg', quality: 94, clip });
+      suggestion = Buffer.from(data, 'base64');
+      await size(390, 780);
+    }
+    await click('.mg-stack-hint button', '추천 채널 추가');
+    await wait(() =>
+      document.querySelector('.mg-registration-summary span').innerText.includes('정적 분석'),
+    );
+    assert.equal(
+      await evaluate(() => document.querySelector('.mg-stack-hint button') === null),
+      true,
+    );
+  }
   await click('.mg-footer button.primary', '프로젝트 등록');
   await wait(() => !document.querySelector('#mg-path'));
 }
@@ -101,9 +131,11 @@ try {
   const projects = store.projects();
   assert.equal(projects.length, 1);
   assert.equal(projects[0].name, 'project');
-  assert.equal(projects[0].boards.length, 1);
+  assert.equal(projects[0].boards.length, withStack ? 4 : 1);
   assert.equal(projects[0].boards[0].domainId, projects[0].domains[0].id);
-  assert.deepEqual(readdirSync(process.cwd()), []);
+  assert.deepEqual(readdirSync(process.cwd()), withStack ? ['tsconfig.json'] : []);
+  if (withStack) assert.equal(readFileSync('tsconfig.json', 'utf8'), '{}');
+  if (suggestion) writeFileSync(join(root, 'docs/images/registration-ko-140.jpg'), suggestion);
   console.log('등록 후 기본 도메인과 채널 확인 · 프로젝트 파일 변경 없음');
 } finally {
   await app.close();

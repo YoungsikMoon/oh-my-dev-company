@@ -334,6 +334,28 @@ function TaskReview({
             }}
           />
         </label>
+        {!practice && form.mode === 'development' && choice.live?.auto && (
+          <label className="goal-toggle">
+            <input
+              type="checkbox"
+              checked={/(?:^|\s)\[qa-first\](?=\s|$)/i.test(form.restrictions)}
+              disabled={
+                !form.restrictions.includes('[qa-first]') &&
+                (form.restrictions.length > 989 || choice.live.turns < 4)
+              }
+              onChange={(e) => {
+                setCopied('');
+                edit({
+                  ...form,
+                  restrictions: e.target.checked
+                    ? (form.restrictions + '\n[qa-first]').trim()
+                    : form.restrictions.replace(/(^|\s)\[qa-first\](?=\s|$)/gi, '$1').trim(),
+                });
+              }}
+            />
+            {tr('tasks.independentFirst')}
+          </label>
+        )}
       </details>
       {track && !goal?.input && (
         <small className="goal-missing" role="status">

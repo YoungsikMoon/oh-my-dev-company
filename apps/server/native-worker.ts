@@ -11,6 +11,7 @@ import { configure, reject } from './projects.ts';
 import { browserEvidence } from './browserEvidence.ts';
 import { runSource } from './runSource.ts';
 import { Store } from './store.ts';
+import { inspectProjectChecks } from './checkEnvironment.ts';
 import { withLanguage } from './responseLanguage.ts';
 
 // The native HTTP layer normalizes post fields, versions and request keys.
@@ -44,6 +45,7 @@ type Command = { database: string; id: string; key: string } & (
         | 'apply'
         | 'github-apply'
         | 'choose-source'
+        | 'check-environment'
         | 'source-preview';
       body: unknown;
     }
@@ -123,6 +125,7 @@ async function executeRequest(request: Request, signal?: AbortSignal) {
       'cancel',
       'ci-repair',
       'choose-source',
+      'check-environment',
       'source-preview',
       'delivery',
       'apply',
@@ -226,6 +229,8 @@ async function executeRequest(request: Request, signal?: AbortSignal) {
         return store.ciRepair(key, id);
       case 'choose-source':
         return await chooseSource(store.projects().find((project) => project.id === id));
+      case 'check-environment':
+        return inspectProjectChecks(store, id, body);
       case 'source-preview':
         return store.previewSources(id, body);
       case 'delivery':

@@ -93,7 +93,7 @@ export function briefReport(scope: WorkScope, delivery: Changes = {}) {
   const verified =
     passed && qa?.status === 'passed' && (!dev || (!!closed.tree && closed.tree === qa.tree));
   const github = dev && current ? post.githubState : undefined;
-  const remoteIssue = github && ['failed', 'cancelled', 'unknown'].includes(github);
+  const remoteIssue = github && ['failed', 'cancelled', 'unknown', 'incomplete'].includes(github);
   const approval = github === 'waiting';
   const remotePending = github && github !== 'succeeded' && !remoteIssue && !approval;
   const valid =

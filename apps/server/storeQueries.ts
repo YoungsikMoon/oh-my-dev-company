@@ -46,17 +46,17 @@ const reviewable =
   "done AND status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded')";
 const filters: Record<PostStatus, string> = {
   all: '1',
-  running: 'NOT done',
+  running: 'NOT done AND assigned',
   attention:
-    "status='reconciling' OR githubState IN ('unknown','waiting') OR approvalPending OR (done AND status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded') AND completedAt IS NULL)",
+    "status='reconciling' OR githubState IN ('unknown','waiting','incomplete') OR approvalPending OR (done AND status='succeeded' AND NOT approvalPending AND (githubState IS NULL OR githubState='succeeded') AND completedAt IS NULL)",
   goals: "EXISTS(SELECT 1 FROM task_goals g WHERE g.postId=matches.id AND g.state!='ended')",
   done: 'done',
   stopped: "status IN ('cancelled','failed') OR githubState IN ('failed','cancelled')",
   unread: 'unread',
-  queued: "status='queued'",
-  waiting: 'waitingForAnswer',
-  review: 'reviewing',
-  rework: 'reworking',
+  queued: "status='queued' AND assigned",
+  waiting: 'waitingForAnswer AND assigned',
+  review: 'reviewing AND assigned',
+  rework: 'reworking AND assigned',
   approval: "approvalPending OR githubState='waiting'",
   pendingReview: reviewable + ' AND completedAt IS NULL',
   succeeded: reviewable + ' AND completedAt IS NOT NULL',
@@ -124,7 +124,7 @@ export function list(
   const order =
     sort === 'updated'
       ? status === 'attention'
-        ? "CASE WHEN status='reconciling' OR githubState='unknown' THEN 0 WHEN approvalPending OR githubState='waiting' THEN 1 ELSE 2 END, updatedAt"
+        ? "CASE WHEN status='reconciling' OR githubState IN ('unknown','incomplete') THEN 0 WHEN approvalPending OR githubState='waiting' THEN 1 ELSE 2 END, updatedAt"
         : 'updatedAt'
       : sort === 'created'
         ? 'createdAt'
@@ -189,6 +189,13 @@ export function list(
           " AND EXISTS (SELECT 1 FROM json_each(assignees) WHERE json_extract(value,'$.id')=?)";
         args.push(assignee);
       }
+      // Keep history visible in All while scoping in-progress filters to this run.
+      const scope = boardId ?? domainId;
+      const assigned = scope
+        ? `CASE WHEN NOT done THEN EXISTS (SELECT 1 FROM run_channels c
+           WHERE c.runId=candidates.runId AND c.${boardId ? 'boardId' : 'domainId'}=?) ELSE 0 END`
+        : '1';
+      if (scope) args.push(scope);
       // Match native queries.rs. Count and page from one narrow snapshot, then
       // fetch previews and assignees only for visible cards, in the same transaction.
       const ordering = `ORDER BY ${order} DESC,id DESC`;
@@ -197,7 +204,7 @@ export function list(
         matches +
           `), matches AS MATERIALIZED (
           SELECT id,updatedAt,createdAt,done,status,githubState,approvalPending,completedAt,
-                 unread,waitingForAnswer,reviewing,reworking FROM candidates
+                 unread,waitingForAnswer,reviewing,reworking,${assigned} assigned FROM candidates
         ) SELECT ${totals}, (SELECT json_group_array(id) FROM (
           SELECT id FROM matches WHERE ${where} ${ordering} LIMIT ? OFFSET ?
         )) page FROM matches`,

@@ -108,23 +108,72 @@ pub(super) fn reserve(db: &mut Connection, s: Value, key: String, approval: Stri
 pub(super) fn resume(db: &mut Connection, id: &str, b: &Value) -> Result<()> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let rev = b["revision"].as_u64().ok_or_else(Error::internal)?;
-    let raw = tx
+    let (raw, checking) = tx
         .query_row(
-            "SELECT data FROM github_runs WHERE runId=? AND state='unknown' AND revision=?",
+            "SELECT data,state!='unknown' FROM github_runs WHERE runId=? AND state IN ('unknown','incomplete','failed','cancelled') AND revision=?",
             params![id, rev],
-            |r| r.get::<_, String>(0),
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
         )
         .optional()?
         .ok_or_else(|| bad("이미 원격 대조를 시작했거나 상태가 변경되었습니다."))?;
     let mut d: Value = serde_json::from_str(&raw)?;
+    let idx = d["index"].as_u64().ok_or_else(Error::internal)? as usize;
+    if checking {
+        if (!d["results"][idx]["commitUrl"].is_string()
+            && !d["results"][idx]["proposal"].is_object())
+            || matches!(d["repair"]["state"].as_str(), Some("queued" | "started"))
+        {
+            return Err(bad("기존 반영 결과를 조회할 수 없습니다. 다시 검토하세요."));
+        }
+        let previous = &d["scope"]["context"];
+        let current = context(&tx, id)?;
+        busy(&tx, string(previous, "projectId")?)?;
+        for key in [
+            "project",
+            "config",
+            "projectPolicy",
+            "reportVersion",
+            "postId",
+        ] {
+            if previous[key] != current[key] {
+                return Err(bad(
+                    "승인한 프로젝트, 대상 또는 보고가 변경되었습니다. 다시 검토하세요.",
+                ));
+            }
+        }
+    }
+    // Reconciliation is observation only, even if another target was
+    // approved before the interruption. Never schedule a push or an AI call.
+    d["readOnly"] = true.into();
+    d["apiErrors"] = 0.into();
+    d["attempts"] = 0.into();
+    d["status"] = if checking { "running" } else { "unknown" }.into();
+    d["canRemediate"] = false.into();
+    d["report"] = Value::Null;
+    d["results"][idx]["status"] = "waiting".into();
+    d["results"][idx]["detail"] = "기존 반영 결과 대조 중".into();
+    d["results"][idx]["category"] = Value::Null;
+    d["results"][idx]["issue"] = Value::Null;
+    stage(
+        &mut d,
+        "ci",
+        "running",
+        "기존 결과 재조회",
+        "새 푸시 없이 원격과 CI만 확인합니다.",
+    );
     d["next"] = 0.into();
     d["probes"] = 0.into();
     d["paused"] = false.into();
     d["revision"] = (rev + 1).into();
     tx.execute(
-        "UPDATE github_runs SET revision=revision+1,data=? WHERE runId=?",
-        params![d.to_string(), id],
+        "UPDATE github_runs SET state=?,revision=revision+1,data=? WHERE runId=?",
+        params![
+            if checking { "checking" } else { "unknown" },
+            d.to_string(),
+            id
+        ],
     )?;
+    notify(&tx, &d, false)?;
     tx.commit()?;
     Ok(())
 }
@@ -162,7 +211,7 @@ fn persist(db: &mut Connection, d: &Value, state: &str) -> Result<()> {
     {
         return Err(bad("다른 처리기가 먼저 진행했습니다."));
     }
-    let end = matches!(state, "failed" | "cancelled" | "succeeded")
+    let end = matches!(state, "failed" | "cancelled" | "succeeded" | "incomplete")
         && !matches!(d["repair"]["state"].as_str(), Some("started" | "blocked"));
     if end || state == "pushing" || d["next"] == 0 || state == "unknown" {
         notify(&tx, d, end)?;
@@ -193,7 +242,12 @@ fn finish(d: &mut Value, status: &str, message: &str) {
         r.iter().filter(|t| t["status"] == "succeeded").count()
     });
     let total = d["results"].as_array().map_or(0, Vec::len);
-    let summary = format!("GitHub 반영 및 CI 통과 {count}/{total}곳 · {message}");
+    let partial = if count > 0 && count < total {
+        "부분 성공 · "
+    } else {
+        ""
+    };
+    let summary = format!("{partial}GitHub 반영 및 CI 통과 {count}/{total}곳 · {message}");
     d["status"] = status.into();
     d["report"] = summary.clone().into();
     d["canRemediate"] = (status == "failed"
@@ -202,6 +256,7 @@ fn finish(d: &mut Value, status: &str, message: &str) {
             .is_some_and(|v| matches!(v, "코드 결함" | "테스트 실패")))
     .into();
     let repair = d["canRemediate"] == true
+        && d["readOnly"] != true
         && d["scope"]["allowRepair"] == true
         && d["results"][idx]["event"] == "push";
     if repair {
@@ -221,6 +276,19 @@ fn finish(d: &mut Value, status: &str, message: &str) {
         &summary,
     );
 }
+async fn refresh_target(path: &str, s: &Value, i: usize) -> Result<Value> {
+    let raw = transport::expand(path, &s["context"]["config"]["targets"]).await?;
+    let approved = s["targets"].as_array().ok_or_else(Error::internal)?;
+    if raw.len() != approved.len()
+        || raw
+            .iter()
+            .zip(approved)
+            .any(|(a, b)| a["repo"] != b["repo"] || a["pushRepos"] != b["pushRepos"])
+    {
+        return Err(bad("승인한 푸시 대상 목록이 변경되었습니다."));
+    }
+    transport::snapshot(raw.get(i).ok_or_else(Error::internal)?).await
+}
 async fn verify(o: &Arc<Office>, s: &Value, i: usize, approval: &str) -> Result<()> {
     let x = &s["context"];
     let path = string(&x["project"], "path")?;
@@ -232,7 +300,7 @@ async fn verify(o: &Arc<Office>, s: &Value, i: usize, approval: &str) -> Result<
         }
     }
     let mut approved = s["delivery"].clone();
-    let actual = delivery(o, string(x, "run")?).await?;
+    let actual = delivery(o, string(x, "run")?, s["proposal"].is_object()).await?;
     if actual["applied"] == true {
         approved["applied"] = true.into();
     }
@@ -240,8 +308,11 @@ async fn verify(o: &Arc<Office>, s: &Value, i: usize, approval: &str) -> Result<
         return Err(bad("승인한 원본 또는 커밋과 일치하지 않습니다."));
     }
     let t = &s["targets"][i];
-    let mut current = transport::snapshot(path, &x["config"]["targets"][i]).await?;
+    let mut current = refresh_target(path, s, i).await?;
     current["already"] = (current["head"] == approved["commit"]).into();
+    if s["proposal"].is_object() && pr::inspect(&current, &approved).await? != s["proposal"] {
+        return Err(bad("승인한 PR, 리뷰 또는 검사 결과가 달라졌습니다."));
+    }
     if &current != t {
         return Err(bad("계정, 원격 커밋 또는 대상이 승인 후 변경되었습니다."));
     }
@@ -269,7 +340,7 @@ async fn verify(o: &Arc<Office>, s: &Value, i: usize, approval: &str) -> Result<
             &json!({}),
         )
         .await?;
-        let mut after = transport::snapshot(path, &x["config"]["targets"][i]).await?;
+        let mut after = refresh_target(path, s, i).await?;
         after["already"] = (after["head"] == approved["commit"]).into();
         if &after != t {
             return Err(bad(
@@ -280,7 +351,7 @@ async fn verify(o: &Arc<Office>, s: &Value, i: usize, approval: &str) -> Result<
         approved["applied"] = true.into();
         if l["branch"] != approved["branch"]
             || l["head"] != approved["commit"]
-            || delivery(o, string(x, "run")?).await? != approved
+            || delivery(o, string(x, "run")?, s["proposal"].is_object()).await? != approved
         {
             return Err(bad("원본 반영 결과를 재확인하세요."));
         }
@@ -319,6 +390,250 @@ async fn reserve_push(o: &Arc<Office>, d: &mut Value, target: &str, detail: &str
     }
 }
 
+fn unknown_head(d: &mut Value, i: usize, target: &str, error: Option<&Error>, probes: u64) {
+    let result = &mut d["results"][i];
+    let mut message = "푸시 응답을 확인할 수 없습니다. 재전송 없이 원격 커밋을 대조합니다.";
+    if let Some(error) = error {
+        transport::mark_unavailable(result, error);
+        if let Some(detail) = result["detail"].as_str() {
+            message = detail;
+        }
+    } else {
+        result["issue"] = "pushUnknown".into();
+    }
+    let detail = message.to_owned();
+    let paused =
+        matches!(result["issue"].as_str(), Some("permission" | "rateLimit")) || probes >= 5;
+    result["status"] = "unknown".into();
+    result["detail"] = detail.clone().into();
+    if d["status"] != "unknown" || paused {
+        stage(d, "push", "unknown", target, &detail);
+    }
+    d["status"] = "unknown".into();
+    d["probes"] = probes.into();
+    d["paused"] = paused.into();
+}
+
+fn conclude_check(d: &mut Value, i: usize, attempts: u64, delay: i64) -> (&'static str, i64) {
+    let result = &d["results"][i];
+    let msg = result["detail"].as_str().unwrap_or_default().to_owned();
+    match result["status"].as_str() {
+        Some("failed" | "cancelled" | "incomplete") => {
+            let next = match result["status"].as_str() {
+                Some("failed") => "failed",
+                Some("cancelled") => "cancelled",
+                _ => "incomplete",
+            };
+            finish(d, next, &msg);
+            (next, 0)
+        }
+        Some("succeeded") => {
+            if d["scope"]["targets"].get(i + 1).is_some() {
+                d["index"] = (i + 1).into();
+                d["attempts"] = 0.into();
+                if d["readOnly"] == true {
+                    d["results"][i + 1]["issue"] = "approval".into();
+                    finish(
+                        d,
+                        "incomplete",
+                        "나머지 대상에 반영하려면 다시 검토하고 승인하세요.",
+                    );
+                    return ("incomplete", 0);
+                }
+                ("applying", 0)
+            } else {
+                finish(
+                    d,
+                    "succeeded",
+                    "승인된 모든 대상과 필수 검사를 확인했습니다.",
+                );
+                ("succeeded", 0)
+            }
+        }
+        _ => {
+            let issue = result["issue"].as_str();
+            let unavailable = issue == Some("unavailable");
+            let failures = if unavailable {
+                d["apiErrors"].as_u64().unwrap_or(0) + 1
+            } else {
+                0
+            };
+            let limit = attempts >= 40 || attempts >= 15 && result["url"].is_null();
+            let stop = matches!(issue, Some("permission" | "rateLimit")) || failures >= 3 || limit;
+            let timed_out = limit && issue.is_none();
+            d["apiErrors"] = failures.into();
+            if stop {
+                if timed_out {
+                    d["results"][i]["issue"] = "timeout".into();
+                    finish(
+                        d,
+                        "incomplete",
+                        "CI 확인 한도에 도달했습니다. 기존 실행 결과를 다시 조회하세요.",
+                    );
+                } else {
+                    finish(d, "incomplete", &msg);
+                }
+                ("incomplete", 0)
+            } else {
+                (
+                    "checking",
+                    if failures > 0 {
+                        60 * failures as i64
+                    } else {
+                        delay
+                    },
+                )
+            }
+        }
+    }
+}
+
+async fn submit_proposal(
+    o: &Arc<Office>,
+    scope: &Value,
+    d: &mut Value,
+    target: &str,
+) -> Result<()> {
+    let t = &scope["targets"][0];
+    let delivery = &scope["delivery"];
+    let sha = string(delivery, "commit")?;
+    let path = string(&scope["context"]["project"], "path")?;
+    let mut expected = scope["proposal"].clone();
+    let create = expected["mode"] == "create";
+    if create && expected["exists"] == false {
+        // A response can be lost after the new ref was accepted. Observation
+        // of that exact branch and SHA is required before creating the PR.
+        let _sent = transport::push(path, t, sha).await;
+        expected["exists"] = true.into();
+    }
+    let mut current = refresh_target(path, scope, 0).await?;
+    current["already"] = false.into();
+    if current != *t || pr::inspect(t, delivery).await? != expected {
+        return Err(bad("PR 대상·커밋 또는 리뷰가 달라져 전송을 중단했습니다."));
+    }
+    let local = transport::local(path).await?;
+    if local["head"] != sha || local["branch"] != delivery["branch"] {
+        return Err(bad("승인한 원본 브랜치 또는 커밋이 달라졌습니다."));
+    }
+    stage(
+        d,
+        "push",
+        "running",
+        target,
+        if create {
+            "PR 생성 승인 확인"
+        } else {
+            "PR 병합 승인 확인"
+        },
+    );
+    // A second compare-and-set checks the approval inside the transaction
+    // directly before a separate create/merge operation.
+    save_step(o, d, "pushing", 150).await?;
+    pr::submit(t, delivery, &expected).await
+}
+
+async fn observe_proposal(
+    o: &Arc<Office>,
+    scope: &Value,
+    d: &mut Value,
+    attempts: u64,
+) -> Result<()> {
+    let t = &scope["targets"][0];
+    let delivery = &scope["delivery"];
+    let sha = string(delivery, "commit")?;
+    let repo = string(t, "repo")?;
+    let p = match pr::inspect(t, delivery).await {
+        Ok(p) => p,
+        Err(e) if e.status == 412 || d["results"][0]["commitUrl"].is_string() => {
+            if e.status == 412 {
+                d["results"][0]["issue"] = "remoteChanged".into();
+            } else {
+                transport::mark_unavailable(&mut d["results"][0], &e);
+            }
+            finish(d, "incomplete", &e.message);
+            return save_step(o, d, "incomplete", 0).await;
+        }
+        Err(e) => {
+            let probes = d["probes"].as_u64().unwrap_or(0) + 1;
+            unknown_head(d, 0, repo, Some(&e), probes);
+            return save_step(o, d, "unknown", 15 * probes as i64).await;
+        }
+    };
+    d["probes"] = 0.into();
+    d["results"][0]["proposal"] = p.clone();
+    if p["exists"] == true || p["number"].is_u64() {
+        d["results"][0]["commitUrl"] = format!("https://github.com/{repo}/commit/{sha}").into();
+    }
+    let Some(merged) = p["merged"].as_str() else {
+        let (issue, detail) = if p["checks"]["status"] == "failed" {
+            (
+                "prFailed",
+                "PR 검사가 실패했습니다. Actions에서 원인을 확인하세요.",
+            )
+        } else if p["closed"] == true {
+            ("prClosed", "PR이 병합되지 않고 닫혔습니다.")
+        } else if p["mode"] == "create" {
+            (
+                "prMissing",
+                "PR이 확인되지 않았습니다. 작업 브랜치와 생성 여부를 검토하세요.",
+            )
+        } else if p["mode"] == "merge" {
+            (
+                "prApproval",
+                "검사를 통과했습니다. PR 병합을 별도로 검토하세요.",
+            )
+        } else {
+            (
+                "prReview",
+                "PR 리뷰와 필수 검사 또는 저장소 정책을 확인하세요.",
+            )
+        };
+        d["results"][0]["issue"] = issue.into();
+        let next = if issue == "prFailed" {
+            "failed"
+        } else {
+            "incomplete"
+        };
+        finish(d, next, detail);
+        return save_step(o, d, next, 0).await;
+    };
+    let prev = &d["results"][0];
+    let mut result = match ci::check(t, merged, 0, prev).await {
+        Ok(r) => r,
+        Err(e) => {
+            let mut r = prev.clone();
+            transport::mark_unavailable(&mut r, &e);
+            r
+        }
+    };
+    match transport::tip(t).await {
+        Ok(current) if current == merged => {}
+        Ok(_) => {
+            result["status"] = "incomplete".into();
+            result["issue"] = "remoteChanged".into();
+            result["detail"] = "병합 커밋과 원격 브랜치가 다릅니다.".into();
+        }
+        Err(e) => transport::mark_unavailable(&mut result, &e),
+    }
+    result["target"] = t.clone();
+    result["proposal"] = p.clone();
+    result["mergeUrl"] = format!("https://github.com/{repo}/commit/{merged}").into();
+    result["commitUrl"] = prev["commitUrl"].clone();
+    d["results"][0] = result.clone();
+    d["status"] = "running".into();
+    if attempts == 1 || result["status"] == "succeeded" {
+        stage(
+            d,
+            "ci",
+            string(&result, "status")?,
+            repo,
+            string(&result, "detail")?,
+        );
+    }
+    let (next, delay) = conclude_check(d, 0, attempts, if attempts < 6 { 15 } else { 90 });
+    save_step(o, d, next, delay).await
+}
+
 async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
     let i = d["index"].as_u64().ok_or_else(Error::internal)? as usize;
     let scope = d["scope"].clone();
@@ -334,23 +649,36 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
             finish(&mut d, "failed", &e.message);
             return save_step(o, &mut d, "failed", 0).await;
         }
-        if t["already"] != true {
+        if d["readOnly"] == true {
+            return Err(bad("조회 요청으로는 푸시할 수 없습니다."));
+        }
+        if t["already"] != true && scope["proposal"].is_null() {
             match ci::watermark(t, sha).await {
                 Ok(id) => d["priorRunId"] = id.into(),
                 Err(e) => {
-                    finish(&mut d, "failed", &e.message);
-                    return save_step(o, &mut d, "failed", 0).await;
+                    transport::mark_unavailable(&mut d["results"][i], &e);
+                    finish(&mut d, "incomplete", &e.message);
+                    return save_step(o, &mut d, "incomplete", 0).await;
                 }
             }
         } else {
             d["priorRunId"] = 0.into();
         }
         if let Err(e) = verify(o, &scope, i, string(&d, "approval")?).await {
-            finish(&mut d, "failed", &e.message);
-            return save_step(o, &mut d, "failed", 0).await;
+            if matches!(e.status, 403 | 429 | 503) {
+                transport::mark_unavailable(&mut d["results"][i], &e);
+            }
+            finish(&mut d, "incomplete", &e.message);
+            return save_step(o, &mut d, "incomplete", 0).await;
         }
         let skip = t["already"] == true;
-        let detail = if skip {
+        let detail = if scope["proposal"].is_object() {
+            if scope["proposal"]["mode"] == "create" {
+                "작업 브랜치와 PR 생성 승인"
+            } else {
+                "PR 병합 승인"
+            }
+        } else if skip {
             "이미 반영된 커밋의 원격 상태 재확인"
         } else {
             "승인한 커밋 1개 전송"
@@ -359,7 +687,11 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
         if !reserve_push(o, &mut d, &target, detail).await? {
             return Ok(());
         }
-        if !skip {
+        if scope["proposal"].is_object() {
+            // A dropped response is always reconciled by GET. Never repeat
+            // the POST/PUT on restart or a manual status refresh.
+            let _submitted = submit_proposal(o, &scope, &mut d, &target).await;
+        } else if !skip {
             let path = string(&scope["context"]["project"], "path")?;
             let sent = transport::push(path, t, sha).await;
             if sent.is_err() {
@@ -368,38 +700,40 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
         }
     }
     d["attempts"] = attempts.into();
+    if scope["proposal"].is_object() {
+        return observe_proposal(o, &scope, &mut d, attempts).await;
+    }
     let head = transport::tip(t).await;
     let status = head
         .as_ref()
         .map(|h| remote_state(t, sha, h))
         .unwrap_or("unknown");
     let probes = d["probes"].as_u64().unwrap_or(0) + 1;
-    if status == "changed" || status == "unchanged" && probes >= 3 {
-        let msg = if status == "unchanged" {
-            "원격에 반영되지 않았습니다. 권한과 보호 규칙을 확인하고 필요한 경우 PR을 만드세요."
-        } else {
-            "승인 후 원격 브랜치가 변경되었습니다. 반영을 중단했습니다."
-        };
+    if status == "changed" || status == "unchanged" && d["results"][i]["commitUrl"].is_string() {
+        d["results"][i]["issue"] = "remoteChanged".into();
+        let msg = "원격 브랜치가 변경되었습니다. 최신 커밋을 확인하고 다시 승인하세요.";
+        stage(&mut d, "push", "incomplete", &target, msg);
+        finish(&mut d, "incomplete", msg);
+        return save_step(o, &mut d, "incomplete", 0).await;
+    }
+    if status == "unchanged" && probes >= 3 {
+        d["results"][i]["issue"] = "notPushed".into();
+        let msg =
+            "원격에 반영되지 않았습니다. 권한과 보호 규칙을 확인하고 필요한 경우 PR을 만드세요.";
         stage(&mut d, "push", "failed", &target, msg);
         finish(&mut d, "failed", msg);
         return save_step(o, &mut d, "failed", 0).await;
     }
     if status != "checking" {
-        if d["status"] != "unknown" {
-            stage(
-                &mut d,
-                "push",
-                "unknown",
-                &target,
-                "푸시 재실행 없이 원격 SHA 대조 중",
-            );
+        if d["results"][i]["commitUrl"].is_string()
+            && let Err(error) = &head
+        {
+            transport::mark_unavailable(&mut d["results"][i], error);
+            let (next, delay) = conclude_check(&mut d, i, attempts, 60);
+            return save_step(o, &mut d, next, delay).await;
         }
-        d["status"] = "unknown".into();
-        d["probes"] = probes.into();
-        d["paused"] = (probes >= 8).into();
-        d["results"][i]["detail"] =
-            "원격 결과를 확인하고 있습니다. 자동 재전송은 하지 않습니다.".into();
-        return save_step(o, &mut d, "unknown", 15).await;
+        unknown_head(&mut d, i, &target, head.as_ref().err(), probes);
+        return save_step(o, &mut d, "unknown", 15 * probes as i64).await;
     }
     d["probes"] = 0.into();
     if d["results"][i]["commitUrl"].is_null() {
@@ -419,31 +753,33 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
     }
     d["status"] = "running".into();
     let prev = d["results"][i].clone();
-    let mut result = match ci::check(t, sha, d["priorRunId"].as_u64().unwrap_or(0)).await {
+    let mut result = match ci::check(t, sha, d["priorRunId"].as_u64().unwrap_or(0), &prev).await {
         Ok(r) => r,
-        Err(_) => {
+        Err(error) => {
             let mut r = prev.clone();
-            r["detail"] = "CI 조회 지연 · 연결과 읽기 권한 확인 중".into();
-            r["status"] = "waiting".into();
+            transport::mark_unavailable(&mut r, &error);
             r
         }
     };
     result["commitUrl"] = prev["commitUrl"].clone();
     result["target"] = t.clone();
-    let mut next = "checking";
-    let mut delay = if attempts < 6 { 10 } else { 45 };
+    let delay = if attempts < 6 {
+        10
+    } else if attempts < 15 {
+        45
+    } else {
+        120
+    };
     let title = format!("{} · {}", string(t, "workflowName")?, target);
     if result["status"] == "succeeded" {
         match transport::tip(t).await {
             Ok(head) if head == sha => {}
             Ok(_) => {
-                result["status"] = "failed".into();
+                result["status"] = "incomplete".into();
+                result["issue"] = "remoteChanged".into();
                 result["detail"] = "CI 종료 시점에 원격 SHA가 바뀌었습니다.".into();
             }
-            Err(_) => {
-                result["status"] = "waiting".into();
-                result["detail"] = "검사 통과 · 원격 SHA 재확인 대기".into();
-            }
+            Err(error) => transport::mark_unavailable(&mut result, &error),
         }
     }
     let changed = ["status", "url", "attempt", "detail"]
@@ -455,38 +791,7 @@ async fn advance(o: &Arc<Office>, state: &str, mut d: Value) -> Result<()> {
     if changed {
         stage(&mut d, "ci", status, &title, msg)
     }
-    match status {
-        "failed" | "cancelled" => {
-            next = if status == "failed" {
-                "failed"
-            } else {
-                "cancelled"
-            };
-            delay = 0;
-            finish(&mut d, next, msg);
-        }
-        "succeeded" => {
-            delay = 0;
-            if scope["targets"].get(i + 1).is_some() {
-                d["index"] = (i + 1).into();
-                d["attempts"] = 0.into();
-                next = "applying";
-            } else {
-                next = "succeeded";
-                finish(&mut d, next, "승인된 모든 대상과 필수 검사를 확인했습니다.");
-            }
-        }
-        _ if attempts >= 100 || attempts >= 15 && result["url"].is_null() => {
-            next = "failed";
-            delay = 0;
-            finish(
-                &mut d,
-                next,
-                "CI 확인 한도에 도달했습니다. 실행 조건과 상태를 확인하세요.",
-            );
-        }
-        _ => {}
-    }
+    let (next, delay) = conclude_check(&mut d, i, attempts, delay);
     save_step(o, &mut d, next, delay).await
 }
 fn pending(db: &mut Connection) -> Result<Option<(String, Value)>> {
@@ -786,7 +1091,13 @@ mod tests {
         reserve(&mut other, new, "new".into(), "fresh".into())?;
         let (_, history) = pending(&mut other)?.unwrap();
         assert_eq!(history["history"][0]["status"], "failed");
-        assert_eq!(history["stages"].as_array().unwrap().len(), 3);
+        let steps: Vec<_> = history["stages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|step| step["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(steps, ["approval", "ci", "decision", "approval"]);
         Ok(())
     }
     #[test]
@@ -822,6 +1133,48 @@ mod tests {
         assert_eq!(ci::classify("error TS2345"), "코드 결함");
         assert_eq!(ci::classify("Permission denied"), "권한 오류");
     }
+    #[test]
+    fn result_limits_never_trigger_a_code_repair_or_a_second_push() {
+        let waiting =
+            json!({"status":"waiting","detail":"pending","event":"push","category":"테스트 실패"});
+        let initial = json!({"scope":{"allowRepair":true,"targets":[{},{}]},"stages":[],"index":0,"results":[waiting,{}]});
+        for (issue, attempts, expected) in [
+            ("permission", 1, "permission"),
+            ("rateLimit", 1, "rateLimit"),
+            ("unavailable", 3, "unavailable"),
+            ("", 15, "timeout"),
+        ] {
+            let mut d = initial.clone();
+            if !issue.is_empty() {
+                d["results"][0]["issue"] = issue.into();
+            }
+            for i in 1..=attempts {
+                let (state, delay) = conclude_check(&mut d, 0, i, 10);
+                if i < attempts {
+                    assert_eq!(state, "checking");
+                    assert!(delay > 0);
+                } else {
+                    assert_eq!(state, "incomplete");
+                    assert_eq!(delay, 0);
+                }
+            }
+            assert_eq!(d["results"][0]["issue"], expected);
+            assert_eq!(d["canRemediate"], false);
+            assert!(d["repair"].is_null());
+        }
+        let mut d = initial;
+        d["readOnly"] = true.into();
+        d["results"][0]["status"] = "succeeded".into();
+        assert_eq!(conclude_check(&mut d, 0, 1, 10), ("incomplete", 0));
+        assert_eq!(d["results"][0]["status"], "succeeded");
+        assert_eq!(d["results"][1]["issue"], "approval");
+        assert!(d["report"].as_str().unwrap().contains("부분 성공"));
+        d["results"][1] =
+            json!({"status":"failed","detail":"failed","event":"push","category":"테스트 실패"});
+        assert_eq!(conclude_check(&mut d, 1, 1, 10), ("failed", 0));
+        assert!(d["repair"].is_null());
+    }
+
     #[test]
     fn lost_reply_requires_remote_observation() {
         let t = json!({"head":"base"});

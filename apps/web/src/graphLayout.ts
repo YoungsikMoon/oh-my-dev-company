@@ -1,4 +1,5 @@
 import { t as tr } from './i18n.ts';
+import { workerMember } from '../../../packages/contracts/team.ts';
 import { activityLabel } from './activityLabel.ts';
 import type { Member, PostDetail, Run } from '../../../packages/contracts/index.ts';
 import type { GitHubRun, GitHubStage } from './GitHubRun';
@@ -158,7 +159,7 @@ export function timelineLength(run: Run, delivery?: DeliveryTimeline) {
 
 function remoteState(step: GitHubStage) {
   if (step.status === 'succeeded') return 'passed';
-  if (step.status === 'unknown') return 'reconciling';
+  if (step.status === 'unknown' || step.status === 'incomplete') return 'reconciling';
   if (step.status === 'waiting' && ['approval', 'decision'].includes(step.kind)) return 'approval';
   return step.status;
 }
@@ -171,8 +172,12 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
   const frontier = new Set<string>();
   let reworks = 0;
   const automatic = run.settings?.live?.auto === true;
-  const employee = (role: string) =>
-    run.settings?.members.find((m) => m.projectId === run.projectId && m.active && m.role === role);
+  const employee = (role: string, worker?: string) => {
+    const saved = run.settings?.members.find(
+      (m) => m.projectId === run.projectId && m.active && m.role === role,
+    );
+    return saved && workerMember(saved, worker);
+  };
 
   // Fold the prefix only. IDs of evidence and messages are scoped to one task, not its role.
   for (const event of events) {
@@ -191,7 +196,7 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
         ...(automatic && { automatic: true }),
         member:
           run.settings && node.role !== 'owner' && node.role !== 'system'
-            ? (employee(node.role) ?? null)
+            ? (employee(node.role, node.worker) ?? null)
             : undefined,
         column,
         row,
@@ -401,28 +406,35 @@ export function foldRepairs(view: Snapshot) {
   return { ...view, nodes, edges };
 }
 
-// Roles are identifiers in the plan. Resolve them against this run's roster only.
-// A worker may answer a question and later resume another task; count each role once.
+// Count a worker once across questions and resumptions, even with a shared role.
 function automaticTeam(
   events: Event[],
   tasks: TaskView[],
-  employee: (role: string) => Member | undefined,
+  employee: (role: string, worker?: string) => Member | undefined,
 ) {
   const roles = events.find((e) => e.activity?.state === '업무 배정 완료')?.activity?.names ?? [];
   const assigned = new Set(roles);
   const people = tasks.filter((task) => task.role !== 'owner' && task.role !== 'system');
-  for (const task of people) if (/^(D\d*|W\d+)$/.test(task.id)) assigned.add(task.role);
-  const workers = [...assigned].map((role) => {
-    const own = people.filter((task) => task.role === role);
+  const identity = (task: TaskView) => task.worker ?? task.role;
+  for (const task of people) if (/^(D\d*|[WH]\d+)$/.test(task.id)) assigned.add(identity(task));
+  const workers = [...assigned].map((id) => {
+    const own = people.filter((task) => identity(task) === id);
+    const role = own[0]?.role ?? id.replace(/\d+$/, '');
+    const worker = own[0]?.worker ?? (role !== id || assigned.has(role + '2') ? id : undefined);
     const task =
       own.find((t) => t.state === 'running') ??
       own.find((t) => t.state === 'queued') ??
       own.find((t) => t.state === 'waiting') ??
       own.at(-1);
-    return { role, name: employee(role)?.name ?? tr('workflow.memberUnavailable'), task };
+    return {
+      role,
+      worker,
+      name: employee(role, worker)?.name ?? tr('workflow.memberUnavailable'),
+      task,
+    };
   });
   const count = (state: string) =>
-    new Set(people.filter((t) => t.state === state).map((t) => t.role)).size;
+    new Set(people.filter((t) => t.state === state).map(identity)).size;
   const check = tasks.find((t) => t.id === 'I' && t.role === 'system');
   return {
     workers,

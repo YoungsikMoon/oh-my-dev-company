@@ -18,6 +18,7 @@ import { CodexSetup, useCodexReadiness } from './CodexConnection';
 import { accountName } from './codexSetup';
 import { hasFiles, hasSources, instructionExample, sourcesOf, type AiPage } from './aiWorkspace';
 import { extendedSkills } from './skillOffer';
+import { CheckEnvironmentPanel } from './CheckEnvironmentPanel';
 import { ProjectSkillAutomation } from './ProjectSkillAutomation';
 import { useAiSettings } from './useAiSettings';
 import { projectPath } from './ManagementForms';
@@ -414,6 +415,20 @@ export function AiStart({
       </div>
       {!demo && (
         <>
+          <details className="mg-registration-options">
+            <summary>
+              {t('projects.reviewParticipants')} · {project.members.filter((m) => m.active).length}
+            </summary>
+            <ul>
+              {project.members
+                .filter((m) => m.active)
+                .map((m) => (
+                  <li key={m.id}>
+                    {m.name} · {m.position}
+                  </li>
+                ))}
+            </ul>
+          </details>
           <Stage
             number={1}
             keepMounted
@@ -427,6 +442,9 @@ export function AiStart({
           >
             <Connection common={common} dirty={dirty} />
           </Stage>
+          {project.folder && (
+            <CheckEnvironmentPanel projectId={project.id} version={project.version} />
+          )}
           <ProjectSkillAutomation
             data={data}
             projectId={project.id}
@@ -456,6 +474,7 @@ export function AiStart({
               </button>
             ) : (
               <>
+                {project.folder && <p className="mg-text">{t('projects.reviewPermission')}</p>}
                 {project.folder && (
                   <SourceFiles
                     project={project}

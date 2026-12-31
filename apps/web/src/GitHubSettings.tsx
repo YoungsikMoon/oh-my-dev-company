@@ -111,10 +111,13 @@ export function GitHubSettings({ id }: { id: string }) {
             <small>
               {tr('delivery.lastCheckedAs')}
               {c.login} · {c.remote} · {c.workflowName} ·{' '}
-              {c.protected
-                ? tr('delivery.protectedBranchPrRequired')
-                : tr('delivery.ownerApprovalRequired')}{' '}
-              · {deployment(c.deployment)}
+              {c.pullRequest
+                ? tr('delivery.viaPr')
+                : c.protected
+                  ? tr('delivery.protectedBranchPrRequired')
+                  : tr('delivery.ownerApprovalRequired')}{' '}
+              · {deployment(c.deployment)}{' '}
+              {c.databaseChange && ' · ' + tr('delivery.databaseImpact')}
             </small>
           </div>
         ))
@@ -129,11 +132,26 @@ export function GitHubSettings({ id }: { id: string }) {
           }}
         >
           <p>{tr('delivery.checkTheLocalGithubCliAccountAndGit')}</p>
+          <small>
+            {draft[0]?.pullRequest ? tr('delivery.prGuide') : tr('delivery.multiGuide')}
+          </small>
           {draft.map((t, i) => (
             <fieldset disabled={pending} key={i}>
               <legend>
                 {tr('delivery.deliveryOrder')} {i + 1}
               </legend>
+              {draft.length === 1 && (
+                <label>
+                  {tr('delivery.prPolicy')}
+                  <select
+                    value={t.pullRequest ? 'pr' : 'direct'}
+                    onChange={(e) => change(i, { pullRequest: e.target.value === 'pr' })}
+                  >
+                    <option value="direct">{tr('delivery.directPush')}</option>
+                    <option value="pr">{tr('delivery.viaPr')}</option>
+                  </select>
+                </label>
+              )}
               <label>
                 {tr('delivery.remoteName')}
                 <input
@@ -175,9 +193,19 @@ export function GitHubSettings({ id }: { id: string }) {
                   onChange={(e) => change(i, { deployment: e.target.value as Draft['deployment'] })}
                 >
                   <option value="unknown">{tr('delivery.reviewNeeded')}</option>
+                  <option value="test">{tr('delivery.deployTest')}</option>
+                  <option value="production">{tr('delivery.deployProduction')}</option>
                   <option value="automatic">{tr('delivery.automaticDeployment')}</option>
                   <option value="none">{tr('delivery.noDeploymentConfirmed')}</option>
                 </select>
+              </label>
+              <label className="gh-risk">
+                <input
+                  type="checkbox"
+                  checked={!!t.databaseChange}
+                  onChange={(e) => change(i, { databaseChange: e.target.checked })}
+                />
+                {tr('delivery.databaseImpact')}
               </label>
               <label>
                 {tr('delivery.usdPerRunnerMinuteOptional')}
@@ -223,7 +251,7 @@ export function GitHubSettings({ id }: { id: string }) {
           </small>
           {error && <p role="alert">{error}</p>}
           <div className="rd-actions">
-            {draft.length < 4 && (
+            {draft.length < 4 && !draft[0]?.pullRequest && (
               <button
                 type="button"
                 className="link"
@@ -261,6 +289,8 @@ export function GitHubSettings({ id }: { id: string }) {
   );
 }
 export function deployment(status: Target['deployment']) {
+  if (status === 'test') return tr('delivery.deployTest');
+  if (status === 'production') return tr('delivery.deployProduction');
   return status === 'none'
     ? tr('delivery.markedAsNoDeployment')
     : status === 'automatic'

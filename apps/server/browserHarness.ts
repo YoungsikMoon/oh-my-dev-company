@@ -21,6 +21,8 @@ export type BrowserSession = {
   send: (method: string, params?: Record<string, unknown>) => Promise<any>;
   issues: string[];
   responses: string[];
+  statuses: Map<string, number>;
+  beginAction: (failPath?: string) => void;
   assets: string[];
 };
 type Fixture = Awaited<ReturnType<typeof browserFixture>>;
@@ -28,6 +30,7 @@ const windows = 'C:\\Windows';
 const commands = new Set([
   'Page.enable',
   'Page.navigate',
+  'Page.reload',
   'Page.getFrameTree',
   'Page.createIsolatedWorld',
   'Page.captureScreenshot',
@@ -124,12 +127,28 @@ function launch(exe: string, dir: string, fixture: Fixture) {
   const jobs = new Map<number, { resolve: (value: any) => void; reject: (err: Error) => void }>();
   const problems: string[] = [],
     assets: string[] = [],
-    responses: string[] = [];
+    responses: string[] = [],
+    statuses = new Map<string, number>();
+  // HTTP status is available before a body is consumed. A field assertion also
+  // requires the matching request to finish loading within this action.
+  // Keep only identifiers and allowlisted paths, never headers, payloads or arbitrary URLs.
+  let action = 0;
+  let failPath: string | undefined;
+  const pending = new Map<
+    string,
+    { action: number; path: string; reject: boolean; received: boolean }
+  >();
+  const expectedErrors = new Set<string>();
+  function beginAction(path?: string) {
+    action++;
+    failPath = path;
+    responses.length = 0;
+    statuses.clear();
+  }
   let counter = 0,
     received = 0,
     bytes = 0,
     requests = 0,
-    documentNumber = 0,
     frame = '',
     sessionId = '',
     closing = false;
@@ -196,18 +215,19 @@ function launch(exe: string, dir: string, fixture: Fixture) {
       await call('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
       return;
     }
-    if (params.resourceType === 'Document') {
-      documentNumber++;
-      responses.length = 0;
-    }
-    const current = documentNumber;
+    if (params.resourceType === 'Document') beginAction();
+    const mockFailure = pending.get(params.networkId)?.reject === true;
     const payload = await fixture.read(path);
-    await call('Fetch.fulfillRequest', { requestId, responseCode: 200, ...payload });
-    if (path.startsWith('/api/')) {
-      if (current === documentNumber && ['Fetch', 'XHR'].includes(params.resourceType))
-        responses.push(path);
-      return;
+    if (mockFailure) {
+      expectedErrors.add(params.networkId);
+      payload.body = Buffer.from('{"ok":false}').toString('base64');
     }
+    await call('Fetch.fulfillRequest', {
+      requestId,
+      responseCode: mockFailure ? 503 : 200,
+      ...payload,
+    });
+    if (path.startsWith('/api/')) return;
     // Fetching a source file as data cannot count as exercising its UI.
     const file = path.slice(1);
     const kind = file.endsWith('.html')
@@ -225,14 +245,32 @@ function launch(exe: string, dir: string, fixture: Fixture) {
         issue(1);
         fatal();
       });
-    else if (method === 'Network.loadingFailed' && !params.canceled)
-      issue(params.blockedReason ? 0 : 1);
-    else if (method === 'Runtime.exceptionThrown') issue(3);
+    else if (method === 'Network.requestWillBeSent') {
+      const path = fixture.match(params.request.url, params.request.method);
+      if (path?.startsWith('/api/') && ['Fetch', 'XHR'].includes(params.type))
+        pending.set(params.requestId, { action, path, reject: path === failPath, received: false });
+    } else if (method === 'Network.responseReceived') {
+      const request = pending.get(params.requestId);
+      if (!request) return;
+      request.received = params.response.status === (request.reject ? 503 : 200);
+      if (!request.received) issue(1);
+      else if (request.action === action) statuses.set(request.path, params.response.status);
+    } else if (method === 'Network.loadingFinished') {
+      const request = pending.get(params.requestId);
+      pending.delete(params.requestId);
+      if (request?.received && !request.reject && request.action === action)
+        responses.push(request.path);
+    } else if (method === 'Network.loadingFailed') {
+      const api = pending.delete(params.requestId);
+      if (api || !params.canceled) issue(params.blockedReason ? 0 : 1);
+    } else if (method === 'Runtime.exceptionThrown') issue(3);
     else if (method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(params.type))
       issue(2);
-    else if (method === 'Log.entryAdded' && params.entry.level === 'error')
-      issue(params.entry.source === 'security' ? 0 : 2);
-    else if (method === 'Page.windowOpen') issue(4);
+    else if (method === 'Log.entryAdded' && params.entry.level === 'error') {
+      // Chrome reports the deliberate 503 itself as a resource error. App errors still fail.
+      if (params.entry.source !== 'network' || !expectedErrors.has(params.entry.networkRequestId))
+        issue(params.entry.source === 'security' ? 0 : 2);
+    } else if (method === 'Page.windowOpen') issue(4);
     else if (method === 'Page.javascriptDialogOpening') {
       issue(4);
       fire('Page.handleJavaScriptDialog', { accept: false });
@@ -293,6 +331,8 @@ function launch(exe: string, dir: string, fixture: Fixture) {
     const send: BrowserSession['send'] = async (method, params = {}) => {
       if (
         !commands.has(method) ||
+        (method === 'Page.reload' &&
+          (typeof params.loaderId !== 'string' || Object.keys(params).length !== 1)) ||
         (method === 'Page.navigate' &&
           (typeof params.url !== 'string' ||
             !fixture.match(params.url, 'GET') ||
@@ -331,7 +371,15 @@ function launch(exe: string, dir: string, fixture: Fixture) {
       if (method === 'Page.createIsolatedWorld') worlds.add(result.executionContextId);
       return result;
     };
-    return { origin: fixture.origin, issues: problems, responses, assets, send };
+    return {
+      origin: fixture.origin,
+      issues: problems,
+      responses,
+      statuses,
+      beginAction,
+      assets,
+      send,
+    };
   }
   async function stop() {
     closing = true;

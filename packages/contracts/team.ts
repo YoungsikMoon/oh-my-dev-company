@@ -1,5 +1,21 @@
 import type { Member, Role } from './index.ts';
 
+// An execution slot inherits one saved profile and all of its permissions.
+// The suffix only distinguishes parallel workers in a run, never a new grant.
+export function workerMember(member: Member, worker?: string): Member {
+  if (!worker || !worker.startsWith(member.role)) return member;
+  const suffix = worker.slice(member.role.length);
+  const index = suffix ? Number(suffix) : 1;
+  if (!Number.isInteger(index) || index < 1 || index > 26) return member;
+  const label = ' ' + String.fromCharCode(64 + index);
+  return {
+    ...member,
+    id: member.id + '/' + worker,
+    name: member.name + label,
+    position: member.position + label,
+  };
+}
+
 // Used only for historical events and migrations that predate saved profiles.
 export const legacyTeamNames = {
   lead: '한이든',

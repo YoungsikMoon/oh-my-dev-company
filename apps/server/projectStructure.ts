@@ -44,6 +44,9 @@ function labels(name: string, body: string): string[] {
       express: 'Express',
       fastify: 'Fastify',
       jest: 'Jest',
+      eslint: 'ESLint',
+      prettier: 'Prettier',
+      '@biomejs/biome': 'Biome',
     })) {
       if (
         [pkg.dependencies, pkg.devDependencies, pkg.peerDependencies].some(
@@ -52,13 +55,22 @@ function labels(name: string, body: string): string[] {
       )
         found.add(title);
     }
-    for (const key of ['build', 'test', 'lint', 'typecheck'])
+    const manager =
+      typeof pkg.packageManager === 'string' && /^(npm|pnpm|yarn|bun)@/.exec(pkg.packageManager);
+    if (manager) found.add(manager[1]);
+    if (
+      typeof pkg.engines?.node === 'string' ||
+      (typeof pkg.scripts?.test === 'string' && /^node --test(?: |$)/.test(pkg.scripts.test))
+    )
+      found.add('Node.js');
+    for (const key of ['build', 'test', 'lint', 'typecheck', 'format', 'check'])
       if (typeof pkg.scripts?.[key] === 'string') found.add(key);
   } else {
     const rust = name === 'Cargo.toml';
     found.add(rust ? 'Rust' : 'Python');
     const text = body.replace(/#.*$/gm, '').toLowerCase();
     if (rust && /^\s*\[workspace\]/m.test(text)) found.add('Cargo workspace');
+    if (rust && /^\s*\[package\]/m.test(text)) found.add('Cargo package');
     const deps = rust
       ? ['Axum', 'Tauri', 'Tokio']
       : ['pytest', 'FastAPI', 'Django', 'Flask', 'Ruff', 'Poetry'];

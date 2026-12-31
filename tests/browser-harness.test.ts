@@ -100,6 +100,7 @@ test(
         await assert.rejects(send('Page.navigate', { url: 'file:///invalid' }));
         await assert.rejects(send('Browser.getBrowserCommandLine'));
         await assert.rejects(send('Runtime.evaluate', { expression: '1' }));
+        await assert.rejects(send('Page.reload', { loaderId: 'id', scriptToEvaluateOnLoad: '1' }));
         await assert.rejects(send('Page.captureScreenshot', { format: 'jpeg' }));
         await send('Page.navigate', { url: origin + '/other.html' });
         assert.deepEqual(session.responses, []);

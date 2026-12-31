@@ -10,12 +10,6 @@ CREATE VIEW IF NOT EXISTS task_channels AS
     UNION ALL
     SELECT postId,boardId FROM task_routes;
 
-CREATE VIEW IF NOT EXISTS active_work AS
-    SELECT p.projectId,c.boardId,p.id postId
-    FROM posts p JOIN runs r ON p.id=r.postId JOIN task_channels c ON c.postId=p.id
-    LEFT JOIN github_runs g ON g.runId=r.id AND g.projectId=p.projectId
-    WHERE r.closedAt IS NULL OR g.state IN ('applying','pushing','checking','unknown','waiting');
-
 -- Record executed assignments only. A draft plan or nominated GitHub route does
 -- not qualify. Later board moves keep history linked through the stable ID.
 CREATE TRIGGER IF NOT EXISTS record_assignment AFTER INSERT ON events
@@ -38,6 +32,29 @@ CREATE VIEW IF NOT EXISTS delivery_channels AS
     JOIN boards b ON b.projectId=p.projectId AND b.id=json_extract(stage.value,'$.route.boardId')
         AND b.domainId=json_extract(stage.value,'$.route.domainId')
     WHERE b.id<>p.boardId;
+-- Keep lifetime discovery separate from workload. Use the indexed events of the
+-- requested run and actual GitHub stages so old databases need no data backfill.
+CREATE VIEW IF NOT EXISTS run_channels AS
+    SELECT p.projectId,p.id postId,r.id runId,b.id boardId,b.domainId
+    FROM posts p JOIN runs r ON r.postId=p.id JOIN task_channels c ON c.postId=p.id
+    JOIN boards b ON b.id=c.boardId AND b.projectId=p.projectId
+    WHERE p.boardId=b.id OR EXISTS (
+        SELECT 1 FROM events e JOIN json_each(e.payload,'$.add') node
+        WHERE e.runId=r.id AND e.postId=p.id
+          AND json_extract(node.value,'$.route.boardId')=b.id
+          AND json_extract(node.value,'$.route.domainId')=b.domainId
+    ) OR EXISTS (
+        SELECT 1 FROM delivery_channels d WHERE d.runId=r.id AND d.boardId=b.id
+    );
+
+-- v1.3 defined this view against every channel ever involved in the post.
+DROP VIEW IF EXISTS active_work;
+CREATE VIEW active_work AS
+    SELECT c.projectId,c.boardId,c.postId
+    FROM runs r JOIN run_channels c ON c.runId=r.id
+    LEFT JOIN github_runs g ON g.runId=r.id AND g.projectId=c.projectId
+    WHERE r.closedAt IS NULL OR g.state IN ('applying','pushing','checking','unknown','waiting');
+
 CREATE TRIGGER IF NOT EXISTS record_delivery AFTER INSERT ON github_runs
 BEGIN
     INSERT OR IGNORE INTO task_routes(postId,boardId)

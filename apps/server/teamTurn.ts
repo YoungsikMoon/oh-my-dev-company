@@ -172,7 +172,7 @@ export function assignTurn(session: TeamSession, ...input: TurnArgs) {
       from,
       to: node,
       kind:
-        unit?.answering || (node === 'H' && from === 'D')
+        replanning?.consult || unit?.answering || (node === 'H' && from === 'D')
           ? 'question'
           : resuming
             ? 'answer'
@@ -190,6 +190,7 @@ export function assignTurn(session: TeamSession, ...input: TurnArgs) {
         state: 'queued',
         ...(route && { route }),
         ...(unit && { assignment: unit.assignment.task }),
+        ...(unit?.assignment.worker && { worker: unit.assignment.worker }),
         ...(unit?.assignment.files.length && { files: unit.assignment.files }),
       },
     ],

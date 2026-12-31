@@ -92,7 +92,7 @@ pub(super) fn brief(db: &Connection, project: &str, id: &str, round: Option<i64>
             "approval_pending"=>"owner_approval",
             "review_pending"=>"owner_review",
             "failed"|"cancelled"=>"inspect",
-            "waiting" if github.as_deref()==Some("unknown")=>"check_remote",
+            "waiting" if matches!(github.as_deref(), Some("unknown" | "incomplete"))=>"check_remote",
             "waiting" if raw=="reconciling"=>"check_result",
             "done"|"superseded"=>"none",
             _=>"wait"
@@ -102,7 +102,7 @@ pub(super) fn brief(db: &Connection, project: &str, id: &str, round: Option<i64>
         let qa = r.get::<_,Option<String>>(21)?;
         let mut risks = Vec::new();
         if matches!(status,"failed"|"cancelled"){risks.push(status);}
-        if github.as_deref()==Some("unknown"){risks.push("remote_unconfirmed");}
+        if matches!(github.as_deref(), Some("unknown" | "incomplete")){risks.push("remote_unconfirmed");}
         if raw=="reconciling"{risks.push("result_unconfirmed");}
         if matches!(qa.as_deref(),Some("changes_requested"|"failed")){risks.push("qa_not_passed");}
         let mut summary=json!({

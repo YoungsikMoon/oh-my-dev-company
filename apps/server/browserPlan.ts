@@ -15,11 +15,14 @@ const api = {
   '/api/login': { ok: true, user: { name: 'QA Demo' } },
 };
 const values = ['Alpha', 'Beta', 'Gamma', 'qa-user', 'qa-pass'];
+type Assertion = 'static' | 'changed' | 'unchanged';
 type Step =
   | { op: 'click' | 'focus' | 'tab' | 'enter'; id: string }
-  | { op: 'page' | 'visit'; file: string }
+  | { op: 'page' | 'visit' | 'reload'; file: string }
+  | { op: 'request'; path: keyof typeof api; status: 200 | 503 }
   | { op: 'select'; id: string; index: number }
-  | { op: 'fill' | 'text'; id: string; value: string }
+  | { op: 'fill'; id: string; value: string }
+  | { op: 'text'; id: string; value: string; mode?: Assertion }
   | { op: 'api'; id: string; path: keyof typeof api; field: string };
 export type BrowserPlan = { version: 1; start: string; steps: Step[] };
 export type { Step };
@@ -64,7 +67,14 @@ function keys(value: Record<string, unknown>, ...allowed: string[]) {
 function step(value: unknown): Step {
   const item = object(value);
   const { op, id, file } = item;
-  if (op === 'page' || op === 'visit') {
+  if (op === 'request') {
+    keys(item, 'op', 'path', 'status');
+    const { path, status } = item;
+    if ((path !== '/api/items' && path !== '/api/login') || (status !== 200 && status !== 503))
+      invalid();
+    return { op, path, status };
+  }
+  if (op === 'page' || op === 'visit' || op === 'reload') {
     keys(item, 'op', 'file');
     if (!html(file)) invalid();
     return { op, file };
@@ -86,7 +96,8 @@ function step(value: unknown): Step {
     }
     case 'text':
     case 'fill': {
-      keys(item, 'op', 'id', 'value');
+      if (op === 'text') keys(item, 'op', 'id', 'value', 'mode');
+      else keys(item, 'op', 'id', 'value');
       const text = item.value;
       if (
         typeof text !== 'string' ||
@@ -96,6 +107,11 @@ function step(value: unknown): Step {
         (op === 'fill' && !values.includes(text))
       )
         invalid();
+      if (op === 'text' && item.mode !== undefined) {
+        const mode = item.mode;
+        if (mode !== 'static' && mode !== 'changed' && mode !== 'unchanged') invalid();
+        return { op, id, value: text, mode };
+      }
       return { op, id, value: text };
     }
     case 'api': {
@@ -118,13 +134,25 @@ export function defaultBrowserScenario(sources: Source[]): BrowserPlan {
   if (pages.length !== 1) invalid();
   return { version: 1, start: pages[0].path, steps: [] };
 }
+export function interaction(step: Step) {
+  return step.op === 'click' || step.op === 'enter' || step.op === 'fill' || step.op === 'select';
+}
 export function validateBrowserScenario(scenario: unknown): BrowserPlan {
   const input = object(scenario);
   keys(input, 'version', 'start', 'steps');
   const start = input.start === undefined ? 'index.html' : input.start;
   if (input.version !== 1 || !html(start) || !Array.isArray(input.steps) || input.steps.length > 24)
     invalid();
-  return { version: 1, start, steps: input.steps.map(step) };
+  const steps = input.steps.map(step);
+  let active = false;
+  for (const [index, current] of steps.entries()) {
+    if (interaction(current)) active = true;
+    if (current.op === 'visit' || current.op === 'reload') active = false;
+    if (current.op === 'text' && current.mode && current.mode !== 'static' && !active) invalid();
+    // A response fixture belongs to exactly one interaction, before its UI assertions.
+    if (current.op === 'request' && (!index || !interaction(steps[index - 1]))) invalid();
+  }
+  return { version: 1, start, steps };
 }
 
 export function browserAssets(sources: Source[], plan: BrowserPlan) {

@@ -45,6 +45,57 @@ test('예산에 기술이사와 QA를 남기고 독립 직무 8명이 누구의 
   assert.deepEqual(results, new Map(roles.map((r) => [r, r + ' 완료'])));
 });
 
+test('동일 직무 세 명은 독립 실행하고 수정 중인 계약의 소비자만 결과를 기다린다', async () => {
+  const files = ['order.ts', 'billing.ts', 'user.ts', 'view.ts'];
+  const tasks = files.map((file, index) => ({
+    ...job(index === 3 ? 'front' : 'dev', [], [file]),
+    worker: ['dev', 'dev2', 'dev3', 'front'][index],
+    task: file + ' 작업',
+    readFiles: index === 3 ? [files[1]] : [],
+  }));
+  const plan = validatePlan(tasks.toReversed(), 'dev', ['dev', 'front'], 6, files, []);
+  const gate = barrier();
+  const started: string[] = [];
+  const work = runPlan<string>(plan, async ({ role, worker }, inputs) => {
+    const id = worker ?? role;
+    started.push(id);
+    if (id === 'dev2') await gate.wait;
+    if (role === 'front') assert.deepEqual([...inputs], [['dev2', 'billing']]);
+    else assert.equal(inputs.size, 0);
+    return id === 'dev2' ? 'billing' : id;
+  });
+  await flush();
+  const active = [...started].sort();
+  gate.release();
+  const results = await work;
+  assert.deepEqual(active, ['dev', 'dev2', 'dev3']);
+  assert.equal(results.size, 4);
+  assert.equal(results.get('front'), 'front');
+  const invalid = (patch: Partial<Assignment>) => () =>
+    validatePlan([tasks[0], { ...tasks[1], ...patch }], 'dev', ['dev'], 4, files, []);
+  for (const worker of ['dev', 'dev1', 'front', 'dev3', '', 'qa', 'dev02'])
+    assert.throws(invalid({ worker }), { statusCode: 422 });
+  assert.throws(invalid({ after: ['dev2'] }), /순환/);
+  assert.throws(invalid({ after: ['dev3'] }), /누락/);
+  assert.throws(invalid({ files: [files[0]] }), FileAssignmentError);
+  assert.throws(
+    () =>
+      validatePlan(
+        [
+          { ...tasks[0], readFiles: [files[1]] },
+          { ...tasks[1], readFiles: [files[0]] },
+        ],
+        'dev',
+        ['dev'],
+        4,
+        files,
+        [],
+      ),
+    /순환/,
+  );
+  assert.throws(() => validatePlan(tasks, 'dev', ['dev', 'front'], 5, files, []), /예산/);
+});
+
 test('선행 작업을 거꾸로 제출해도 공통 조상은 한 번만 전달하고 무관한 지연은 기다리지 않는다', async () => {
   const plan = validatePlan(
     [
@@ -60,7 +111,7 @@ test('선행 작업을 거꾸로 제출해도 공통 조상은 한 번만 전달
     [],
   );
   const gate = barrier();
-  const delivered = new Map<Role, Map<Role, string>>();
+  const delivered = new Map<Role, Map<string, string>>();
   const work = runPlan<string>(plan, async ({ role }, inputs) => {
     if (role === 'ops') await gate.wait;
     delivered.set(role, inputs);

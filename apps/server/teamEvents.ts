@@ -1,4 +1,5 @@
 import type { Proposal } from './autoTeam.ts';
+import { workerKey } from './teamPlan.ts';
 import { runText as tr } from './responseLanguage.ts';
 import type { CallUsage, ExecutionDetail } from '../../packages/contracts/index.ts';
 import { catalogSource } from '../../packages/contracts/ai.ts';
@@ -270,7 +271,8 @@ export function finishAttempt(
   const { stage, editing, node, support, member, rework } = turn;
   const { meta, start, attempt } = attemptData;
   const { result, fileIssue, patch } = submission;
-  if (dev && stage === 'qa' && result.status === 'done') dev.review(result.references);
+  if (dev && stage === 'qa' && node !== 'A0' && result.status === 'done')
+    dev.review(result.references);
   if (
     editing &&
     (result.status === 'done' || result.status === 'needs_changes') &&
@@ -306,11 +308,13 @@ export function finishAttempt(
         activity: {
           node,
           state: '업무 배정 완료',
-          names: result.assignments.map((job) => job.role),
+          names: result.assignments.map(workerKey),
         },
       }),
       ...(!support && dev?.tree ? { tree: dev.tree } : {}),
-      ...(dev && stage === 'qa' && result.status === 'done' ? { verifiedTree: dev.tree } : {}),
+      ...(dev && stage === 'qa' && node !== 'A0' && result.status === 'done'
+        ? { verifiedTree: dev.tree }
+        : {}),
       evidence: [node],
       execution: meta,
       changes: {

@@ -53,7 +53,7 @@ pub(super) fn classify(log: &str) -> &'static str {
         "test failed",
         "failed test",
         "tests failed",
-        "test suite",
+        "test suites: 1 failed",
         "test_failure",
         "err_test_failure",
     ]
@@ -110,7 +110,14 @@ fn select<'a>(page: &'a Value, t: &Value, sha: &str) -> Result<Option<&'a Value>
         .iter()
         .filter(|r| {
             r["head_sha"] == sha
-                && r["event"] == "push"
+                && if let Some(number) = t["prNumber"].as_u64() {
+                    r["event"] == "pull_request"
+                        && r["pull_requests"]
+                            .as_array()
+                            .is_some_and(|prs| prs.iter().any(|pr| pr["number"] == number))
+                } else {
+                    r["event"] == "push"
+                }
                 && r["head_branch"] == t["branch"]
                 && r["workflow_id"] == t["workflowId"]
                 && r["repository"]["id"] == t["repoId"]
@@ -188,18 +195,30 @@ fn report(t: &Value, run: &Value, page: &Value) -> Result<Value> {
                 || !list.iter().any(|j| j["conclusion"] == "success") =>
         {
             (
-                "failed",
-                "필수 검사 누락·건너뜀·실패 또는 불완전한 검사 목록입니다.",
+                "incomplete",
+                "필수 검사가 누락되거나 검사 결과가 불완전합니다.",
             )
         }
         (Some("completed"), Some("success")) => {
             ("succeeded", "워크플로와 지정한 필수 검사가 통과했습니다.")
         }
-        (Some("completed"), _) => ("failed", "워크플로가 통과하지 못했습니다."),
+        (Some("completed"), Some("failure")) => ("failed", "워크플로가 통과하지 못했습니다."),
+        (Some("completed"), _) => (
+            "incomplete",
+            "검사가 정상적으로 끝나지 않았습니다. 실행 상태를 확인하세요.",
+        ),
         (Some("in_progress"), _) => ("running", "CI 실행 중"),
         _ => ("waiting", "CI 시작 대기"),
     };
-    let mut r = json!({"status":status,"detail":detail,"jobs":jobs,"url":url,"run":run["run_number"],"attempt":attempt,"event":"push","conclusion":run["conclusion"]});
+    let mut r = json!({"status":status,"detail":detail,"jobs":jobs,"url":url,"runId":id,"run":run["run_number"],"attempt":attempt,"event":run["event"],"conclusion":run["conclusion"]});
+    if status == "incomplete" {
+        r["issue"] = if run["conclusion"] == "success" {
+            "requiredChecks"
+        } else {
+            "ciStopped"
+        }
+        .into();
+    }
     if known && !jobs.is_empty() {
         r["minutes"] = minutes.into();
         if let Some(rate) = t["rate"].as_f64() {
@@ -212,7 +231,12 @@ async fn latest(t: &Value, sha: &str) -> Result<Option<Value>> {
     let repo = string(t, "repo")?;
     let branch = string(t, "branch")?.replace('/', "%2F");
     let wf = t["workflowId"].as_u64().ok_or_else(Error::internal)?;
-    let page=transport::api(&format!("repos/{repo}/actions/workflows/{wf}/runs?head_sha={sha}&branch={branch}&event=push&per_page=100")).await?;
+    let event = if t["prNumber"].is_u64() {
+        "pull_request"
+    } else {
+        "push"
+    };
+    let page=transport::api(&format!("repos/{repo}/actions/workflows/{wf}/runs?head_sha={sha}&branch={branch}&event={event}&per_page=100")).await?;
     Ok(select(&page, t, sha)?.cloned())
 }
 pub(super) async fn watermark(t: &Value, sha: &str) -> Result<u64> {
@@ -221,9 +245,24 @@ pub(super) async fn watermark(t: &Value, sha: &str) -> Result<u64> {
         .and_then(|r| r["id"].as_u64())
         .unwrap_or(0))
 }
-pub(super) async fn check(t: &Value, sha: &str, after: u64) -> Result<Value> {
+// Pin an observed run across restarts. A rerun increases run_attempt on that
+// same id. A different run for the same SHA must not replace the evidence.
+pub(super) async fn check(t: &Value, sha: &str, after: u64, prev: &Value) -> Result<Value> {
     let repo = string(t, "repo")?;
-    let latest = latest(t, sha).await?;
+    let pinned = prev["runId"].as_u64().or_else(|| {
+        let prefix = format!("https://github.com/{repo}/actions/runs/");
+        prev["url"].as_str()?.strip_prefix(&prefix)?.parse().ok()
+    });
+    let latest = if let Some(id) = pinned {
+        let run = transport::api(&format!("repos/{repo}/actions/runs/{id}")).await?;
+        let page = json!({"total_count":1,"workflow_runs":[run]});
+        let run = select(&page, t, sha)?
+            .filter(|r| r["id"] == id && r["run_attempt"].as_u64() >= prev["attempt"].as_u64())
+            .ok_or_else(|| bad("기록된 Actions 실행과 현재 응답이 일치하지 않습니다."))?;
+        Some(run.clone())
+    } else {
+        latest(t, sha).await?
+    };
     let Some(run) = latest
         .as_ref()
         .filter(|r| r["id"].as_u64().is_some_and(|id| id > after))
@@ -235,13 +274,30 @@ pub(super) async fn check(t: &Value, sha: &str, after: u64) -> Result<Value> {
     let jobs = transport::api(&format!(
         "repos/{repo}/actions/runs/{id}/attempts/{attempt}/jobs?per_page=100"
     ))
-    .await?;
-    let mut result = report(t, run, &jobs)?;
-    if result["status"] == "failed" {
-        result["category"] = transport::failure_class(repo, id, attempt)
+    .await;
+    let mut result = match jobs.and_then(|page| report(t, run, &page)) {
+        Ok(result) => result,
+        Err(error) => {
+            let mut result = json!({"url":format!("https://github.com/{repo}/actions/runs/{id}"),"runId":id,"run":run["run_number"],"attempt":attempt,"event":run["event"]});
+            transport::mark_unavailable(&mut result, &error);
+            return Ok(result);
+        }
+    };
+    if result["status"] == "failed" && t["prNumber"].is_null() {
+        let category = transport::failure_class(repo, id, attempt)
             .await
-            .unwrap_or("실패 로그 확인 필요")
-            .into();
+            .unwrap_or("실패 로그 확인 필요");
+        result["category"] = category.into();
+        result["issue"] = match category {
+            "테스트 실패" => "test",
+            "코드 결함" => "build",
+            "권한 오류" => "permission",
+            "러너·인프라 장애" | "외부 서비스 장애" | "CI 실행 환경 설정 오류" => {
+                "infrastructure"
+            }
+            _ => "ciFailed",
+        }
+        .into();
     }
     Ok(result)
 }
@@ -271,7 +327,22 @@ mod tests {
         assert_eq!(r["minutes"], 2);
         assert_eq!(r["cost"], 0.2);
         jobs["jobs"][0]["conclusion"] = "skipped".into();
-        assert_eq!(report(&target, &run, &jobs).unwrap()["status"], "failed");
+        let skipped = report(&target, &run, &jobs).unwrap();
+        assert_eq!(skipped["status"], "incomplete");
+        assert_eq!(skipped["issue"], "requiredChecks");
+        assert_eq!(skipped["runId"], 3);
+        for state in ["timed_out", "action_required", "stale", "startup_failure"] {
+            let mut stopped = run.clone();
+            stopped["conclusion"] = state.into();
+            assert_eq!(
+                report(&target, &stopped, &jobs).unwrap()["status"],
+                "incomplete"
+            );
+        }
+        let mut failed = run.clone();
+        failed["conclusion"] = "failure".into();
+        jobs["jobs"][0]["conclusion"] = "failure".into();
+        assert_eq!(report(&target, &failed, &jobs).unwrap()["status"], "failed");
         jobs["jobs"][0]["run_attempt"] = 1.into();
         assert!(report(&target, &run, &jobs).is_err());
         assert_eq!(

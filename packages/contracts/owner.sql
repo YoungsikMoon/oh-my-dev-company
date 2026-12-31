@@ -41,7 +41,7 @@ current AS MATERIALIZED (
 classified AS (
   SELECT *,CASE
     WHEN status='reconciling' THEN 'reconcile'
-    WHEN remote='unknown' THEN 'remoteUnknown'
+    WHEN remote IN ('unknown','incomplete') THEN 'remoteUnknown'
     WHEN remote='failed' THEN 'ciFailure'
     WHEN remote='cancelled' THEN 'ciCancelled'
     WHEN remote='waiting' THEN 'push'
@@ -137,7 +137,7 @@ SELECT CASE WHEN $project IS NULL OR s.projects>0 THEN json_object(
         SELECT 1 FROM events f, json_each(f.payload,'$.changes') x
          WHERE f.runId=a.runId AND f.seq=a.finish AND f.kind='attempt.finished'
            AND x.key=a.node AND x.value='passed')
-        FROM attempts a WHERE a.runId=p.runId AND a.role='qa' ORDER BY a.seq DESC LIMIT 1),0),
+        FROM attempts a WHERE a.runId=p.runId AND a.role='qa' AND a.node!='A0' ORDER BY a.seq DESC LIMIT 1),0),
      'calls',coalesce(u.calls,0),'tokens',u.tokens,'known',coalesce(u.known,0),
      'staff',json((SELECT json_group_array(DISTINCT m.value->>'$.name') FROM json_each(r.settings,'$.members') m
          WHERE m.value->>'$.projectId'=p.projectId AND json_type(m.value,'$.name')='text'

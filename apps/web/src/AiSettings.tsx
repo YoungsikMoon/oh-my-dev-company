@@ -21,6 +21,7 @@ import {
 } from '../../../packages/contracts/index.ts';
 import { projectPath } from './ManagementForms';
 import { ProjectTools } from './AiChecks';
+import { CheckEnvironmentPanel } from './CheckEnvironmentPanel';
 import { useAiSettings, WorkRules } from './useAiSettings';
 import { AiModelSettings } from './AiModelSettings';
 import { Avatar } from './Avatar';
@@ -80,7 +81,7 @@ function sourceProblem(policy: AiSettingsData['project']) {
 }
 
 function SharedSources({
-  data: { project, inventory, connection, teamUsage },
+  data: { project, inventory, connection, teamUsage, version },
   projectInfo,
   demo,
   change,
@@ -149,7 +150,12 @@ function SharedSources({
             checked={project.localChecks === true}
             disabled={!hasFolder}
             aria-describedby="ai-local-checks"
-            onChange={(e) => change({ localChecks: e.target.checked })}
+            onChange={(e) =>
+              change({
+                localChecks: e.target.checked,
+                ...(!e.target.checked && { fullVitest: undefined }),
+              })
+            }
           />
           {t('tools.allowAutomaticVitestAndTypescriptChecksDuring')}
         </label>
@@ -184,6 +190,15 @@ function SharedSources({
           <p className="mg-text" id="browser-qa-info">
             {t('tools.onlyAllowTrustedTestPagesSpecifyThe')}
           </p>
+        )}
+        {hasFolder && !demo && (
+          <CheckEnvironmentPanel
+            projectId={projectInfo.id}
+            version={version}
+            localChecks={project.localChecks}
+            fullVitest={project.fullVitest}
+            onChange={(fullVitest) => change({ fullVitest })}
+          />
         )}
         <label>
           {t('tools.codexCallLimitPerTask')}

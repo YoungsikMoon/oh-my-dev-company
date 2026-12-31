@@ -9,7 +9,7 @@ export type GitHubStage = {
   id: string;
   kind: 'approval' | 'push' | 'ci' | 'decision';
   title: string;
-  status: 'waiting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
+  status: 'waiting' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown' | 'incomplete';
   detail: string;
   url?: string;
   commit?: string;
@@ -23,7 +23,9 @@ export type Target = {
   branch: string;
   workflow: string;
   checks: string[];
-  deployment: 'none' | 'automatic' | 'unknown';
+  deployment: 'none' | 'automatic' | 'unknown' | 'test' | 'production';
+  databaseChange?: boolean;
+  pullRequest?: boolean;
   rate?: number;
 };
 export type TargetReview = Target & {
@@ -36,7 +38,25 @@ export type TargetReview = Target & {
   already?: boolean;
   reason?: string;
 };
+export type Proposal = {
+  branch: string;
+  base: string;
+  mode: 'create' | 'merge' | 'observe';
+  exists?: boolean;
+  title?: string;
+  body?: string;
+  number?: number;
+  url?: string;
+  merged?: string;
+  draft?: boolean;
+  review?: string;
+  requested?: number;
+  mergeState?: string;
+  checks?: { status: string; url?: string; run?: number; attempt?: number };
+};
 export type TargetResult = {
+  proposal?: Proposal;
+  mergeUrl?: string;
   target: TargetReview;
   status: string;
   detail: string;
@@ -46,12 +66,22 @@ export type TargetResult = {
   attempt?: number;
   jobs?: Job[];
   category?: string;
+  issue?: string;
+  runId?: number;
   cost?: number;
   minutes?: number;
 };
 export type GitHubRun = {
   history?: { results: TargetResult[]; report: string; time: string }[];
-  status: 'idle' | 'waiting' | 'running' | 'succeeded' | 'failed' | 'unknown' | 'cancelled';
+  status:
+    | 'idle'
+    | 'waiting'
+    | 'running'
+    | 'succeeded'
+    | 'failed'
+    | 'incomplete'
+    | 'unknown'
+    | 'cancelled';
   stages: GitHubStage[];
   results: TargetResult[];
   enabled: boolean;

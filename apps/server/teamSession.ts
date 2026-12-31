@@ -89,12 +89,19 @@ export function prepareTeam(ticket: Ticket, deps: Dependencies) {
   // The planner and automatic team both budget for one lead turn. Deduct any
   // rejected attempt before allocating workers, optional tools and QA.
 
+  // The owner can reserve an independent acceptance turn before any edits.
+  const qaFirst =
+    ticket.mode === 'development' &&
+    live.auto === true &&
+    /(?:^|\s)\[qa-first\](?=\s|$)/i.test(restrictions ?? '');
+  if (qaFirst && live.turns < 4)
+    reject('사전 QA에는 기술이사·검사 설계·개발·독립 검토를 위한 호출 4회 이상이 필요합니다.', 409);
   const budget = {
     count: 0,
     totals: [] as number[],
     reserved: 0,
     extras: 0,
-    teamTurns: live.turns,
+    teamTurns: live.turns - Number(qaFirst),
   };
   const loop = automaticGoal(settings, deps.goalLoop, () => ({
     calls: budget.count,
@@ -223,6 +230,7 @@ export function prepareTeam(ticket: Ticket, deps: Dependencies) {
               signal,
               check,
               localChecks: data.project.localChecks === true,
+              fullVitest: data.project.fullVitest,
               languageChecks: data.project.languageChecks === true,
             }
           : undefined,
@@ -251,6 +259,7 @@ export function prepareTeam(ticket: Ticket, deps: Dependencies) {
     started,
     loop,
     attachedGoal,
+    qaFirst,
     budget,
     request: { title, instruction, settings, members, criteria, restrictions, workflow, live },
     runtime: { data, root, publish, runner, check, signal },

@@ -293,7 +293,11 @@ async fn dispatch(office: Arc<Office>, req: Request) -> Result<Response> {
             [
                 "projects",
                 _,
-                "source-preview" | "choose-source" | "domain-assist" | "drafts"
+                "source-preview"
+                    | "check-environment"
+                    | "choose-source"
+                    | "domain-assist"
+                    | "drafts"
             ] | ["posts", _, "director" | "delete"]
                 | ["updates", "open"]
                 | [
@@ -390,6 +394,10 @@ async fn get(office: Arc<Office>, route: &[&str], uri: &Uri, h: &HeaderMap) -> R
             return events(office, after).await;
         }
         ["projects"] => office.sql(|db| projects::list(db)).await?,
+        ["owner", "quality"] => {
+            let q = query(uri, &["projectId"])?;
+            office.sql(move |db| crate::owner::quality(db, &q)).await?
+        }
         ["owner"] => {
             let q = query(uri, &["projectId", "section", "offset", "limit"])?;
             office.sql(move |db| crate::owner::page(db, &q)).await?
@@ -569,6 +577,10 @@ pub(crate) async fn post(
                 .await
         }
         ["projects", _, "knowledge"] => bridge::request(office, "knowledge", &id, &key, &b).await,
+        ["projects", _, "check-environment"] => {
+            fields(&b, &[])?;
+            bridge::request(office, "check-environment", &id, &key, &b).await
+        }
         ["projects", _, "source-preview"] => {
             bridge::request(office, "source-preview", &id, &key, &b).await
         }

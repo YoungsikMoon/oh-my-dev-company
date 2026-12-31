@@ -154,6 +154,7 @@ export function Status({ post }: { post: Post }) {
   const wait =
     review === 'pendingReview' ||
     post.githubState === 'waiting' ||
+    post.githubState === 'incomplete' ||
     post.approvalPending ||
     post.waitingForAnswer ||
     post.reworking;

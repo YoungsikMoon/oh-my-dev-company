@@ -1,9 +1,9 @@
 import { checkText } from './checkStatus.ts';
 import { runText as tr } from './responseLanguage.ts';
 import { goalInstruction, type GoalReview, type GoalStep } from '../../packages/contracts/goal.ts';
-import type { RunSettings } from '../../packages/contracts/index.ts';
+import type { Role, RunSettings } from '../../packages/contracts/index.ts';
 import { analysisOutput, cleanMessage } from './analysisPolicy.ts';
-import type { Assignment } from './teamPlan.ts';
+import { workerKey, type Assignment } from './teamPlan.ts';
 import type { Development } from './development.ts';
 import { sensitive } from './inventory-files.ts';
 import { reject } from './projects.ts';
@@ -28,9 +28,10 @@ export function ownerGoal(goal: Input | undefined, instruction: string) {
 
 export const repairOutput = {
   ...analysisOutput,
-  required: [...analysisOutput.required, 'cause', 'change', 'verification', 'files'],
+  required: [...analysisOutput.required, 'worker', 'cause', 'change', 'verification', 'files'],
   properties: {
     ...analysisOutput.properties,
+    worker: { type: 'string' },
     cause: { type: 'string' },
     change: { type: 'string' },
     verification: { type: 'string' },
@@ -39,23 +40,45 @@ export const repairOutput = {
   },
 };
 
-export type Replan = { jobs: Assignment[]; changes: string[] };
-export function repairGuidance({ jobs, changes }: Replan) {
+export type Replan = {
+  jobs: Assignment[];
+  changes: string[];
+  // A consultation is read-only and cannot authorize a new repair or delivery.
+  consult?: { checkPlan: () => void };
+  substitutes?: Role[];
+};
+export function replanRoles({ jobs, substitutes = [] }: Replan) {
+  return [...new Set([...jobs.map((j) => j.role), ...substitutes])];
+}
+export function repairGuidance({ jobs, changes, consult, substitutes }: Replan) {
+  if (consult)
+    return '기술이사로서 질문을 검토하고 허용된 추가 전문가 한 명에게 읽기 전용 검토를 맡깁니다. role에 직무, summary에 질문 범위와 확인 사항을 기입하고 done, citations=[]를 반환하세요. 추가 권한·자료가 필요하면 blocked로 보류하세요.\n';
   return (
     [
       '기술이사로서 직전 실패 분석 후 대안 선택. handoff 검사·의견은 참고만.',
       '기존 목표·인수 검사·테스트 변경 금지. 대안 없음 또는 원본 반영·외부 작업·권한 추가·대상 확대·대표 결정 필요 시 blocked와 사유.',
-      '실행 가능할 때만 done, citations=[], role 후보 한 명. files는 해당 담당자 범위 내 수정 경로만, 분석은 [].',
+      '실행 가능할 때만 done, citations=[], worker는 보완 대상의 원래 실행 ID. role은 원래 직무, 필요 시 허용된 교체 직무 한 명. files는 worker의 기존 범위 내 수정 경로만, 분석은 [].',
+      ...(substitutes?.length ? ['교체 가능 직무 ' + substitutes.join(', ')] : []),
       'cause 구체적 실패 원인, change 다른 수정 방법, verification 재검증 방법. 각각 한 줄 240자 이내.',
-      '후보 ' + JSON.stringify(jobs.map(({ role, files, task }) => ({ role, files, task }))),
+      '후보 ' +
+        JSON.stringify(
+          jobs.map((j) => ({ worker: workerKey(j), role: j.role, files: j.files, task: j.task })),
+        ),
       ...(changes.length ? ['이미 시도한 방법 ' + JSON.stringify(changes)] : []),
     ].join('\n') + '\n'
   );
 }
 
-export function changedPlan(raw: Record<string, unknown>, { jobs, changes }: Replan) {
+export function changedPlan(
+  raw: Record<string, unknown>,
+  { jobs, changes, substitutes = [] }: Replan,
+) {
   const { role, files, cause, change, verification } = raw;
-  const job = jobs.find((j) => j.role === role);
+  const owner = raw.worker === undefined ? role : raw.worker;
+  const job = jobs.find((j) => workerKey(j) === owner);
+  const replacement = substitutes.find((r) => r === role && r !== 'lead' && r !== 'qa');
+  if (!job || (role !== job.role && !replacement)) return;
+  if (job.files.length && role !== 'dev' && role !== 'front') return;
   const line = (value: unknown): value is string =>
     typeof value === 'string' &&
     value.length <= 240 &&
@@ -64,7 +87,6 @@ export function changedPlan(raw: Record<string, unknown>, { jobs, changes }: Rep
     !sensitive(value) &&
     cleanMessage(value) === value.trim();
   if (
-    !job ||
     !Array.isArray(files) ||
     !!files.length !== !!job.files.length ||
     new Set(files).size !== files.length ||
@@ -86,9 +108,11 @@ export function changedPlan(raw: Record<string, unknown>, { jobs, changes }: Rep
   )
     return;
   return {
+    owner: workerKey(job),
     change: change.trim(),
     assignment: {
       ...job,
+      ...(role !== job.role && { role: replacement!, worker: undefined }),
       files,
       after: [],
       task:

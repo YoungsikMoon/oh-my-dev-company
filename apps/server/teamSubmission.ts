@@ -1,7 +1,7 @@
 import type { Submission } from './autoTeam.ts';
 import { goalAssessment } from './taskGoal.ts';
 import { runText as tr } from './responseLanguage.ts';
-import { changedPlan, verifiedScope } from './goalLoop.ts';
+import { changedPlan, verifiedScope, replanRoles } from './goalLoop.ts';
 import { FileAssignmentError, validatePlan } from './teamPlan.ts';
 import { stageRoutes } from './teamRouting.ts';
 import { verifyResult } from './analysisPolicy.ts';
@@ -63,11 +63,11 @@ export function validateSubmission(
     editing ? JSON.stringify({ ...patch, edits: undefined, tests: undefined }) : answer.text,
     stage,
     material,
-    roles,
+    replanning ? replanRoles(replanning) : roles,
     planning ? assistants : undefined,
     allowQuestion,
   );
-  if (stage === 'qa' && settings.goal && result.status !== 'blocked') {
+  if (stage === 'qa' && turn.node !== 'A0' && settings.goal && result.status !== 'blocked') {
     const assessment = goalAssessment(answer.text, settings.goal, noFiles ? [] : result.references);
     if (settings.goal.criteria) verifiedScope(assessment, settings.goal.criteria, dev);
     result.goalReview = assessment;
@@ -113,7 +113,7 @@ export function validateSubmission(
     reject('민감한 값이 포함된 제출 결과를 보관할 수 없습니다.');
   if (auto && !editing && ('edits' in patch || 'tests' in patch))
     reject('읽기 전용 담당자가 수정안을 제출했습니다.');
-  if (replanning && result.status === 'done') {
+  if (replanning && !replanning.consult && result.status === 'done') {
     result.repair = changedPlan(patch, replanning);
     if (!result.repair) {
       result.status = 'blocked';
@@ -141,7 +141,7 @@ export function validateSubmission(
     } catch (error) {
       if (!(error instanceof FileAssignmentError)) throw error;
       fileIssue = true;
-      const retry = !correcting && live.turns - budget.count >= 3;
+      const retry = !correcting && live.turns - budget.count >= 3 + Number(session.qaFirst);
       result.status = retry ? 'needs_changes' : 'blocked';
       result.references = [];
       result.summary = [
@@ -174,9 +174,10 @@ export function validateSubmission(
   }
 
   const qa = stage === 'qa' ? (patch ?? JSON.parse(answer.text)) : undefined;
-  if (qa) result.brief = readExplanation(qa.brief);
+  if (qa && turn.node !== 'A0') result.brief = readExplanation(qa.brief);
   const memoryProposal =
     stage === 'qa' &&
+    turn.node !== 'A0' &&
     !noFiles &&
     session.scope &&
     result.status === 'done' &&

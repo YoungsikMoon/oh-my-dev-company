@@ -1,5 +1,6 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { installedVitest, assertVitestGrant } from './verifiedVitest.ts';
 import { checkoutCheckBase, checkoutCheckTree } from './developmentGit.ts';
 import { checkedPath, textFile } from './inventory-files.ts';
 import { CheckFailure, type CheckBox, type CheckPermission, withSandbox } from './localSandbox.ts';
@@ -26,19 +27,6 @@ interface Request extends CheckPermission {
 }
 
 type Progress = { phase: string; record: (check: string) => void };
-
-function installed(root: string, pkg: string) {
-  for (let dir = pkg; ; dir = posix.dirname(dir)) {
-    const modules = checkedPath(root, posix.join(dir, 'node_modules'), true);
-    if (modules) {
-      if (checkedPath(modules, 'typescript/bin/tsc') && checkedPath(modules, 'vitest/vitest.mjs'))
-        return modules;
-      break;
-    }
-    if (dir === '.') break;
-  }
-  throw new CheckFailure('해당 패키지에 TypeScript와 Vitest를 먼저 설치하세요.');
-}
 
 // Counts and TS diagnostic codes only. Test output, exception messages and file
 // contents never go to Codex, reports or the delivery record.
@@ -83,7 +71,13 @@ async function scriptChecks(req: Request, box: CheckBox, group: CheckPackage, st
   if (existsSync(join(cwd, 'node_modules')))
     throw new CheckFailure('Git에 포함된 node_modules는 사용할 수 없습니다.');
   const filters = testFilters(pkg, tests.length ? tests : code);
-  const modules = installed(req.root, pkg);
+  const full = req.fullVitest?.pkg === pkg ? req.fullVitest : undefined;
+  if (full) {
+    assertVitestGrant(req.root, full, req.root, req.base);
+    assertVitestGrant(req.root, full, box.project, req.base);
+  }
+  const modules = installedVitest(req.root, pkg);
+  if (!modules) throw new CheckFailure('해당 패키지에 TypeScript와 Vitest를 먼저 설치하세요.');
   await box.installCopy(modules, cwd);
   status.phase = '실제 TypeScript';
   const types = await box.run(cwd, [
@@ -113,11 +107,12 @@ async function scriptChecks(req: Request, box: CheckBox, group: CheckPackage, st
   const run = async (original: boolean) => {
     status.phase = '실제 Vitest' + (original ? ' (기존 테스트)' : '');
     const out = original ? 'before.json' : 'after.json';
-    const args = group.deleted
-      ? ['run']
-      : tests.length
-        ? ['run', ...filters]
-        : ['related', ...filters, '--run'];
+    const args =
+      full || group.deleted
+        ? ['run']
+        : tests.length
+          ? ['run', ...filters]
+          : ['related', ...filters, '--run'];
     const preload = join(dirname(box.project), 'checkedVitest.cjs');
     const result = await box.run(cwd, [
       '--require',
@@ -141,15 +136,18 @@ async function scriptChecks(req: Request, box: CheckBox, group: CheckPackage, st
         '테스트 실패 또는 미실행입니다. 해당 패키지에서 같은 범위를 확인하세요.',
       );
     const n = vitestCounts(raw, cwd, tests.length ? filters : []);
+    if (full) assertVitestGrant(req.root, full, req.root, req.base);
     status.record(
       '통과 · ' +
         status.phase +
         ' · ' +
-        (group.deleted
-          ? '삭제 후 패키지 검사'
-          : tests.length
-            ? '선택 파일 ' + tests.length + '개'
-            : '변경 관련') +
+        (full
+          ? '승인한 test · vitest run · 패키지 전체'
+          : group.deleted
+            ? '삭제 후 패키지 검사'
+            : tests.length
+              ? '선택 파일 ' + tests.length + '개'
+              : '변경 관련') +
         ' · 통과 ' +
         n +
         '건',
@@ -262,7 +260,10 @@ export async function runLocalChecks(req: Request) {
       });
       index++;
     } while (index < plan.length);
-    return { ok: true, checks };
+    const fullVitest = plan.some((g) => g.kind === 'js' && g.pkg === req.fullVitest?.pkg)
+      ? req.fullVitest
+      : undefined;
+    return { ok: true, checks, fullVitest };
   } catch (err) {
     req.signal.throwIfAborted();
     req.check();

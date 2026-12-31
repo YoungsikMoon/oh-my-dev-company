@@ -10,6 +10,19 @@
 
 [![An order management task in OMDC with a conversation, workflow and report awaiting review](docs/images/office-en-130.jpg)](docs/tour-en.md#workspace)
 
+## v1.4.0 preview (unreleased)
+
+The download above is still v1.3.0. In the development build you can try the following changes.
+
+- Keep your channel selections and add suggestions from the project folder. Inspect the [checks available per package](docs/development-checks.md) before granting access.
+- For an automatically staffed development task, ask QA to design independent checks before seeing the implementation. Reserve at least four calls, including one for this review. Staff in the same role can work on separate files. Follow consultations and reassignment in the workflow.
+- Open **Dashboard → Quality and AI usage** for up to 100 recent rounds in scope. Filter by participating domain, channel or staff member. Calls and rework follow the selected participant. Check results describe the rounds they worked on. Inspect unverified items in the report.
+- Review [delivery targets and pull requests](docs/github-delivery.md). If a status lookup fails, recheck the existing run. Creating and merging a pull request require separate approvals.
+
+![Dashboard showing checks and AI usage for three sample tasks](docs/images/quality-en-140.jpg)
+
+See [verification scope and limitations](docs/verification-1-4-0.md) for live Codex and simulated scenarios.
+
 ## What’s new in v1.3.0
 
 Upgrading from v1.1.0? You can now review work completed in other tools alongside your AI team’s tasks. **Chat** and **Final report** put changes, check results, remaining risks and decisions first. You can reopen older reports without changing the original text or calling AI again.
@@ -285,6 +298,8 @@ Start with no extra tools. Review sources in **Settings** and permissions in **A
 - Press Ctrl+K to search projects, channels and tasks. Search text can appear in local URLs. Unsent drafts are lost on refresh. If a reply is lost, check the outcome before submitting again.
 
 ### Optional GitHub delivery
+
+These steps cover direct push. For protected branches, see [pull request creation and merge](docs/github-delivery.md#pr-생성과-병합).
 
 GitHub delivery is **off by default**. It requires a local Git repository and an authenticated GitHub CLI. The demo cannot access remote repositories.
 

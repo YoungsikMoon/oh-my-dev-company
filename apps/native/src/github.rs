@@ -1,6 +1,7 @@
 //! Only the authenticated local office API can reserve a delivery. A model
 //! may nominate a destination channel, never a repository or a Git command.
 mod ci;
+mod pr;
 #[cfg(test)]
 mod remote_test;
 mod state;
@@ -100,9 +101,8 @@ pub(crate) async fn save(o: &Arc<Office>, p: String, b: Value) -> Result<Value> 
         .await?;
     let mut connections = vec![];
     if enabled {
-        transport::validate(&b["targets"])?;
-        for t in b["targets"].as_array().ok_or_else(Error::internal)? {
-            let c = transport::snapshot(string(&proj, "path")?, t).await?;
+        for t in transport::expand(string(&proj, "path")?, &b["targets"]).await? {
+            let c = transport::snapshot(&t).await?;
             if connections
                 .iter()
                 .any(|x: &Value| x["repoId"] == c["repoId"] && x["branch"] == c["branch"])
@@ -216,18 +216,24 @@ fn context(db: &Connection, id: &str) -> Result<Value> {
     x["config"] = c;
     Ok(x)
 }
-async fn delivery(o: &Arc<Office>, id: &str) -> Result<Value> {
+async fn delivery(o: &Arc<Office>, id: &str, pull: bool) -> Result<Value> {
     let mut d = bridge::request(o, "delivery", id, "", &json!({})).await?;
     let diff = string(&d, "diff")?;
-    if diff
-        .lines()
-        .any(|s| s.starts_with("diff --git ") && s.to_lowercase().contains(".github/"))
-    {
+    let files = diff.lines().filter(|line| line.starts_with("diff --git "));
+    let policy = files
+        .clone()
+        .any(|line| line.to_lowercase().contains(".github/"));
+    let count = files.count();
+    if policy && !pull {
         return Err(bad(
             "GitHub 정책이나 워크플로 변경은 PR에서 별도로 검토하세요.",
         ));
     }
     d["diffHash"] = digest(diff).into();
+    if pull {
+        d["fileCount"] = count.into();
+        d["workflowChange"] = policy.into();
+    }
     let approval = d.as_object_mut().ok_or_else(Error::internal)?;
     approval.remove("diff");
     // The message is already bound by the commit. Keep v1.2 approval snapshots stable.
@@ -238,16 +244,23 @@ async fn delivery(o: &Arc<Office>, id: &str) -> Result<Value> {
     Ok(d)
 }
 fn check_target(t: &Value, prev: &Value, d: &Value) -> Result<()> {
-    if ["repo", "repoId", "login", "accountId", "workflowId"]
-        .iter()
-        .any(|&k| t[k] != prev[k])
+    if [
+        "repo",
+        "repoId",
+        "login",
+        "accountId",
+        "workflowId",
+        "pushRepos",
+    ]
+    .iter()
+    .any(|&k| t[k] != prev[k])
     {
         return Err(bad(
             "계정·원격·워크플로가 변경되었습니다. 연결 설정을 다시 확인하세요.",
         ));
     }
     if t["head"] != d["commit"] {
-        if t["protected"] != false {
+        if t["protected"] != false && t["pullRequest"] != true {
             return Err(bad(
                 "보호된 브랜치입니다. 별도 브랜치에서 PR을 만들고 필수 검사를 완료하세요.",
             ));
@@ -260,6 +273,22 @@ fn check_target(t: &Value, prev: &Value, d: &Value) -> Result<()> {
     }
     Ok(())
 }
+fn impacts(targets: &[Value]) -> Vec<&'static str> {
+    ["test", "production", "database"]
+        .into_iter()
+        .filter(|impact| {
+            targets.iter().any(|t| {
+                t["already"] == false
+                    && if *impact == "database" {
+                        t["databaseChange"] == true
+                    } else {
+                        t["deployment"] == *impact
+                    }
+            })
+        })
+        .collect()
+}
+
 async fn review(o: &Arc<Office>, id: &str) -> Result<Value> {
     let run = id.to_owned();
     let x = o
@@ -269,17 +298,23 @@ async fn review(o: &Arc<Office>, id: &str) -> Result<Value> {
             Ok(x)
         })
         .await?;
-    let d = delivery(o, id).await?;
+    let pull = x["config"]["targets"][0]["pullRequest"] == true;
+    let d = delivery(o, id, pull).await?;
     let path = string(&x["project"], "path")?;
     let mut targets = vec![];
-    transport::validate(&x["config"]["targets"])?;
-    for (i, t) in x["config"]["targets"]
-        .as_array()
-        .ok_or_else(Error::internal)?
-        .iter()
-        .enumerate()
+    let raw = transport::expand(path, &x["config"]["targets"]).await?;
+    if raw.len()
+        != x["config"]["connections"]
+            .as_array()
+            .ok_or_else(Error::internal)?
+            .len()
     {
-        let mut s = transport::snapshot(path, t).await?;
+        return Err(bad(
+            "푸시 대상 목록이 바뀌었습니다. 연결을 다시 확인하세요.",
+        ));
+    }
+    for (i, t) in raw.iter().enumerate() {
+        let mut s = transport::snapshot(t).await?;
         check_target(&s, &x["config"]["connections"][i], &d)?;
         s["already"] = (s["head"] == d["commit"]).into();
         targets.push(s);
@@ -298,7 +333,15 @@ async fn review(o: &Arc<Office>, id: &str) -> Result<Value> {
             "원본 브랜치 또는 커밋이 변경되었습니다. 검토 내용을 확인하세요.",
         ));
     }
-    Ok(json!({"context":x,"delivery":d,"targets":targets}))
+    let mut scope = json!({"context":x,"delivery":d,"targets":targets,"impacts":impacts(&targets)});
+    if pull {
+        let target = &targets[0];
+        if target["head"] != d["base"] || target["branch"] == pr::branch(string(&d, "commit")?) {
+            return Err(bad("PR 기준 브랜치와 커밋을 확인하세요."));
+        }
+        scope["proposal"] = pr::inspect(target, &d).await?;
+    }
+    Ok(scope)
 }
 fn fingerprint(o: &Office, s: &Value) -> String {
     digest(&json!([o.cookie, s]).to_string())
@@ -329,6 +372,9 @@ pub(crate) async fn action(
                             .flatten()
                             .any(|r| {
                                 r["url"] == url
+                                    || r["proposal"]["url"] == url
+                                    || r["proposal"]["checks"]["url"] == url
+                                    || r["mergeUrl"] == url
                                     || r["commitUrl"] == url
                                     || r["jobs"]
                                         .as_array()
@@ -344,11 +390,23 @@ pub(crate) async fn action(
             fields(&b, &[])?;
             let s = review(o, &id).await?;
             Ok(
-                json!({"approval":fingerprint(o,&s),"targets":s["targets"],"project":s["context"]["project"]["name"],"delivery":s["delivery"],"repairOffer":s["context"]["repairOffer"]}),
+                json!({"approval":fingerprint(o,&s),"targets":s["targets"],"project":s["context"]["project"]["name"],"delivery":s["delivery"],"proposal":s["proposal"],"impacts":s["impacts"],"repairOffer":if s["proposal"].is_null(){s["context"]["repairOffer"].clone()}else{Value::Null}}),
             )
         }
         "approve" => {
-            fields(&b, &["approval", "apply", "deploy", "allowRepair"])?;
+            fields(
+                &b,
+                &[
+                    "approval",
+                    "apply",
+                    "deploy",
+                    "allowRepair",
+                    "prAction",
+                    "branchConsent",
+                    "impacts",
+                    "workflowConsent",
+                ],
+            )?;
             let run = id.clone();
             let hash = digest(&json!([key, b]).to_string());
             let h = hash.clone();
@@ -362,17 +420,30 @@ pub(crate) async fn action(
             let mut s = review(o, &id).await?;
             let token = fingerprint(o, &s);
             let allow = b["allowRepair"] == true;
+            let pull = s["proposal"].is_object();
+            if pull
+                && (allow
+                    || !matches!(s["proposal"]["mode"].as_str(), Some("create" | "merge"))
+                    || s["proposal"]["mode"] != b["prAction"]
+                    || b["branchConsent"]
+                        != (s["proposal"]["mode"] == "create" && s["proposal"]["exists"] == false)
+                    || s["delivery"]["workflowChange"] != b["workflowConsent"])
+            {
+                return Err(bad("PR 생성·병합 및 워크플로 변경을 따로 승인하세요."));
+            }
             if b.get("allowRepair").is_some_and(|v| !v.is_boolean())
                 || allow && !s["context"]["repairOffer"].is_object()
             {
                 return Err(bad("이 범위에서는 CI 보완 작업을 미리 승인할 수 없습니다."));
             }
             s["allowRepair"] = allow.into();
-            let deploy = s["targets"].as_array().is_some_and(|a| {
-                a.iter()
-                    .any(|t| t["already"] == false && t["deployment"] != "none")
-            });
-            if b["approval"] != token
+            let deploy = pull
+                || s["targets"].as_array().is_some_and(|a| {
+                    a.iter()
+                        .any(|t| t["already"] == false && t["deployment"] != "none")
+                });
+            if b.get("impacts").unwrap_or(&json!([])) != &s["impacts"]
+                || b["approval"] != token
                 || b["apply"] != (s["delivery"]["applied"] == false)
                 || b["deploy"] != deploy
             {

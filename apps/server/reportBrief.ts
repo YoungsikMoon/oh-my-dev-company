@@ -2,7 +2,7 @@ import type { ReportBrief, ReportExplanation } from '../../packages/contracts/re
 import { privateText } from '../../packages/contracts/sourceNames.ts';
 import { cleanMessage } from './analysisPolicy.ts';
 import type { Submission } from './autoTeam.ts';
-import { checkStatus } from './checkStatus.ts';
+import { checkStatus, checkText } from './checkStatus.ts';
 import type { Development } from './development.ts';
 import { runText as tr } from './responseLanguage.ts';
 
@@ -80,6 +80,8 @@ export function reportBrief(
           )
         : tr('검토 결과 보완이 필요합니다.', 'The review found work still to do.');
   const unverified = new Set(explanation?.unverified);
+  for (const check of checks)
+    if (check.status === 'unverified') unverified.add(checkText(check.text));
   if (!dev && !scope.noFiles)
     unverified.add(
       tr(

@@ -1,0 +1,57 @@
+.owner-quality {
+  margin-block: 14px;
+  border-block: 1px solid var(--line);
+  padding-block: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.owner-quality summary {
+  padding: 6px 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+.owner-quality p,
+.owner-quality dt {
+  color: var(--muted);
+  margin: 6px 0;
+}
+.owner-quality dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 10px 16px;
+}
+.owner-quality dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.owner-quality table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.owner-quality td,
+.owner-quality th {
+  text-align: end;
+  border-bottom: 1px solid var(--line);
+  padding: 6px;
+  overflow-wrap: anywhere;
+}
+.owner-quality th:first-child {
+  text-align: start;
+}
+.owner-quality select {
+  max-width: 100%;
+}
+.owner-quality .owner-list {
+  max-height: 18rem;
+  overflow: auto;
+}
+.owner-quality .owner-list button {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: space-between;
+  text-align: start;
+  padding: 8px;
+}

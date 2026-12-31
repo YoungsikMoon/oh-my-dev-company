@@ -163,6 +163,7 @@ export interface AiSettingsData {
     discoveryFolders?: string[];
     createFiles?: boolean;
     localChecks?: boolean;
+    fullVitest?: import('./checkEnvironment.ts').VitestGrant;
     languageChecks?: boolean;
     browserChecks?: boolean;
     fileOperations?: boolean;

@@ -12,13 +12,35 @@
   "version": 1,
   "start": "index.html",
   "steps": [
+    { "op": "text", "id": "status", "value": "준비" },
     { "op": "click", "id": "submit" },
+    { "op": "text", "id": "status", "value": "신청 완료", "mode": "changed" },
+    { "op": "reload", "file": "index.html" },
     { "op": "text", "id": "status", "value": "신청 완료" }
   ]
 }
 ```
 
 ![합성 신청 화면에서 변경 전 표시 내용 불일치와 변경 후 통과 비교](images/browser-011.jpg)
+
+## 동작과 표시 구분
+
+- `click`, `enter`, `fill`, `select` 뒤의 `text`는 기본적으로 작동 전에는 보이지 않던 결과가 작동 후 나타나야 통과합니다. 위 예시처럼 `"mode":"changed"`를 명시할 수도 있습니다. 기존 두 단계 `click` → `text`에서 처음부터 완료 문구가 떠 있으면 실패합니다.
+- 동작 전이나 `visit`·`reload` 직후의 `text`는 현재 표시만 확인합니다. 동작 뒤에도 원래부터 있던 제목 등을 확인하려면 `"mode":"static"`을 씁니다. `reload`는 지정한 현재 파일에서 새 문서를 불러옵니다. 새로고침 후 유지가 요구되지 않으면 예시의 마지막 두 단계를 생략하세요.
+- API가 필요하면 해당 동작 바로 다음에 `request`로 경로와 HTTP 상태를 지정하세요. 200은 정상 응답이고 503은 해당 경로에 가상 장애를 주입해 오류 처리를 점검합니다. 실제 요청이 없으면 두 경우 모두 실패합니다. `api`는 정상 응답 본문 수신과 지정 필드의 화면 표시를 함께 확인합니다. 동작 이전에 시작한 요청은 다음 동작의 근거가 되지 않습니다.
+- 실패 시 유지되어야 하는 값은 `"mode":"unchanged"`로 지정합니다. 아래 예시는 오류가 표시된 뒤에도 로그인 상태가 클릭 전과 같은지 확인합니다. 검사 시점 사이의 모든 중간 상태나 실제 서버 저장 성공까지 보장하지는 않습니다.
+
+```json
+{
+  "version": 1,
+  "steps": [
+    { "op": "click", "id": "login" },
+    { "op": "request", "path": "/api/login", "status": 503 },
+    { "op": "text", "id": "error", "value": "로그인 실패" },
+    { "op": "text", "id": "status", "value": "로그인 전", "mode": "unchanged" }
+  ]
+}
+```
 
 ## 검사 범위
 

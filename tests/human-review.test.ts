@@ -117,6 +117,15 @@ test('GitHub 반영 여부와 모든 대상의 검사 통과 여부를 별도로
   const mixed = { status: 'succeeded' as const, results: [ok, failed], stages: [] };
   assert.ok(githubStatus(mixed).includes(t('delivery.remoteFailed')));
   assert.ok(githubStatus(mixed).includes('1/2'));
+  const unverified = githubStatus({
+    ...mixed,
+    status: 'incomplete',
+    results: [ok, { ...failed, status: 'incomplete', issue: 'timeout' }],
+  });
+  assert.ok(unverified.includes(t('delivery.partialSuccess')));
+  assert.ok(unverified.includes(t('delivery.remoteIncomplete')));
+  assert.ok(!unverified.includes(t('delivery.remoteFailed')));
+  assert.ok(!unverified.includes(t('delivery.remotePassed')));
   assert.ok(
     githubStatus({ ...mixed, status: 'unknown' }).includes(
       t('workflow.githubDeliveryIsUncertainAvoidDuplicatePushes'),

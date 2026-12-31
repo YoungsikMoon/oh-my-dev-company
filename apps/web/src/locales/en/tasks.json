@@ -1,4 +1,5 @@
 {
+  "independentFirst": "Have QA design independent checks before coding · uses one turn (at least four required)",
   "reviseFirst": "Request a revision or verify the checks. Completing the task leaves the source unchanged.",
   "updatedReport": "Update accepted by the owner",
   "checkNotes": "External evidence",

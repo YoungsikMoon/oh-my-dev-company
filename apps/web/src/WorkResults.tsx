@@ -199,7 +199,7 @@ function Attention({ props, data, delivery }: Context) {
   const previous = !isCurrent(props);
   const dev = !!report.actual && report.mode === 'development';
   const github = !previous && props.post.githubState;
-  const remoteFailed = github && ['failed', 'cancelled', 'unknown'].includes(github);
+  const remoteFailed = github && ['failed', 'cancelled', 'unknown', 'incomplete'].includes(github);
   const incomplete = run.status !== 'succeeded';
   const pending =
     dev &&
@@ -209,17 +209,19 @@ function Attention({ props, data, delivery }: Context) {
     !delivery.review?.applied;
   const next = previous
     ? tr('delivery.checkTheLatestReport')
-    : remoteFailed
-      ? tr('delivery.openGithubDeliveryToReviewFailedTargetsAnd')
-      : github && github !== 'succeeded'
-        ? tr('delivery.waitingForRemoteConfirmation')
-        : incomplete
-          ? tr('delivery.reviewTheStopReasonAndRemainingWorkThen')
-          : pending
-            ? tr('delivery.reviewChecksAndFileDiffsBeforeApplyingChanges')
-            : props.post.completedAt
-              ? tr('delivery.theOwnerCompletedThisTaskReopenOrAdd')
-              : tr('delivery.reviewTheResultsThenCompleteTheTaskOr');
+    : github === 'incomplete' || github === 'unknown'
+      ? tr('delivery.checkAgain')
+      : remoteFailed
+        ? tr('delivery.openGithubDeliveryToReviewFailedTargetsAnd')
+        : github && github !== 'succeeded'
+          ? tr('delivery.waitingForRemoteConfirmation')
+          : incomplete
+            ? tr('delivery.reviewTheStopReasonAndRemainingWorkThen')
+            : pending
+              ? tr('delivery.reviewChecksAndFileDiffsBeforeApplyingChanges')
+              : props.post.completedAt
+                ? tr('delivery.theOwnerCompletedThisTaskReopenOrAdd')
+                : tr('delivery.reviewTheResultsThenCompleteTheTaskOr');
   return (
     <section className="wr-section">
       <h3>{tr('delivery.reviewItems')}</h3>

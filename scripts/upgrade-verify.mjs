@@ -21,6 +21,7 @@ assert.equal(dirname(qa), join(root, '.runtime'));
 const project = join(qa, 'project');
 assert.equal(realpathSync.native(process.cwd()), project);
 assert.deepEqual(readdirSync(project), []);
+const previousRelease = { '1.3.0': '3ecbf75ee76e57764485cfcfdb136f9736886013' };
 const sharedVersions = {
   '0.4.0-alpha.3': '431cc1c2db632d2a5f096e3f25ce99ef4a18da58',
   '0.5.0-alpha.1': 'a9b019b33ceb59565570dfe2ccf0b5454d0ea47b',
@@ -51,7 +52,12 @@ const developmentVersions = {
   '0.13.0': '166ef3875162c7cf7c680d8cc9773dbee91fbbd1',
   '0.14.0': 'f0460d36d5c31d69a539f38ebf896b045eef6792',
 };
-const versions = process.argv.includes('--public') ? publicVersions : developmentVersions;
+const versions = process.argv.includes('--latest')
+  ? previousRelease
+  : {
+      ...(process.argv.includes('--public') ? publicVersions : developmentVersions),
+      ...previousRelease,
+    };
 const checkNative = process.argv.includes('--native');
 const nativeCopies = [];
 const projectId = 'p-demo';
@@ -199,6 +205,8 @@ const tables = [
   'memory_changes',
   'owner_drafts',
   'ai_profiles',
+  'chat_images',
+  'github_runs',
   'project_team_usage',
 ];
 function snapshot(file, selected = tables) {
@@ -306,9 +314,27 @@ for (const [version, ref] of Object.entries(versions)) {
     s = seed(old);
     // The 0.14.0 schema introduced the daily quota. Exercise a non-empty
     // partially reported day as well as earlier versions without this table.
-    if (version === '0.14.0') {
+    if (version === '0.14.0' || version === '1.3.0') {
       const db = new DatabaseSync(file);
       try {
+        if (version === '1.3.0') {
+          // Stored local evidence only. No remote or real account participates.
+          db.prepare('INSERT INTO chat_images VALUES (?,?,?,1,?,NULL)').run(
+            randomUUID(),
+            s.postId,
+            s.reportId,
+            JSON.stringify({ images: [], files: [{ name: 'check.txt', text: '합성 검증 자료' }] }),
+          );
+          db.prepare("INSERT INTO github_runs VALUES (?,?,'succeeded',2,?)").run(
+            s.runId,
+            projectId,
+            JSON.stringify({
+              approval: 'synthetic',
+              commit: '1'.repeat(40),
+              results: [{ runId: 42, attempt: 1, status: 'succeeded' }],
+            }),
+          );
+        }
         db.prepare(
           "INSERT INTO project_team_usage(projectId,day,calls,replies,known,tokens) VALUES(?,date('now','+9 hours'),8,7,6,2048)",
         ).run(projectId);
@@ -390,6 +416,8 @@ if (checkNative) {
       'task_goals',
       'project_memory',
       'owner_drafts',
+      'chat_images',
+      'github_runs',
       'project_team_usage',
     ]) {
       if (before.rows[table]) assert.deepEqual(native.rows[table], before.rows[table], table);

@@ -226,6 +226,47 @@ export default function Management({
   );
 }
 
+function StackSuggestion({
+  folder,
+  selected,
+  change,
+}: {
+  folder: FolderInfo;
+  selected: readonly Workflow[];
+  change: (channels: Workflow[]) => void;
+}) {
+  const has = (...names: string[]) => folder.markers?.some((m) => names.includes(m));
+  const stack = [
+    has('package.json', 'pnpm-workspace.yaml') && 'Node.js',
+    has('tsconfig.json') && 'TypeScript',
+    has('pyproject.toml', 'requirements.txt') && 'Python',
+    has('Cargo.toml') && 'Rust',
+  ].filter(Boolean);
+  const recommended: Workflow[] = ['development', 'analysis', 'bug'];
+  return (
+    <div className="mg-stack-hint">
+      {!!stack.length && (
+        <>
+          <strong>{tr('projects.stackHint', { stack: stack.join(' · ') })}</strong>
+          {recommended.some((w) => !selected.includes(w)) && (
+            <>
+              <p>{tr('projects.recommendedGroup')}</p>
+              <button
+                type="button"
+                className="outline"
+                onClick={() => change([...new Set([...selected, ...recommended])])}
+              >
+                {tr('projects.adoptSuggestion')}
+              </button>
+            </>
+          )}
+        </>
+      )}
+      <p>{tr('projects.scopeNote')}</p>
+    </div>
+  );
+}
+
 function FolderDetails({ info }: { info: FolderInfo }) {
   return (
     <div className="mg-folder">
@@ -506,6 +547,9 @@ function ProjectEditor({
               : tr('projects.selectAtLeastOneChannel')}
           </span>
         </div>
+      )}
+      {!initial && folder && (
+        <StackSuggestion folder={folder} selected={selected} change={setSelected} />
       )}
       <details className="mg-registration-options" open={!!initial || undefined}>
         <summary>

@@ -36,6 +36,23 @@ test('자동 QA는 선택한 단일 루트 HTML과 정해진 동작만 허용한
     { steps: [{ op: 'click', id: 'a[b]' }] },
     { steps: [{ op: 'api', id: 's', path: '/api/items', field: '__proto__' }] },
     { steps: [{ op: 'visit', file: 'app.js' }] },
+    { steps: [{ op: 'reload', file: '../index.html' }] },
+    { steps: [{ op: 'text', id: 's', value: 'A', mode: 'changed' }] },
+    { steps: [{ op: 'text', id: 's', value: 'A', mode: 'unchanged' }] },
+    { steps: [{ op: 'text', id: 's', value: 'A', mode: 'ignore' }] },
+    { steps: [{ op: 'request', path: '/api/items', status: 200 }] },
+    {
+      steps: [
+        { op: 'click', id: 's' },
+        { op: 'request', path: '/other', status: 503 },
+      ],
+    },
+    {
+      steps: [
+        { op: 'click', id: 's' },
+        { op: 'request', path: '/api/items', status: 301 },
+      ],
+    },
     { steps: [{ op: 'select', id: 'sort', index: 400 }] },
     { steps: Array(25).fill({ op: 'click', id: 's' }) },
   ])
@@ -57,6 +74,99 @@ const live =
   process.platform === 'win32' && process.env.OMDC_BROWSER_QA === '1'
     ? false
     : 'OMDC_BROWSER_QA=1로 격리된 Windows 브라우저 검사 실행';
+const submit = { op: 'click', id: 'send' };
+const done = { op: 'text', id: 'out', value: '신청 완료' };
+const ready = { op: 'text', id: 'out', value: '준비' };
+const button = (text: string) => [
+  page(
+    '<button id="send">신청</button><p id="out">준비</p><p id="info">안내</p><script src="app.js"></script>',
+  ),
+  {
+    path: 'app.js',
+    text: "const out=document.getElementById('out'), send=document.getElementById('send');" + text,
+  },
+];
+test(
+  '클릭 전부터 성공하거나 아무 동작도 없는 버튼은 기존 두 단계 조건을 충족하지 않는다',
+  { skip: live },
+  async () => {
+    const frames = await run(
+      button("if(matchMedia('(prefers-color-scheme: dark)').matches) out.textContent='신청 완료';"),
+      [submit, done],
+    );
+    for (const frame of frames) {
+      assert.equal(frame.ok, false);
+      assert.equal(
+        frame.issue,
+        frame.mode.endsWith('dark') ? '2단계 · 동작 전부터 결과 표시' : '2단계 · 표시 내용 불일치',
+      );
+    }
+  },
+);
+
+test(
+  '동작 전 상태와 변경 결과, 정적 안내, 새 문서로 새로고침한 뒤 유지된 결과를 구분한다',
+  { skip: live },
+  async () => {
+    const frames = await run(
+      button(
+        "if(sessionStorage.saved){out.textContent=sessionStorage.saved;document.getElementById('info').textContent='유지'} send.onclick=()=>{sessionStorage.saved=out.textContent='신청 완료'};",
+      ),
+      [
+        ready,
+        submit,
+        { ...done, mode: 'changed' },
+        { op: 'text', id: 'info', value: '안내', mode: 'static' },
+        { op: 'reload', file: 'index.html' },
+        done,
+        { op: 'text', id: 'info', value: '유지' },
+      ],
+    );
+    for (const frame of frames) assert.ok(frame.ok, frame.mode + ' ' + frame.issue);
+  },
+);
+
+test(
+  '이전 상호작용의 합성 API 응답을 다음 클릭의 근거로 사용할 수 없다',
+  { skip: live },
+  async () => {
+    const frames = await run(
+      button(
+        "let first=true;send.onclick=async()=>{if(first){first=false;await fetch('/api/items')}else out.textContent='Alpha'};",
+      ),
+      [
+        submit,
+        { op: 'request', path: '/api/items', status: 200 },
+        submit,
+        { op: 'api', id: 'out', path: '/api/items', field: 'items.0.name' },
+      ],
+    );
+    for (const frame of frames) assert.equal(frame.issue, '4단계 · API 응답과 표시 불일치');
+  },
+);
+
+test(
+  '503 응답을 무시한 성공 표시는 실패하고 오류를 처리해 기존 상태를 유지하면 통과한다',
+  { skip: live },
+  async () => {
+    const frames = await run(
+      button(
+        "send.onclick=async()=>{const response=await fetch('/api/login',{method:'POST'}); if(response.ok||matchMedia('(prefers-color-scheme: dark)').matches) out.textContent='신청 완료'; else document.getElementById('info').textContent='오류'};",
+      ),
+      [
+        submit,
+        { op: 'request', path: '/api/login', status: 503 },
+        { ...ready, mode: 'unchanged' },
+        { op: 'text', id: 'info', value: '오류' },
+      ],
+    );
+    for (const frame of frames) {
+      if (frame.mode.endsWith('dark')) assert.equal(frame.issue, '3단계 · 동작 전후 상태 불일치');
+      else assert.ok(frame.ok, frame.mode + ' ' + frame.issue);
+    }
+  },
+);
+
 const login = page(
   '<label>아이디<input id="user"></label><label>비밀번호<input id="pass" type="password"></label><button id="login">로그인</button><div id="who"></div><a id="link" href="list.html">목록</a><script src="app.js"></script>',
 );

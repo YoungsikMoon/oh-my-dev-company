@@ -210,6 +210,16 @@ test('대형 저장소에서도 경로 일치와 직접 의존 파일을 우선�
   assert.deepEqual(large.paths, ['src/zz-target.ts', 'src/zz-utils.ts']);
   assert.equal(large.truncated, true);
   assert.ok(large.scanned < 266);
+  const precise = discoverSources(root, ['src'], 'src/zz-target.ts');
+  assert.deepEqual(precise.paths, large.paths);
+  assert.equal(precise.truncated, true);
+  assert.ok(precise.scanned < large.scanned);
+  const noisy = discoverSources(root, ['src'], 'src/zz-target.ts billing');
+  assert.deepEqual(noisy.paths.slice(0, 2), large.paths);
+  assert.equal(noisy.paths.length, 24);
+  assert.equal(noisy.truncated, true);
+  const excluded = discoverSources(root, ['src/group'], 'src/zz-target.ts');
+  assert.deepEqual(excluded.paths, []);
   const group = discoverSources(root, ['src/group'], 'billing');
   assert.equal(group.paths.length, 24);
   assert.equal(group.truncated, true);

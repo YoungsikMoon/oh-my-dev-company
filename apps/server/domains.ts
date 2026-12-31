@@ -83,7 +83,7 @@ function canRelocate(db: DatabaseSync, projectId: string, boardId: string) {
   const busy = db
     .prepare(
       `SELECT 1 FROM posts p JOIN runs r ON p.id=r.postId
-    JOIN task_channels c ON c.postId=p.id
+    JOIN run_channels c ON c.runId=r.id
     LEFT JOIN github_runs g ON g.runId=r.id AND g.projectId=p.projectId
     WHERE p.projectId=? AND c.boardId=? AND (r.closedAt IS NULL OR
       g.state IN ('applying','pushing','checking','unknown','waiting') OR

@@ -18,7 +18,7 @@ export function locate({ op, id, value, index }: Probe) {
   const node = document.getElementById(id);
   if (
     !(node instanceof HTMLElement) ||
-    node.matches(':disabled') ||
+    (op !== 'text' && node.matches(':disabled')) ||
     !node.checkVisibility({ opacityProperty: true, visibilityProperty: true })
   )
     return false;

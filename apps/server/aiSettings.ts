@@ -18,6 +18,7 @@ import {
 } from '../../packages/contracts/index.ts';
 import { normalizeSourcePath } from './inventory-files.ts';
 import { validateDiscoveryFolders } from './sourceDiscovery.ts';
+import { assertVitestGrant } from './verifiedVitest.ts';
 import { fields, reject } from './projects.ts';
 import { catalogLimits, inboxId } from '../../packages/contracts/ai.ts';
 import { roster } from './migration.ts';
@@ -112,6 +113,7 @@ function validate(
     'discoveryFolders',
     'createFiles',
     'localChecks',
+    'fullVitest',
     'languageChecks',
     'browserChecks',
     'fileOperations',
@@ -161,6 +163,18 @@ function validate(
     reject('브라우저 QA 허용 여부를 선택해 주세요.');
   if ((p.localChecks || p.languageChecks || p.browserChecks) && !root)
     reject('자동 검사에는 연결된 프로젝트 폴더가 필요합니다.');
+  let fullVitest: AiSettingsData['project']['fullVitest'];
+  if (p.fullVitest !== undefined) {
+    const { pkg, stamp } = fields(p.fullVitest, ['pkg', 'stamp']);
+    if (!root || !p.localChecks || typeof pkg !== 'string' || typeof stamp !== 'string')
+      return reject('자동 검사와 패키지 전체 검사 허용 범위를 확인해 주세요.');
+    fullVitest = { pkg, stamp };
+    try {
+      assertVitestGrant(root, fullVitest);
+    } catch {
+      return reject('검사 환경을 다시 확인하고 패키지 전체 검사를 허용해 주세요.', 409);
+    }
+  }
   const requested = p.discoveryFolders === undefined ? [] : list(p.discoveryFolders, 8);
   const discoveryFolders = requested.length
     ? validateDiscoveryFolders(root ?? reject('프로젝트 폴더를 연결해 주세요.'), requested)
@@ -190,6 +204,7 @@ function validate(
     ...(p.languageChecks && { languageChecks: true }),
     ...(p.browserChecks && { browserChecks: true }),
     ...(p.localChecks !== undefined && { localChecks: p.localChecks }),
+    ...(fullVitest && { fullVitest }),
     turnBudget,
     ...(dailyTeamCalls && { dailyTeamCalls }),
     sources,
