@@ -27,7 +27,7 @@ See [verification scope and limitations](docs/verification-1-4-0.md) for live Co
 
 Upgrading from v1.1.0? You can now review work completed in other tools alongside your AI team’s tasks. **Chat** and **Final report** put changes, check results, remaining risks and decisions first. You can reopen older reports without changing the original text or calling AI again.
 
-For work done by your OMDC team, open **Code changes** to see the changes by file and the check results. Expand **Commit and technical details** to confirm the branch and commit before approval. **Mark complete** closes the review. Applying changes to your project or pushing to GitHub requires your approval.
+For work done by your OMDC team, open **Code changes** to see the changes by file and the check results. Expand **Commit and technical details** to confirm the branch and commit before approval. **Mark complete** closes the review. Local changes require approval by default. GitHub pushes always require separate approval.
 
 ### Review work completed in another tool
 
@@ -108,6 +108,12 @@ Choose **Add project** or **Project → ＋ Add** and select a local folder. New
 Click the version beside the app name to see [release history](CHANGELOG.md), check for stable updates or open the download page. Normal mode checks GitHub on startup, when connectivity returns and every six hours while online. The demo checks only on request. Installation is manual.
 
 Source builds use a separate data location. When upgrading from 0.5, OMDC verifies a database backup before migrating to schema v4. Reports awaiting your completion decision appear under **Awaiting review**. Existing local notes stay private until you choose to share them.
+
+## Autonomous development
+
+Choose what your team can read, share and do in **Global settings → Autonomous development (ADE)**. Running a task can send selected materials and check results to OpenAI and use your account quota. Opt into inheritance separately for projects registered later. For existing projects, enable ADE and set file access in each project's AI workspace. Re-enabling a revoked grant does not restore the old scope.
+
+The director can delegate work and independent QA reviews the combined result. Automatic local application is optional and can be disabled per task. Review the isolated copy if checks are incomplete or the working tree, branch or commit changed. ADE does not authorize pushes, deployments or production database changes. Local checks and external tools retain separate permissions.
 
 ## Project settings and safeguards
 
