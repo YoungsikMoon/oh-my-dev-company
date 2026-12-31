@@ -46,6 +46,7 @@ type Completed = { node: string; result: Submission };
 type Options = {
   goal?: AutomaticGoal;
   holdRepairs?: boolean;
+  parallel?: boolean;
   plan: Submission;
   assistants: Role[];
   leadNode: string;
@@ -65,6 +66,7 @@ type Options = {
 export async function runAutomatic({
   goal,
   holdRepairs,
+  parallel,
   plan,
   assistants,
   leadNode,
@@ -160,7 +162,11 @@ export async function runAutomatic({
     );
     return work;
   }
-  const completed = await runPlan<Completed>(jobs, async (job, inputs, checkPlan) => {
+  async function runJob(
+    job: Assignment,
+    inputs: Map<string, Completed>,
+    checkPlan: () => void,
+  ): Promise<Completed> {
     const id = workerKey(job);
     const node = nodes.get(id)!;
     const employee = employeeFor(id);
@@ -266,7 +272,8 @@ export async function runAutomatic({
       ),
     );
     return { node: resumeId, result: final };
-  });
+  }
+  const completed = await runPlan(jobs, runJob, parallel);
   check();
   const extra: string[] = [];
   let transfers: Transfer = {};
@@ -337,10 +344,22 @@ export async function runAutomatic({
     let lastWorker: string = plan.role;
     while (true) {
       check();
-      const state =
+      const decision =
         review.status === 'blocked'
           ? { outcome: 'decision' as const, reason: review.summary.slice(0, 240) }
           : goal.decide(attempt, review.goalReview, review.status === 'done', dev);
+      // Keep the original goal budget and QA record intact. A project can
+      // decline a retry even if this run has an owner-approved allowance.
+      const state =
+        holdRepairs && decision.outcome === 'missing'
+          ? {
+              outcome: 'decision' as const,
+              reason: tr(
+                '자동 보완을 꺼서 미달한 기준을 대표에게 전달했습니다.',
+                'Automatic repairs are off. The owner must review unmet criteria.',
+              ),
+            }
+          : decision;
       goal.record(attempt, parent, state, review.goalReview, dev);
       if (state.outcome !== 'missing') {
         if (state.outcome !== 'verified') review.status = 'needs_changes';

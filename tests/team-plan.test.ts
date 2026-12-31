@@ -91,7 +91,7 @@ test('동일 직무 세 명은 독립 실행하고 수정 중인 계약의 소�
         files,
         [],
       ),
-    /순환/,
+    (error: unknown) => error instanceof FileAssignmentError && /순환/.test(error.message),
   );
   assert.throws(() => validatePlan(tasks, 'dev', ['dev', 'front'], 5, files, []), /예산/);
 });

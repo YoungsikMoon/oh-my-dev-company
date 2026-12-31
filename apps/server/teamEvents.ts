@@ -1,5 +1,6 @@
 import type { Proposal } from './autoTeam.ts';
 import { workerKey } from './teamPlan.ts';
+import { teamModel } from './teamModel.ts';
 import { runText as tr } from './responseLanguage.ts';
 import type { CallUsage, ExecutionDetail } from '../../packages/contracts/index.ts';
 import { catalogSource } from '../../packages/contracts/ai.ts';
@@ -65,12 +66,13 @@ export function startAttempt(session: TeamSession, turn: TeamTurn, checkPlan?: (
   checkPlan?.();
   check();
   if (++budget.count > live.turns) reject('실행 한도를 넘었습니다.');
+  const selection = session.autonomy ? teamModel(session, turn) : decision;
   const meta: ExecutionDetail = {
     node,
     ...(!noFiles && stage !== 'lead' && { readFiles: material.map((s) => s.path) }),
-    model: decision.model,
-    effort: decision.effort,
-    why: decision.why,
+    model: selection.model,
+    effort: selection.effort,
+    why: selection.why,
     skills: skills.map(({ item }) => item.name + ' · ' + catalogSource(item)),
     ...(automation && {
       skillReasons: skills.map(({ item }) => {

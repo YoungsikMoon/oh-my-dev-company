@@ -141,7 +141,9 @@ export function validateSubmission(
     } catch (error) {
       if (!(error instanceof FileAssignmentError)) throw error;
       fileIssue = true;
-      const retry = !correcting && live.turns - budget.count >= 3 + Number(session.qaFirst);
+      const disabled = session.autonomy?.repair === false;
+      const retry =
+        !disabled && !correcting && live.turns - budget.count >= 3 + Number(session.qaFirst);
       result.status = retry ? 'needs_changes' : 'blocked';
       result.references = [];
       result.summary = [
@@ -156,15 +158,20 @@ export function validateSubmission(
               '기술이사가 기존 공유 범위에서 파일 배정을 한 번 보완합니다.',
               'The AI Director can revise assignments once within the shared scope.',
             )
-          : correcting
+          : disabled
             ? tr(
-                '한 번 보완한 뒤에도 배정할 수 없습니다. 공유 파일과 지시 내용을 확인해 주세요.',
-                'The revised assignment is still invalid. Check the shared files and instructions.',
+                '자동 보완이 꺼져 재배정하지 않았습니다.',
+                'Automatic repairs are off. No reassignment was attempted.',
               )
-            : tr(
-                '재배정과 담당자 검토, 독립 QA에 필요한 실행 횟수가 부족합니다.',
-                'Too few calls remain for reassignment, specialist review and independent QA.',
-              ),
+            : correcting
+              ? tr(
+                  '한 번 보완한 뒤에도 배정할 수 없습니다. 공유 파일과 지시 내용을 확인해 주세요.',
+                  'The revised assignment is still invalid. Check the shared files and instructions.',
+                )
+              : tr(
+                  '재배정과 담당자 검토, 독립 QA에 필요한 실행 횟수가 부족합니다.',
+                  'Too few calls remain for reassignment, specialist review and independent QA.',
+                ),
       ].join('\n');
     }
   }

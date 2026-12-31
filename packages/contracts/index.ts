@@ -116,6 +116,8 @@ export interface LiveChoice {
   // Older queued requests encode a fixed team in 3/4/5/6. Auto uses turns only as a ceiling.
   auto?: true;
   turns: number;
+  // Only the owner task form may request the saved local application policy.
+  applyLocal?: true;
   sourceStamp?: string;
   excluded?: number[];
   framesId?: string;
@@ -150,6 +152,8 @@ export interface RunSettings {
   };
   route?: FlowRoute;
   live?: LiveChoice & { stamp: string };
+  /** Captured by the local server, never accepted from a request. */
+  originalTarget?: { branch: string; head: string; identity: string };
   boardId: string;
   boardName: string;
   workflow: Workflow;
@@ -360,6 +364,7 @@ export interface FlowEvent {
   message?: { from: string; to: string; kind: string; text: string };
   report?: {
     brief?: import('./reportBrief.ts').ReportBrief;
+    localApplication?: 'applied' | 'held' | 'uncertain';
     goalReview?: import('./goal.ts').GoalReview;
     summary: string;
     id?: string;

@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import type { AiSettingsData, CatalogItem } from '../../packages/contracts/ai.ts';
 import type { Member, Role } from '../../packages/contracts/index.ts';
 import { reject } from './projects.ts';
+import { runText as tr } from './responseLanguage.ts';
 import { summaryGuidance } from './writingGuidance.ts';
 import { numberedSources, type MaterialMeter } from './teamMaterials.ts';
 
@@ -46,7 +47,13 @@ function rank(skill: CatalogItem, task: string) {
   const terms = task.toLowerCase().match(/[가-힣a-z0-9]{2,}/gu) ?? [];
   return [...new Set(terms)].filter((t) => words.has(t)).length;
 }
-export function chooseModel(data: AiSettingsData, member: Member, task: string, rework = false) {
+export function chooseModel(
+  data: AiSettingsData,
+  member: Member,
+  task: string,
+  rework = false,
+  demand?: { level: 'low' | 'medium' | 'high'; reason: string },
+) {
   const { system, project } = data;
   const pref = data.members[member.role];
   const allowed =
@@ -57,22 +64,27 @@ export function chooseModel(data: AiSettingsData, member: Member, task: string, 
     ) ?? [];
   const favorite = pref?.model || project.model || system.model;
   const specific = pref?.effort || project.effort || system.effort;
-  const high =
-    rework ||
-    member.role === 'qa' ||
-    member.role === 'security' ||
-    /권한|격리|동시|보안|트랜잭션|결제|security|concurren/i.test(task);
-  const light = !high && /요약|문구|분류|오탈자/.test(task);
+  const high = demand
+    ? demand.level === 'high'
+    : rework ||
+      member.role === 'qa' ||
+      member.role === 'security' ||
+      /권한|격리|동시|보안|트랜잭션|결제|security|concurren/i.test(task);
+  const light = demand ? demand.level === 'low' : !high && /요약|문구|분류|오탈자/.test(task);
   const size = (id: string) => /mini|nano|small|lite/i.test(id);
   const pool = allowed.filter(
     (m) => (!favorite || m.id === favorite) && (!specific || m.efforts.includes(specific)),
   );
   const candidate = light
-    ? pool.find((m) => size(m.id))
+    ? pool.find((m) => size(m.id) && (!demand || m.efforts.includes('low')))
     : high
       ? pool.find((m) => m.efforts.includes('high') && !size(m.id))
       : undefined;
-  const model = candidate ?? pool.find((m) => m.isDefault) ?? pool[0];
+  const supported =
+    demand &&
+    (pool.find((m) => m.isDefault && m.efforts.includes(demand.level)) ??
+      pool.find((m) => m.efforts.includes(demand.level)));
+  const model = candidate ?? supported ?? pool.find((m) => m.isDefault) ?? pool[0];
   if (!model) reject('지원되는 모델과 추론 강도 중 허용된 조합이 없습니다.', 409);
   const priority = high
     ? ['high', 'xhigh', 'medium']
@@ -84,9 +96,14 @@ export function chooseModel(data: AiSettingsData, member: Member, task: string, 
     priority.find((s) => model.efforts.includes(s)) ||
     (model.efforts.includes(model.defaultEffort) ? model.defaultEffort : model.efforts[0]);
   const why = [
-    favorite || specific ? '설정 우선' : '자동 선택',
-    high ? '독립 검수·고위험 분석' : light ? '간단한 분류·요약' : '일반 업무 분석',
-    '지원 모델과 허용 목록 대조',
+    favorite || specific ? tr('설정 우선', 'Saved preference') : tr('자동 선택', 'Automatic'),
+    demand?.reason ??
+      (high
+        ? tr('독립 검수·고위험 분석', 'Independent QA or high-impact analysis')
+        : light
+          ? tr('간단한 분류·요약', 'Simple classification or summary')
+          : tr('일반 업무 분석', 'Routine analysis')),
+    tr('지원 모델과 허용 목록 대조', 'Checked supported and allowed models'),
   ].join(' · ');
   return { model: model.id, effort, why };
 }

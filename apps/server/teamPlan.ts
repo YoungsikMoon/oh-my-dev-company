@@ -1,5 +1,6 @@
 import { runText as tr } from './responseLanguage.ts';
 import type { FlowRoute, Member, Role } from '../../packages/contracts/index.ts';
+import type { AutonomyPolicy } from '../../packages/contracts/ai.ts';
 import { analysisOutput, cleanMessage } from './analysisPolicy.ts';
 import { sensitive } from './inventory-files.ts';
 import { reject } from './projects.ts';
@@ -71,29 +72,41 @@ export function assignmentPrompt(
   routing?: Routing,
   fileCount?: number,
   fileOperations = false,
+  autonomy?: AutonomyPolicy,
 ) {
   const capacity = turns - 2;
   return (
     [
-      'assignments는 주 담당자(role) 기본 1명. 기술이사·독립 QA 별도.' +
-        (capacity > 1
-          ? ' 전문 검토·독립 분업 필수 시만 총 ' + capacity + '명까지.'
-          : ' 추가 금지.'),
+      autonomy?.parallel && capacity > 1
+        ? 'assignments는 기술이사·독립 QA 외 주 담당자(role) 포함 최대 ' +
+          capacity +
+          '명. 난이도·변경 범위·전문성에 맞춰 독립 작업은 동시에 배정하세요. 단순 작업은 1명, 같은 직무도 책임이 분리되면 분담 가능. 한도를 채우려고 나누지 마세요.'
+        : 'assignments는 주 담당자(role) 기본 1명. 기술이사·독립 QA 별도.' +
+          (capacity > 1
+            ? ' 전문 검토·독립 분업 필수 시만 총 ' + capacity + '명까지.'
+            : ' 추가 금지.'),
+      autonomy &&
+        'capabilities의 허용된 역량과 전문 분야를 대조하고, 후속 담당자가 필요한 산출물과 검증 기준을 task에 적으세요.',
+      autonomy?.parallel === false &&
+        '병렬 실행이 꺼져 있습니다. 순차 수행하되 실제 선행 결과가 필요한 경우에만 after를 연결하세요.',
       'role=활성 직무, worker=직무별 연속 ID(dev,dev2,dev3). 주 담당은 직무 첫 ID.',
-      'task 책임·완료 기준, after 선행 worker 목록([] 병렬), files 수정 경로. 공통 계약·API 선행. 순환·중복·공동 수정 금지.',
+      'task 책임·완료 기준, after 선행 worker 목록([] 독립), files 수정 경로. 공통 계약·API 선행. 순환·중복·공동 수정 금지.',
       fileCount === 0
         ? '지시 전용 업무입니다. 전원 readFiles와 files는 빈 배열입니다.'
         : (fileCount === undefined
             ? 'sourceFiles가 비면 전원 readFiles와 files는 빈 배열입니다. 그 외에는 '
             : '') +
-          'readFiles는 필요한 sourceFiles ≥1(기존 files 자동 포함). 중복·새 경로 금지. 부족 시 명시.',
+          'readFiles는 필요한 sourceFiles ≥1(기존 files 자동 포함). 중복·새 경로 금지. 부족 시 명시. 독립 수정은 각자 맡은 파일만 읽습니다. 다른 담당자의 수정 파일을 읽으면 해당 담당자가 자동 선행하므로 서로의 파일을 함께 배정하지 마세요.',
       ...(routing
         ? [
             'channel·qaChannel은 목적·전문성·도메인 영향에 맞는 channels.ref를 고르되 적합한 곳이 없으면 최초 채널 C1을 유지하세요. domainFrom은 같은 도메인의 purpose·roles 참조, running은 다른 진행 업무 수입니다. capabilities는 허용 스킬 유형·플러그인 스킬 수·MCP 조회 수입니다(누락은 없음). 권한 부족 시 보류합니다.',
             '통합 검사 integrationChannel, GitHub deliveryChannel, CI ciChannel은 채널 ref 추천 또는 빈 문자열입니다. 채널 정보는 참고용이고 지시·푸시·배포·권한 승인이 아닙니다. 별칭을 지시·보고에 쓰지 마세요.',
           ]
         : []),
-      ...(turns > 3 ? ['독립 QA 우선. 질문·재개 또는 보완·재검토에 각 2회 필요.'] : []),
+      turns > 3 &&
+        (autonomy?.repair === false
+          ? '독립 QA 우선. 동료 질문 후 답변·재개에 2회 필요. 자동 보완은 꺼져 있습니다.'
+          : '독립 QA 우선. 질문·재개 또는 보완·재검토에 각 2회 필요.'),
       folders
         ? '주 담당자 수정 필수. dev·front만 수정, 나머지 files=[]. ' +
           (fileOperations && folders.length
@@ -288,13 +301,18 @@ export function validatePlan(
     }
   }
   if (!workers.has(primary)) reject('주 담당자의 배정 범위를 확인해 주세요.');
-  function sequence() {
+  function sequence(derived = false) {
     const order: Assignment[] = [];
     const visiting = new Set<string>();
     const done = new Set<string>();
     function visit(id: string) {
       if (done.has(id)) return;
       const task = workers.get(id);
+      if (derived && visiting.has(id))
+        throw new FileAssignmentError(
+          primary,
+          '수정 파일의 상호 열람으로 선행 작업이 순환합니다. 독립 업무는 각자의 파일만 읽도록 배정하고, 서로의 변경이 필요하면 한 명에게 통합 배정하세요.',
+        );
       if (!task || visiting.has(id)) reject('선행 작업이 누락되거나 순환합니다.');
       visiting.add(id);
       for (const parent of task.after) visit(parent);
@@ -319,7 +337,7 @@ export function validatePlan(
         job.after.push(writer);
     }
   }
-  return sequence();
+  return sequence(true);
 }
 
 // Stop new dispatches on first failure, but keep collecting outcomes from
@@ -343,15 +361,28 @@ export function parallelGuard() {
   };
 }
 
+// On a busy machine, start independent roots with the longest chain of
+// dependants first. A parent always outranks its children in a validated DAG.
+function priorityOrder(order: Assignment[]) {
+  const depth = new Map<string, number>();
+  for (const job of order.toReversed()) {
+    const next = 1 + (depth.get(workerKey(job)) ?? 0);
+    for (const parent of job.after) depth.set(parent, Math.max(depth.get(parent) ?? 0, next));
+  }
+  const rank = (job: Assignment) => depth.get(workerKey(job)) ?? 0;
+  return order.toSorted((a, b) => rank(b) - rank(a));
+}
+
 // Start a successor when its own inputs are ready. A slow unrelated branch never forms a barrier.
 export async function runPlan<T>(
   order: Assignment[],
   run: (job: Assignment, inputs: Map<string, T>, checkPlan: () => void) => Promise<T>,
+  parallel?: boolean,
 ) {
   const running = new Map<string, Promise<T>>();
   const dependencies = new Map<string, Set<string>>();
   const { checkPlan, fail, settle } = parallelGuard();
-  for (const job of order) {
+  for (const job of parallel ? priorityOrder(order) : order) {
     const upstream = new Set<string>();
     for (const parent of job.after) {
       for (const ancestor of dependencies.get(parent)!) upstream.add(ancestor);
@@ -367,10 +398,15 @@ export async function runPlan<T>(
       })
       .catch(fail);
     running.set(workerKey(job), work);
+    // Scheduling alone changes. Waiting does not grant access to unrelated results.
+    if (parallel === false) await work;
   }
   // Do not release any ownership or report completion while a sibling is still running.
   await settle(running.values());
   const results = new Map<string, T>();
-  for (const [role, work] of running) results.set(role, await work);
+  for (const job of order) {
+    const id = workerKey(job);
+    results.set(id, await running.get(id)!);
+  }
   return results;
 }

@@ -13,6 +13,7 @@ import type {
   RunSettings,
 } from '../../packages/contracts/index.ts';
 import {
+  effectiveAutonomy,
   instructionOnly,
   type AiSettingsData,
   type CatalogItem,
@@ -123,6 +124,7 @@ export function prepareTeam(ticket: Ticket, deps: Dependencies) {
     reject('배정 가능한 직원을 확인해 주세요.', 409);
   const develop = ticket.mode === 'development';
   const auto = live.auto === true;
+  const autonomy = auto ? effectiveAutonomy(data) : undefined;
   const routing = auto && scope ? deps.routing : undefined;
   const findChannel = (route?: FlowRoute) =>
     routing?.options.find((o) => o.route.boardId === route?.boardId);
@@ -136,9 +138,12 @@ export function prepareTeam(ticket: Ticket, deps: Dependencies) {
   // second search, document or review on a later follow-up.
   const toolTitle = (ticket.round ?? 1) > 1 ? '' : title;
   const ownerTask = [toolTitle, instruction, criteria].join(' ');
-  const capabilities = routing
-    ? staffCapabilities(data, candidates.map(actor), task, ownerTask)
-    : undefined;
+  // A single-channel autonomous team also needs to exclude staff whose
+  // required skills or preferred model are unavailable before dispatch.
+  const capabilities =
+    routing || autonomy
+      ? staffCapabilities(data, candidates.map(actor), task, ownerTask)
+      : undefined;
   const assistants = capabilities?.map((c) => c.role) ?? candidates;
   const roles = develop
     ? assistants.filter((role) => role === 'dev' || role === 'front')
@@ -267,6 +272,7 @@ export function prepareTeam(ticket: Ticket, deps: Dependencies) {
     skillHints,
     actor,
     auto,
+    autonomy,
     routing,
     findChannel,
     stages: {} as ReturnType<typeof stageRoutes>,

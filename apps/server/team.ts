@@ -180,7 +180,9 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
   const { findings, review, extra, ids } = auto
     ? await runAutomatic({
         goal: loop,
-        holdRepairs: !!settings.manualGoal || (!!settings.goal && !loop),
+        holdRepairs:
+          session.autonomy?.repair === false || !!settings.manualGoal || (!!settings.goal && !loop),
+        parallel: session.autonomy?.parallel,
         plan,
         assistants: session.assistants,
         leadNode,
@@ -427,10 +429,19 @@ async function executeTeam(ticket: Ticket, deps: Dependencies) {
             'Isolated checks on selected files only. No full build or project-wide integration tests were run.',
           ),
       delivery
-        ? tr(
-            '작업본 커밋 ' + delivery.commit + ' · 대표 승인 전까지 원본 변경 없음',
-            'Workspace commit ' + delivery.commit + ' · Original unchanged pending owner approval',
-          )
+        ? live.applyLocal
+          ? tr(
+              '격리 작업본 커밋 ' + delivery.commit + ' · 원본 반영 상태는 반영 결과에서 확인',
+              'Isolated workspace commit ' +
+                delivery.commit +
+                ' · Check the application result for the status of the original files.',
+            )
+          : tr(
+              '작업본 커밋 ' + delivery.commit + ' · 대표 승인 전까지 원본 변경 없음',
+              'Workspace commit ' +
+                delivery.commit +
+                ' · Original unchanged pending owner approval',
+            )
         : dev.commit
           ? tr(
               'QA 미통과 · 작업본 커밋은 반영할 수 없습니다. 원본 변경 없음',
