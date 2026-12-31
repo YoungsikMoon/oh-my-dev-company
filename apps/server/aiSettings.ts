@@ -3,6 +3,7 @@ import { productName } from '../../packages/contracts/product.ts';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
+  AutonomyPolicy,
   AiMember,
   AiPolicy,
   AiSettingsData,
@@ -20,7 +21,13 @@ import { normalizeSourcePath } from './inventory-files.ts';
 import { validateDiscoveryFolders } from './sourceDiscovery.ts';
 import { assertVitestGrant } from './verifiedVitest.ts';
 import { fields, reject } from './projects.ts';
-import { catalogLimits, inboxId } from '../../packages/contracts/ai.ts';
+import {
+  autonomyKeys,
+  catalogLimits,
+  inboxId,
+  inheritedAutonomy,
+  isAutonomyPolicy,
+} from '../../packages/contracts/ai.ts';
 import { roster } from './migration.ts';
 import { parseToolImport } from './toolImport.ts';
 import { verifyMcp, validateMcpValues } from './mcpPolicy.ts';
@@ -42,8 +49,11 @@ export interface Providers {
   availability?: () => Inventory['providers'];
 }
 export type AiAction = 'discover' | 'connect' | 'save' | 'mcp' | 'login' | 'logout';
-type Local = Pick<AiSettingsData, 'project' | 'members' | 'inventory'>;
-const policyKeys = ['instructions', 'allow', 'models', 'model', 'effort'];
+type Local = Pick<AiSettingsData, 'project' | 'members' | 'inventory'> & {
+  /** Server-only binding to the folder selected when consent was given. */
+  autonomyRoot?: string;
+};
+const policyKeys = ['instructions', 'allow', 'models', 'model', 'effort', 'autonomy'];
 function defaults(): AiPolicy {
   return { instructions: '', allow: [], models: [], model: '', effort: '' };
 }
@@ -71,8 +81,13 @@ function member(raw: unknown): AiMember {
     effort: text(v.effort),
   };
 }
-function policy(v: Record<string, unknown>): AiPolicy {
+function policy(v: Record<string, unknown>, previous: AiPolicy): AiPolicy {
+  // An older client cannot opt a project in by omitting a field.
+  const autonomy = v.autonomy === undefined ? previous.autonomy : v.autonomy;
+  if (autonomy !== undefined && !isAutonomyPolicy(autonomy))
+    reject('자율 개발 권한별 허용 여부를 확인해 주세요.');
   return {
+    ...(autonomy && { autonomy: { ...autonomy } }),
     instructions: text(v.instructions, 2000),
     // An inventory can contain 1,000 skills, in addition to earlier IDs and explicit tools.
     allow: list(v.allow, catalogLimits.allow),
@@ -194,7 +209,7 @@ function validate(
   if (p.enabled && (noFiles ? !(p.autoSkills && skillAutomation) : !root))
     reject('Codex 실행에는 등록된 프로젝트 폴더와 소스 파일 또는 탐색 폴더가 필요합니다.');
   const project = {
-    ...policy(p),
+    ...policy(p, prior),
     enabled: p.enabled,
     ...(directorEnabled !== undefined && { directorEnabled }),
     useGuides: p.useGuides,
@@ -272,9 +287,10 @@ function mergedInventory(id: string, shared: Inventory | null, local: Inventory 
 }
 
 export function aiSettings(db: DatabaseSync, id: string, withHistory = true): AiSettingsData {
-  projectInfo(db, id);
+  const { path } = projectInfo(db, id);
   const g = globalAiSettings(db);
   const p = localSettings(db, id);
+  restrictAutonomy(p, g.system.autonomy, path);
   // Earlier API saves may contain Windows separators, even alongside the same slash path.
   if (p.project?.sources) p.project.sources = uniqueSources(p.project.sources);
   const inventory = mergedInventory(id, g.inventory, p.inventory);
@@ -292,7 +308,8 @@ export function aiSettings(db: DatabaseSync, id: string, withHistory = true): Ai
     }
   return {
     ...g,
-    ...p,
+    project: p.project,
+    members: p.members,
     inventory,
     recent: recent.slice(0, 16),
     ...(withHistory && { teamUsage: teamUsage(db, id) }),
@@ -305,6 +322,67 @@ function existing(db: DatabaseSync, key: string, hash: string) {
     reject('같은 요청 키로 다른 작업이 처리됐습니다.', 409);
   return false;
 }
+function revokeScope(project: Local['project']) {
+  project.enabled = false;
+  project.sources = [];
+  delete project.discoveryFolders;
+  delete project.createFiles;
+  delete project.fileOperations;
+  delete project.browserChecks;
+}
+
+// Revoke inherited access even for clients which read ai_profiles directly.
+// Explicit manual permissions on pre-existing projects are independent of ADE.
+function restrictAutonomy(local: Local, global: AutonomyPolicy | undefined, path: string | null) {
+  const { project } = local;
+  const grant = project.autonomy;
+  if (!grant) return;
+  const moved = !path || local.autonomyRoot !== path;
+  const inherited = grant.inherit;
+  if (grant.enabled) {
+    for (const key of autonomyKeys) grant[key] &&= global?.[key] === true;
+    if (!project.enabled || moved || (inherited && !inheritedAutonomy(grant)))
+      grant.enabled = false;
+  }
+  if (!grant.enabled) {
+    if (inherited || (moved && local.autonomyRoot)) revokeScope(project);
+    grant.inherit = false;
+    delete local.autonomyRoot;
+  }
+}
+
+function saveProfile(db: DatabaseSync, id: string, current: Local) {
+  const scope = (p: Local['project']) =>
+    JSON.stringify([p.enabled, p.sources, p.discoveryFolders ?? []]);
+  const prior = localSettings(db, id);
+  const previous = prior.project;
+  // Changing a ceiling and restoring the old value must not revive a queued grant.
+  if (
+    (previous.dailyTeamCalls ?? 0) !== (current.project.dailyTeamCalls ?? 0) ||
+    JSON.stringify(previous.autonomy) !== JSON.stringify(current.project.autonomy) ||
+    prior.autonomyRoot !== current.autonomyRoot
+  )
+    db.prepare('UPDATE projects SET version=version+1 WHERE id=?').run(id);
+  if (scope(previous) !== scope(current.project)) {
+    db.prepare(
+      'DELETE FROM memory_proposals WHERE runId IN (SELECT r.id FROM runs r JOIN posts p ON p.id=r.postId WHERE p.projectId=?)',
+    ).run(id);
+    db.prepare(
+      'UPDATE project_knowledge SET snapshot=NULL,revision=revision+1 WHERE projectId=?',
+    ).run(id);
+    db.prepare(
+      'UPDATE project_memory SET evidence=NULL,shareAI=0 WHERE projectId=? AND sourcePostId IS NOT NULL',
+    ).run(id);
+  }
+  db.prepare(
+    'INSERT INTO ai_profiles(projectId,data) VALUES(?,?) ON CONFLICT(projectId) DO UPDATE SET data=excluded.data',
+  ).run(id, JSON.stringify(current));
+  db.prepare("INSERT INTO events(projectId,kind,createdAt) VALUES(?,'project.changed',?)").run(
+    id,
+    new Date().toISOString(),
+  );
+}
+
 function persistSettings(
   db: DatabaseSync,
   id: string,
@@ -314,35 +392,27 @@ function persistSettings(
   current?: Local,
 ) {
   shared.version++;
+  if (
+    !id &&
+    JSON.stringify(globalAiSettings(db).system.autonomy) !== JSON.stringify(shared.system.autonomy)
+  ) {
+    // Narrow existing grants atomically. Raising a ceiling later never restores them.
+    for (const row of db
+      .prepare(
+        "SELECT projectId, data, json_extract(folder,'$.path') AS path FROM ai_profiles JOIN projects ON projects.id=projectId WHERE json_type(data,'$.project.autonomy.enabled')='true'",
+      )
+      .all()) {
+      const local: Local = JSON.parse(String(row.data));
+      const previous = JSON.stringify(local.project.autonomy);
+      restrictAutonomy(local, shared.system.autonomy, row.path === null ? null : String(row.path));
+      if (previous !== JSON.stringify(local.project.autonomy))
+        saveProfile(db, String(row.projectId), local);
+    }
+  }
   db.prepare(
     'INSERT INTO ai_global(id,data) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',
   ).run(JSON.stringify(shared));
-  if (current) {
-    const scope = (p: Local['project']) =>
-      JSON.stringify([p.enabled, p.sources, p.discoveryFolders ?? []]);
-    const previous = localSettings(db, id).project;
-    // Changing a ceiling and restoring the old value must not revive a queued grant.
-    if ((previous.dailyTeamCalls ?? 0) !== (current.project.dailyTeamCalls ?? 0))
-      db.prepare('UPDATE projects SET version=version+1 WHERE id=?').run(id);
-    if (scope(previous) !== scope(current.project)) {
-      db.prepare(
-        'DELETE FROM memory_proposals WHERE runId IN (SELECT r.id FROM runs r JOIN posts p ON p.id=r.postId WHERE p.projectId=?)',
-      ).run(id);
-      db.prepare(
-        'UPDATE project_knowledge SET snapshot=NULL,revision=revision+1 WHERE projectId=?',
-      ).run(id);
-      db.prepare(
-        'UPDATE project_memory SET evidence=NULL,shareAI=0 WHERE projectId=? AND sourcePostId IS NOT NULL',
-      ).run(id);
-    }
-    db.prepare(
-      'INSERT INTO ai_profiles(projectId,data) VALUES(?,?) ON CONFLICT(projectId) DO UPDATE SET data=excluded.data',
-    ).run(id, JSON.stringify(current));
-    db.prepare("INSERT INTO events(projectId,kind,createdAt) VALUES(?,'project.changed',?)").run(
-      id,
-      new Date().toISOString(),
-    );
-  }
+  if (current) saveProfile(db, id, current);
   db.prepare('INSERT INTO project_commands VALUES(?,?,?)').run(
     key,
     hash,
@@ -512,7 +582,7 @@ export async function configureAi(
     } else if ('add' in raw) {
       additions = parseToolImport(raw.add);
     } else if (!('remove' in raw)) {
-      const system = policy(fields(raw.system, policyKeys));
+      const system = policy(fields(raw.system, policyKeys), shared.system);
       allowed(
         system.allow,
         shared.system.allow,
@@ -538,6 +608,26 @@ export async function configureAi(
         info.path,
         current.project,
       );
+      const grant = draft.project.autonomy;
+      const prior = current.project.autonomy;
+      if (grant) {
+        if (grant.enabled) {
+          if (
+            grant.inherit !== (prior?.inherit ?? false) ||
+            autonomyKeys.some((k) => grant[k] && !shared.system.autonomy?.[k])
+          )
+            reject('프로젝트 자율 개발 권한은 전역 허용 범위 안에서 선택해 주세요.');
+          if (!info.path || (prior?.enabled && current.autonomyRoot !== info.path))
+            reject(
+              '프로젝트 경로가 바뀌었습니다. 자율 개발 권한을 해제한 뒤 다시 설정해 주세요.',
+              409,
+            );
+          current.autonomyRoot = info.path;
+        } else {
+          // A caller cannot detach a grant from its inherited scope during revocation.
+          grant.inherit = prior?.inherit === true;
+        }
+      }
       const inventory = mergedInventory(id, shared.inventory, current.inventory);
       carryExclusions(inventory, draft);
       const local = choices(inventory, id);
@@ -591,6 +681,7 @@ export async function configureAi(
         ...(Object.keys(values).length && { mcpValues: values }),
       };
       current.members = draft.members;
+      restrictAutonomy(current, shared.system.autonomy, info.path);
     }
   }
   return transaction(() => {

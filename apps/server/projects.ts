@@ -83,6 +83,10 @@ const allowed: Record<Exclude<Action, 'domains'>, string[]> = {
   order: ['ids', 'version'],
   members: ['member', 'version'],
 };
+const inheritAutonomy = readFileSync(
+  new URL('../../packages/contracts/inherit-autonomy.sql', import.meta.url),
+  'utf8',
+);
 const boardTotals = readFileSync(
   new URL('../../packages/contracts/board-totals.sql', import.meta.url),
   'utf8',
@@ -326,6 +330,7 @@ function save(
       'INSERT INTO projects(id,name,description,folder,icon,color) VALUES(?,?,?,?,?,?)',
     ).run(id, name, description, JSON.stringify(folder), icon, color);
     initializeWorkspace(db, id, types);
+    db.prepare(inheritAutonomy).run(id);
     return { projectId: id, version: 1 };
   }
   const origin = db.prepare('SELECT version,archived,name FROM projects WHERE id=?').get(id);

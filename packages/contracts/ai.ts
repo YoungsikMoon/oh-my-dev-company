@@ -98,7 +98,77 @@ export interface AiConnection {
   message: string;
   checkedAt: string;
 }
+export interface AutonomyPolicy {
+  enabled: boolean;
+  /** Global opt-in for new projects. On a project, marks the inherited grant. */
+  inherit: boolean;
+  discover: boolean;
+  share: boolean;
+  parallel: boolean;
+  repair: boolean;
+  review: boolean;
+  commit: boolean;
+  apply: boolean;
+}
+
+export const autonomyKeys = [
+  'enabled',
+  'inherit',
+  'discover',
+  'share',
+  'parallel',
+  'repair',
+  'review',
+  'commit',
+  'apply',
+] as const satisfies readonly (keyof AutonomyPolicy)[];
+
+export function isAutonomyPolicy(value: unknown): value is AutonomyPolicy {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === autonomyKeys.length &&
+    autonomyKeys.every(
+      (key) => Object.hasOwn(value, key) && typeof (value as AutonomyPolicy)[key] === 'boolean',
+    )
+  );
+}
+
+export function inheritedAutonomy(policy: AutonomyPolicy | undefined) {
+  return isAutonomyPolicy(policy) &&
+    policy.enabled &&
+    policy.inherit &&
+    policy.discover &&
+    policy.share
+    ? policy
+    : undefined;
+}
+
+// Only an explicit project grant can participate, never a missing profile.
+export function effectiveAutonomy({
+  system,
+  project,
+}: Pick<AiSettingsData, 'system' | 'project'>): AutonomyPolicy | undefined {
+  const global = system.autonomy;
+  const local = project.autonomy;
+  if (
+    !isAutonomyPolicy(global) ||
+    !isAutonomyPolicy(local) ||
+    !global.enabled ||
+    !local.enabled ||
+    !project.enabled ||
+    (local.inherit && (!inheritedAutonomy(global) || !inheritedAutonomy(local)))
+  )
+    return;
+  const policy = { ...local };
+  for (const key of autonomyKeys) policy[key] &&= global[key];
+  if (!policy.share || (!policy.discover && project.discoveryFolders?.length)) return;
+  return policy;
+}
+
 export interface AiPolicy {
+  autonomy?: AutonomyPolicy;
   instructions: string;
   allow: string[];
   models: string[];

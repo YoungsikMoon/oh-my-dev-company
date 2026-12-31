@@ -80,6 +80,21 @@ function project(t: TestContext) {
   return { root, put, commit, git };
 }
 
+test('루트 탐색은 지시와 관련된 Git 소스만 골라 민감 내용과 미추적 파일을 제외한다', (t) => {
+  const { root, put, commit } = project(t);
+  put('sum.ts', "import './src/math'; export const sum = 0;");
+  put('label.ts', "export const label = '합계';");
+  put('src/math.ts', 'export const add = (a: number, b: number) => a+b;');
+  put('src/token.ts', 'export const sum = 1;');
+  put('src/sk-' + 'x'.repeat(24) + '.ts', 'export const sum = 2;');
+  put('src/unsafe.ts', "const token = 'synthetic'; export const sum = 2;");
+  put('.hidden/label.ts', 'export const label = 3;');
+  commit();
+  put('src/label.ts', 'export const label = 4;');
+  const found = discoverSources(root, ['.'], 'sum.ts 합계와 label.ts 표시를 수정해 줘');
+  assert.deepEqual(found.paths.sort(), ['label.ts', 'src/math.ts', 'sum.ts']);
+});
+
 test('최근 커밋 검토는 허용 폴더에서 바뀐 파일을 먼저 찾고 직접 참조를 함께 가져온다', (t) => {
   const { root, put, commit } = project(t);
   put('app/main.ts', 'export const count = 1;');

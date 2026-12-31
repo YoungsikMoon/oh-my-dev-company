@@ -201,12 +201,19 @@ pub fn ai(db: &Connection, id: &str) -> Result<Value> {
     let tx = db.unchecked_transaction()?;
     let project = tx
         .query_row(
-            "SELECT a.data FROM projects p LEFT JOIN ai_profiles a ON a.projectId=p.id WHERE p.id=?",
+            "SELECT a.data, json_extract(p.folder,'$.path')
+             FROM projects p LEFT JOIN ai_profiles a ON a.projectId=p.id WHERE p.id=?",
             [id],
-            |r| r.get::<_, Option<String>>(0),
+            |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                ))
+            },
         )
         .optional()?
         .ok_or_else(|| Error::new(404, "프로젝트를 찾지 못했습니다."))?;
+    let (project, path) = project;
     let mut general = global_ai(&tx)?;
     let mut local: Value = match project {
         Some(row) => serde_json::from_str(&row)?,
@@ -218,6 +225,17 @@ pub fn ai(db: &Connection, id: &str) -> Result<Value> {
             json!({"project":policy,"members":{},"inventory":null})
         }
     };
+    // A registered folder change cannot carry the old permission into a new tree.
+    if local["project"]["autonomy"]["enabled"] == true
+        && (path.is_none() || local["autonomyRoot"].as_str() != path.as_deref())
+    {
+        local["project"]["enabled"] = false.into();
+        local["project"]["autonomy"]["enabled"] = false.into();
+        local["project"]["sources"] = json!([]);
+        if let Some(policy) = local["project"].as_object_mut() {
+            policy.remove("discoveryFolders");
+        }
+    }
     // Match the worker's source paths for legacy profiles, without rewriting stored data.
     if let Some(sources) = local["project"]["sources"].as_array_mut() {
         let mut seen = std::collections::HashSet::new();

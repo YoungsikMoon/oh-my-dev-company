@@ -2,7 +2,14 @@ import { realpathSync } from 'node:fs';
 import { posix, relative, sep } from 'node:path';
 import { testPath } from './testPaths.ts';
 import { trackedSources, lastCommitPaths } from './developmentGit.ts';
-import { checkedPath, invalidFile, localRoot, readSources, reserved } from './inventory-files.ts';
+import {
+  checkedPath,
+  invalidFile,
+  localRoot,
+  readSources,
+  reserved,
+  sensitive,
+} from './inventory-files.ts';
 
 type Source = { path: string; text: string };
 type Selection = { path: string; bytes: number; reason: string };
@@ -75,6 +82,7 @@ export function permittedAddition(
 function safeName(path: string) {
   return (
     path.length <= 300 &&
+    !sensitive(path) &&
     path
       .split('/')
       .every(

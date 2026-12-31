@@ -549,6 +549,10 @@ fn create(db: &Connection, id: &str, b: &Value, folder: Option<&Value>) -> Resul
         params![id, name, description, folder.to_string(), icon, color],
     )?;
     initialize(db, id, &types, Some(&uuid()))?;
+    db.execute(
+        include_str!("../../../packages/contracts/inherit-autonomy.sql"),
+        [id],
+    )?;
     Ok(json!({"projectId":id,"version":1}))
 }
 
@@ -811,6 +815,39 @@ mod tests {
             request_hash("members", Some("p-demo"), &body)?,
             "31bbf043b42e3f17ee4e4a9ca390cb6c6840a9d0dae5d4aadea5a445a1627b49"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn only_new_projects_inherit_explicit_autonomy_for_their_registered_folder() -> Result<()> {
+        let (mut db, old) = fixture()?;
+        let policy = json!({
+            "enabled":true,"inherit":true,"discover":true,"share":true,"parallel":true,
+            "review":true,"repair":false,"commit":false,"apply":false
+        });
+        db.execute(
+            "INSERT INTO ai_global(id,data) VALUES(1,?)",
+            [json!({"version":2,"system":{"autonomy":policy}}).to_string()],
+        )?;
+        let mut body = registration();
+        body["name"] = "새 프로젝트".into();
+        body["path"] = "/native/new".into();
+        let folder = json!({"path":"/native/new","gitRoot":"/native/new"});
+        let result = configure(&mut db, "new", "create", None, &body, Some(&folder))?;
+        let id = result["projectId"].as_str().unwrap();
+        let data = crate::queries::ai(&db, id)?;
+        assert_eq!(data["project"]["autonomy"], policy);
+        assert_eq!(data["project"]["discoveryFolders"], json!(["."]));
+        assert_eq!(data["project"]["enabled"], true);
+        assert!(data.get("autonomyRoot").is_none());
+        assert_eq!(crate::queries::ai(&db, &old)?["project"]["enabled"], false);
+        db.execute(
+            "UPDATE projects SET folder=? WHERE id=?",
+            [json!({"path":"/native/moved"}).to_string(), id.to_owned()],
+        )?;
+        let moved = crate::queries::ai(&db, id)?;
+        assert_eq!(moved["project"]["enabled"], false);
+        assert!(moved["project"].get("discoveryFolders").is_none());
         Ok(())
     }
 
