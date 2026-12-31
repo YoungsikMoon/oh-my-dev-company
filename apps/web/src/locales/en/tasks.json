@@ -1,4 +1,8 @@
 {
+  "applyAfterReview": "Develop and test · Apply locally after QA",
+  "applyCleanOriginal": "Apply locally after checks and independent QA if the original is unchanged",
+  "safeApplyDetail": "Work runs in an isolated copy. A different branch, commit or uncommitted change pauses application. No push or deployment.",
+  "requireDevelopmentPolicy": "Check sharing, independent QA and workspace commits in the project AI settings.",
   "independentFirst": "Have QA design independent checks before coding · uses one turn (at least four required)",
   "reviseFirst": "Request a revision or verify the checks. Completing the task leaves the source unchanged.",
   "updatedReport": "Update accepted by the owner",

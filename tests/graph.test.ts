@@ -388,6 +388,18 @@ test('도메인 간 병렬 경로와 보완 이력, 대표 승인, GitHub·CI를
     approvalPending: false,
     comments: [{ ...report, appliedAt: '2026-10-20T09:30:00Z' }],
   };
+  const unattended = structuredClone(run);
+  unattended.events.at(-1)!.report!.localApplication = 'applied';
+  const automated = deliveryHistory(unattended, applied);
+  assert.equal(automated?.stages.length, 1);
+  assert.equal(automated?.stages[0]?.automaticLocal, true);
+  const appliedFlow = projectFlow(unattended, unattended.seq + 1, automated);
+  assert.equal(
+    appliedFlow.nodes.find((node) => node.id === 'github-source-applied')?.role,
+    'system',
+  );
+  assert.ok(!appliedFlow.nodes.some((node) => node.id === 'github-source'));
+  assert.equal(appliedFlow.status, 'succeeded');
   const localOnly = deliveryHistory(run, applied);
   assert.deepEqual(projectFlow(run, run.seq + 1, localOnly), waiting);
   assert.equal(projectFlow(run, run.seq + 2, localOnly).status, 'succeeded');

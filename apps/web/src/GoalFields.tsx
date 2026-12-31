@@ -62,9 +62,17 @@ export function GoalFields({
 
 // Keep one-time consent out of persisted drafts and discard it if the reviewed
 // request, project permissions or source preview change while this dialog is open.
-export function useGoalConsent(signature: string | undefined) {
+export function useGoalConsent(signature: string | undefined, repair?: boolean) {
   const [approved, setApproved] = useState<string>();
-  useLayoutEffect(() => setApproved(undefined), [signature]);
+  // An explicit opt-out survives edits to an ADE draft. Manual approvals
+  // remain bound to the original request, as before.
+  const [declined, setDeclined] = useState(false);
+  useLayoutEffect(() => setApproved(undefined), [signature, repair]);
+  if (repair !== undefined)
+    return {
+      checked: !!signature && repair && !declined,
+      change: (value: boolean) => setDeclined(!value),
+    };
   return {
     checked: !!signature && approved === signature,
     change: (value: boolean) => setApproved(value ? signature : undefined),

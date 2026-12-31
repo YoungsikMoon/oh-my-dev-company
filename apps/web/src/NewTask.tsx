@@ -146,10 +146,12 @@ function TaskReview({
     form.instruction,
     { omitted, change: (next) => edit({ ...form, omitted: next }) },
     board?.id,
+    [form.criteria, form.restrictions, track ? objective : undefined].join('\n'),
   );
   const values = { objective: objective ?? form.title, criteria: form.criteria, budget };
   const consent = useGoalConsent(
     track && choice.live?.auto ? JSON.stringify([body, values, choice.live]) : undefined,
+    choice.autonomy?.repair,
   );
   const goal = track
     ? draftGoal(values.objective, values.criteria, budget, consent.checked)
@@ -217,7 +219,9 @@ function TaskReview({
     : execution === 'demo'
       ? tr('tasks.simulationNoExternalTransfer')
       : form.mode === 'development'
-        ? tr('tasks.buildAndTestIsolatedCopyOnly')
+        ? choice.live?.applyLocal
+          ? tr('tasks.applyAfterReview')
+          : tr('tasks.buildAndTestIsolatedCopyOnly')
         : tr('tasks.analyzeAndPlanReadOnly');
   return (
     <div className="new-task plan-review" inert={locked}>
@@ -304,7 +308,7 @@ function TaskReview({
                 ? tr('tasks.simulationsSkipRealVerificationAndAutomaticRevisions')
                 : tr('tasks.goalsAndCriteriaGoToIndependentQaAnd')}
             </p>
-            {choice.live?.auto && (
+            {choice.live?.auto && choice.autonomy?.repair !== false && (
               <GoalConsent {...consent} repairs={budget} turns={choice.live.turns} />
             )}
           </>
@@ -443,6 +447,7 @@ function TaskReview({
               {choice.dailyWarning}
             </div>
           )}
+          {choice.application}
           <div hidden={!transfer && !choice.invalid}>{choice.control}</div>
         </div>
       )}

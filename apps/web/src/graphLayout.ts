@@ -7,7 +7,7 @@ import type { GitHubRun, GitHubStage } from './GitHubRun';
 type Event = Run['events'][number];
 type Task = NonNullable<Event['add']>[number];
 type DeliveryTimeline = Pick<GitHubRun, 'status' | 'report'> & {
-  stages: (GitHubStage & { local?: boolean })[];
+  stages: (GitHubStage & { local?: boolean; automaticLocal?: boolean })[];
 };
 
 export type TaskView = Task & {
@@ -134,14 +134,20 @@ export function deliveryHistory(
     commit: closed.report.commit ?? closed.commit,
     route: run.settings.route,
   };
-  const stages = [request];
+  // A standing grant is not a new manual approval. Use the stored outcome,
+  // never the task's request flag or the current project policy.
+  const automatic = closed.report.localApplication === 'applied' && !!report.appliedAt;
+  const stages = automatic ? [] : [request];
   // A combined approval is already recorded in the GitHub journal.
   if (report.appliedAt && (!first || Date.parse(report.appliedAt) < Date.parse(first.time))) {
     stages.push({
       ...request,
       id: 'source-applied',
-      title: tr('chat.appliedToSource'),
-      detail: tr('workflow.appliedLocallyAfterOwnerApproval'),
+      ...(automatic && { automaticLocal: true }),
+      title: automatic ? tr('workflow.automaticLocal') : tr('chat.appliedToSource'),
+      detail: automatic
+        ? tr('workflow.appliedAfterQA')
+        : tr('workflow.appliedLocallyAfterOwnerApproval'),
       time: report.appliedAt,
       status: 'succeeded',
     });
@@ -239,8 +245,13 @@ export function projectFlow(run: Run, at: number, delivery?: DeliveryTimeline) {
     // The latest GitHub decision is the final report itself, not a second end.
     if (stage === step && stage.kind === 'decision') continue;
     const id = 'github-' + stage.id;
-    const role =
-      stage.kind === 'approval' ? 'owner' : stage.kind === 'decision' ? 'lead' : 'system';
+    const role = stage.automaticLocal
+      ? 'system'
+      : stage.kind === 'approval'
+        ? 'owner'
+        : stage.kind === 'decision'
+          ? 'lead'
+          : 'system';
     const state = remoteState(stage);
     const historical =
       stage !== step && ['running', 'reconciling', 'approval', 'waiting'].includes(state);

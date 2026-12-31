@@ -2,7 +2,12 @@ import { catalogName } from './skillCopy.ts';
 import { t } from './i18n.ts';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { instructionOnly, type AiSettingsData } from '../../../packages/contracts/ai.ts';
+import { needsManualApplication } from '../../../packages/contracts/application.ts';
+import {
+  effectiveAutonomy,
+  instructionOnly,
+  type AiSettingsData,
+} from '../../../packages/contracts/ai.ts';
 import type { FolderInfo, LiveChoice, Mode, Project } from '../../../packages/contracts/index.ts';
 import { api } from './api';
 import {
@@ -24,6 +29,8 @@ export function useAiChoice(
   instruction: string,
   files: DraftFiles,
   boardId?: string,
+  limits?: string,
+  manualReview = false,
 ) {
   const canCheck = execution === 'codex' && !!project && (mode === 'analysis' || !!project.folder);
   const query = useQuery({
@@ -81,14 +88,24 @@ export function useAiChoice(
   const daily = data?.project.dailyTeamCalls
     ? dailyStatus(data.teamUsage, data.project.dailyTeamCalls, team.turns)
     : undefined;
+  const autonomy = data && effectiveAutonomy(data);
+  const [manual, setManual] = useState(false);
+  const mayApply =
+    development &&
+    !manualReview &&
+    !!autonomy?.apply &&
+    !needsManualApplication(title, instruction, limits);
+  const applyLocal = mayApply && !manual;
   const reason =
-    canCheck && query.isError
-      ? t('tools.unableToCheckTheAiWorkspace')
-      : checkGit && git.isError
-        ? t('tools.unableToCheckTheGitWorkspace')
-        : daily?.blocked
-          ? t('tools.checkTheDailyTeamLimitAndTry')
-          : unavailableReason(execution, project, mode, data, currentFolder);
+    development && data?.project.autonomy?.enabled && (!autonomy?.review || !autonomy.commit)
+      ? t('tasks.requireDevelopmentPolicy')
+      : canCheck && query.isError
+        ? t('tools.unableToCheckTheAiWorkspace')
+        : checkGit && git.isError
+          ? t('tools.unableToCheckTheGitWorkspace')
+          : daily?.blocked
+            ? t('tools.checkTheDailyTeamLimitAndTry')
+            : unavailableReason(execution, project, mode, data, currentFolder);
   const projectId = project?.id;
   const projectVersion = project?.version;
   const domainId = project?.boards.find((board) => board.id === boardId)?.domainId;
@@ -126,6 +143,7 @@ export function useAiChoice(
           version: data.version,
           projectVersion,
           ...team,
+          ...(applyLocal && { applyLocal: true as const }),
           ...(preview.stamp && { sourceStamp: preview.stamp }),
           ...(preview.excluded?.length && { excluded: preview.excluded }),
         }
@@ -133,6 +151,17 @@ export function useAiChoice(
   const demo = execution === 'demo';
   return {
     live,
+    autonomy,
+    application: mayApply && !demo && !reason && (
+      <label className="goal-toggle">
+        <input
+          type="checkbox"
+          checked={applyLocal}
+          onChange={(event) => setManual(!event.target.checked)}
+        />
+        {t('tasks.applyCleanOriginal')}
+      </label>
+    ),
     dailyWarning: daily?.warning ? daily.text : undefined,
     sharedFiles: data && instructionOnly(data.project) ? 0 : preview.count,
     externalTools: lookups.length,
@@ -179,7 +208,9 @@ export function useAiChoice(
               </div>
               <div>
                 {development
-                  ? t('tools.workInAnIsolatedCopyOfThe')
+                  ? applyLocal
+                    ? t('tasks.safeApplyDetail')
+                    : t('tools.workInAnIsolatedCopyOfThe')
                   : instructionOnly(data.project)
                     ? t('tools.analyzeTheInstructionsAndAttachmentsWithoutReading')
                     : t('tools.analyzeSelectedMaterialsWithoutModifyingTheOriginals')}

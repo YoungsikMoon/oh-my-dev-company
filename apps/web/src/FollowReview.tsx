@@ -71,6 +71,8 @@ export default function FollowReview({
       change: (omitted) => updateDraft({ omitted }),
     },
     post.boardId,
+    [post.criteria, post.restrictions].join('\n'),
+    !!post.goal,
   );
   const workflow = draft.workflow ?? review.report.workflow ?? post.workflow;
   const goal = post.goal;
@@ -92,6 +94,7 @@ export default function FollowReview({
   };
   const consent = useGoalConsent(
     allowAuto && goal ? JSON.stringify([base, goal.id, remaining]) : undefined,
+    choice.autonomy?.repair,
   );
   const request = consent.checked && goal ? { ...base, goalConsent: goal.id } : base;
   const decision = followDecision(post, request, project?.version, confirmation);
@@ -195,8 +198,9 @@ export default function FollowReview({
                 />
                 <ModeSelect value={draft.mode} onChange={(mode) => updateDraft({ mode })} />
               </div>
+              {choice.application}
               {choice.control}
-              {allowAuto && choice.live && (
+              {allowAuto && choice.live && choice.autonomy?.repair !== false && (
                 <GoalConsent {...consent} repairs={remaining - 1} turns={choice.live.turns} />
               )}
               {execution === 'codex' && choice.invalid && (

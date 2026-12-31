@@ -478,13 +478,15 @@ export function FlowDetail({
                 <>
                   <h3>
                     <GitCommitHorizontal size={16} />
-                    {stage.kind === 'ci'
-                      ? tr('workflow.ciRun')
-                      : stage.kind === 'push'
-                        ? tr('workflow.remotePush')
-                        : stage.kind === 'decision'
-                          ? tr('workflow.ownerDecision')
-                          : tr('workflow.approvalHistory')}
+                    {stage.automaticLocal
+                      ? tr('workflow.automaticLocal')
+                      : stage.kind === 'ci'
+                        ? tr('workflow.ciRun')
+                        : stage.kind === 'push'
+                          ? tr('workflow.remotePush')
+                          : stage.kind === 'decision'
+                            ? tr('workflow.ownerDecision')
+                            : tr('workflow.approvalHistory')}
                   </h3>
                   {taskProgress(task) && <p>{taskProgress(task)}</p>}
                   <RecordText text={stage.detail} />
