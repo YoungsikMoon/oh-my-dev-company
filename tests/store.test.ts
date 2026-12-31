@@ -98,7 +98,11 @@ test('보관한 프로젝트의 모든 회차와 하위 기록을 원자적으�
     assert.equal(sql.prepare(`SELECT 1 FROM ${table} WHERE projectId=?`).get(id), undefined);
   }
   assert.equal(sql.prepare('SELECT projectId FROM ai_profiles').get()?.projectId, 'p-tools');
-  assert.equal(store.ai('p-tools').version, 3);
+  const otherProfile = store.ai('p-tools');
+  assert.equal(otherProfile.version, 3);
+  assert.equal(otherProfile.project.enabled, false);
+  assert.equal(otherProfile.project.autonomy, undefined);
+  assert.deepEqual(otherProfile.project.sources, []);
   assert.equal(sql.prepare('PRAGMA foreign_key_check').get(), undefined);
   store.comment('other-note', other.postId, '삭제 후에도 연결 유지');
   assert.equal(store.changes(cursor)[0]?.postId, other.postId);

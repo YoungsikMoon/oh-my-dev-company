@@ -255,13 +255,15 @@ export function globalAiSettings(db: DatabaseSync): AiGlobalSettings {
 
 function localSettings(db: DatabaseSync, id: string): Local {
   const row = db.prepare('SELECT data FROM ai_profiles WHERE projectId=?').get(id);
-  return row
-    ? JSON.parse(String(row.data))
-    : {
-        project: { ...defaults(), enabled: false, sources: [], useGuides: false },
-        members: {},
-        inventory: null,
-      };
+  // Older offices can contain an empty profile. Treat it like an
+  // unconfigured project, never as a newly inherited grant.
+  const stored: Partial<Local> = row ? JSON.parse(String(row.data)) : {};
+  return {
+    ...stored,
+    project: stored.project ?? { ...defaults(), enabled: false, sources: [], useGuides: false },
+    members: stored.members ?? {},
+    inventory: stored.inventory ?? null,
+  };
 }
 
 // Before the first global scan, existing profiles still hold their own common catalog.
