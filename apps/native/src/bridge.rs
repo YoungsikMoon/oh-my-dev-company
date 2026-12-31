@@ -271,6 +271,35 @@ fn decode_response(mut response: Value) -> Result<Value> {
 #[derive(Default)]
 pub struct Live {
     child: Option<Child>,
+    checked_receipts: bool,
+}
+
+// A durable review can outlive the worker between Git and its SQLite receipt.
+// Only check these closed rounds once per app startup. The worker reconciles
+// them before polling, without dispatching Codex or starting a new merge.
+fn has_pending_receipt(db: &rusqlite::Connection) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM runs WHERE status='succeeded' AND mode='development'
+         AND closedAt IS NOT NULL AND json_extract(plan,'$.localApplication')='pending')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+#[test]
+fn wake_for_unconfirmed_local_application_without_queued_tasks() -> Result<()> {
+    let db = rusqlite::Connection::open_in_memory()?;
+    db.execute_batch(r#"CREATE TABLE runs(status TEXT,mode TEXT,closedAt TEXT,plan TEXT);
+        INSERT INTO runs VALUES('succeeded','development','done','{"localApplication":"pending"}');"#)?;
+    assert!(has_pending_receipt(&db)?);
+    for outcome in ["applied", "held", "uncertain"] {
+        db.execute(
+            "UPDATE runs SET plan=json_object('localApplication',?1)",
+            [outcome],
+        )?;
+        assert!(!has_pending_receipt(&db)?);
+    }
+    Ok(())
 }
 impl Live {
     pub async fn poll(&mut self, office: &Arc<Office>) -> Result<()> {
@@ -290,7 +319,14 @@ impl Live {
         let pending=office.sql(|db|Ok(db.query_row(
             "SELECT EXISTS(SELECT 1 FROM runs WHERE closedAt IS NULL AND status IN ('queued','running','cancelling') AND json_extract(settings,'$.live') IS NOT NULL)",
             [],|row|row.get::<_,bool>(0))?)).await?;
-        if pending {
+        let receipt = if self.checked_receipts {
+            false
+        } else {
+            let found = office.sql(|db| has_pending_receipt(db)).await?;
+            self.checked_receipts = true;
+            found
+        };
+        if pending || receipt {
             let child = worker(office)
                 .arg("--live")
                 .arg(&office.path)
